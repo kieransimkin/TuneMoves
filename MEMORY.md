@@ -1,5 +1,17 @@
 # Dated decisions
 
+## 2026-12-19 — First implementation milestones
+
+- Kieran created `kieransimkin/TuneMoves` and requested the first major milestones.
+  Work starts from initial commit `424d69ad253c1adb42bf721984b1d6ed164747a0`
+  on a development branch with a reviewable pull request.
+- Develop the usable MIDI-to-SoundFont workflow before loading AI models: musical
+  commands/undo, shared editing, preset assignment, cached rendering and export.
+- Reusable timeline improvements belong in the canonical timeline repository.
+  Consume its exact development package with provenance pending a public release.
+- Retain schema 1 and the original reports. Record working behavior separately
+  from the remaining native Windows/VST and realtime qualification gates.
+
 ## 2026-12-19 — Initial foundation
 
 - Kieran confirmed the final name TuneMoves, following the DanceMoves naming pattern.

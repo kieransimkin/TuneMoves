@@ -1,4 +1,4 @@
-"""Build a deterministic, source-only TuneMoves initial-commit ZIP.
+"""Build a deterministic, source-only TuneMoves development ZIP.
 
 Works before git init. ZIP_STORED avoids zlib-version differences. SOURCE_DATE_EPOCH
 defaults to 2026-12-19 UTC; executable modes and BAT/CMD checkout endings are retained.
@@ -78,7 +78,7 @@ def main(argv=None) -> int:
     parser.add_argument("--epoch", type=int)
     args = parser.parse_args(argv)
     version = tomllib.loads((args.root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    output = args.output or args.root.parent / f"TuneMoves-{version}-initial.zip"
+    output = args.output or args.root.parent / f"TuneMoves-{version}-source.zip"
     result = make_archive(args.root, output, args.epoch)
     print(f"{result['sha256']}  {output.name}")
     print(f"{result['files']} members; {result['size_bytes']} bytes; {output.resolve()}")

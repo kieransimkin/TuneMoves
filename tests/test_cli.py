@@ -56,7 +56,7 @@ def test_cli_doctor_reports_boundaries_without_enumerating_devices(capsys, monke
     assert main(["doctor"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["application"] == "TuneMoves" and report["version"] == __version__
-    assert report["stage"] == "foundation"
+    assert report["stage"] == "midi-production-alpha"
     assert report["boundaries"] == {
         "hosted_services": "FlowProviders", "music_analysis": "Stemlab", "timeline": "react-timeline-sequence",
     }

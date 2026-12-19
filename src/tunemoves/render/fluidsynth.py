@@ -114,7 +114,7 @@ class FluidSynthRenderer:
             output = directory / "render.wav"
             config = directory / "fluidsynth.conf"
             config.write_text("# TuneMoves supplies this job's settings explicitly.\n", encoding="utf-8")
-            export_midi(project, midi_path)
+            export_midi(project, midi_path, text_encoding="utf-8")
             command = [
                 str(executable), "-ni", "-f", str(config),
                 "-F", str(output), "-T", "wav", "-O", "s16", "-E", "little",

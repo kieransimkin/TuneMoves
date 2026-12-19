@@ -161,7 +161,7 @@ class Track:
             message_type = message.get("type")
             if event.is_meta or message_type not in {"note_on", "note_off"}:
                 continue
-            key = (message.get("channel", 0), message["note"])
+            key = (message.get("channel", 0), message.get("note", 0))
             if message_type == "note_on" and message.get("velocity", 64) > 0:
                 active[key].append(event)
             elif active[key]:

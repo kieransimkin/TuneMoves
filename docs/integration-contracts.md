@@ -1,8 +1,10 @@
 # Integration contracts
 
 These boundaries are requirements from the project brief. They apply to future
-features as well as the initial scaffold. Concrete adapter support is reported by
-the installed package and its capabilities, not inferred from this document.
+features as well as the implemented milestones. The desktop protocol below
+describes version **0.2.0a1**, updated on **19 December 2026**. Concrete adapter
+support is reported by the installed package and its capabilities, not inferred
+from a research report or planned contract.
 
 ## FlowProviders: every external hosted service
 
@@ -68,15 +70,110 @@ wherever a timeline is needed: arrangement, notes, lyrics, automation and analys
 The component owns reusable presentation and interactions. TuneMoves owns musical
 semantics, validation, persistence and commands.
 
-The local UI bridge exchanges versioned snapshots, selected object IDs, typed
-commands, transport state and permitted local assets. It never sends provider
-credentials to JavaScript or permits the timeline to call a hosted provider.
+### Canonical editing dependency
 
-A read-only preview is a valid scaffold integration. Editing and native-engine
-transport are separate milestones. The inspected shared timeline's internal
-audio-element transport is not a sample-accurate native-engine clock. Add the
-external-clock contract upstream before enabling live instrument playback;
-disable duplicate browser playback in that mode.
+Controlled note selection, pointer move/pitch/resize, keyboard edits, and bounded
+note geometry are implemented in the canonical component's
+[draft PR #10](https://github.com/kieransimkin/react-timeline-sequence/pull/10),
+at commit
+[`86b4d9185411560a341d39ebb8197b77a13fdb53`](https://github.com/kieransimkin/react-timeline-sequence/commit/86b4d9185411560a341d39ebb8197b77a13fdb53).
+The source manifest is **0.8.2**, an unpublished development version. TuneMoves
+does not claim that this source has been released on npm.
+
+The exact build is pinned as
+[`ui/vendor/react-timeline-sequence-86b4d9185411.tgz`](../ui/vendor/react-timeline-sequence-86b4d9185411.tgz).
+Its [provenance record](../ui/vendor/react-timeline-sequence.provenance.json)
+contains the canonical commit/tree, build commands, runtime versions, and
+SHA-256/SHA-512 digests. The [vendor guide](../ui/vendor/README.md) explains the
+interim packaging: upstream does not commit `dist`, while installation here uses
+`npm ci --ignore-scripts`. Every UI build verifies the archive and lockfile
+integrity. Replace this pin with a reviewed published version after the normal
+upstream release process. No second note renderer is maintained in TuneMoves.
+
+Note lanes opt into `valueScale: "midi"`; the component's default frequency
+display remains compatible with other consumers. Shared callbacks carry seconds
+and MIDI pitch. TuneMoves converts those coordinates using the authored tempo
+map, preserves tick duration when moving across tempo boundaries, and owns
+musical quantization, channel/velocity fields, history and saved state. Neither
+MIDI display nor this tempo conversion is audio analysis.
+
+### Editable Qt bridge
+
+The desktop installs Qt's trusted local WebChannel script in the main world,
+exposes `window.tunemovesNative.command(string)`, and dispatches
+`tunemoves-native-ready`. The frontend enables editing only when that native
+port exists, the snapshot enables editing, a current `session_id` is present,
+and no command is pending. The standalone browser remains read-only. A timeline
+snapshot is not a complete saved musical project.
+
+Every native command uses exactly these five envelope fields:
+
+```json
+{
+  "request_id": "d6311093-21a0-4cc5-a04e-fd5c416fd06d",
+  "project_id": "10000000-0000-4000-8000-000000000001",
+  "session_id": "11111111111111111111111111111111",
+  "expected_revision": 3,
+  "command": {"type": "undo"}
+}
+```
+
+`request_id` identifies the pending response. `session_id` is a fresh 32-character
+lowercase hexadecimal generation ID whenever the native controller replaces or
+reopens a project. It is not part of the saved musical project. The native
+controller validates project, session and revision before applying the command;
+opening a different copy with the same project ID/revision cannot authorize an
+old queued edit. Duplicate JSON fields, nonfinite values, unknown envelope fields
+and documents larger than **128 KiB in UTF-8** are rejected. The UI checks that
+size limit before marking a request pending.
+
+The command payload follows [command.schema.json](../schemas/command.schema.json)
+and the Python session's cross-field validation. Current commands cover track
+creation/rename/removal/channel splitting; note add/update/delete; transpose;
+quantize; tempo and mixer changes; instrument assignment; and undo/redo. The
+React controls issue the musical edits and mixer commands. Native menus own
+instrument selection, project/MIDI files and rendering. The CLI accepts command
+payloads separately; it does not use this Qt envelope.
+
+| Direction | Entry point | Contract |
+| --- | --- | --- |
+| Native → UI | `tunemovesLoadProject(snapshot)` | Version-1 display DTO, authored tempo map and PPQ, lanes, revision-scoped note metadata, history flags, mixer/instrument information, and native session ID. |
+| UI → native | `tunemovesNative.command(serializedEnvelope)` | One guarded request in flight; Python remains authoritative. |
+| Native → UI | `tunemovesStatus({request_id, ok, message})` | Releases the matching pending request and displays its outcome. Native menu/job messages use a different request ID and do not release a user command. |
+| Native → UI | `tunemovesLoadAudio({project_id, session_id, revision, url, name, duration_seconds})` | Accepts a render only for the current project/session/revision and a native local file URL aligned to project zero. |
+
+The DTO is described by
+[timeline-snapshot.schema.json](../schemas/timeline-snapshot.schema.json).
+Note IDs such as `note:4:7` identify paired event positions within that
+revision, not permanent musical objects. Accepted edits, including undo/redo,
+advance the revision; the UI clears selection and consumes the fresh snapshot.
+A rejected command returns authoritative state and an error status. The UI does
+not optimistically mutate the saved project. An imported zero-duration pair can
+remain visible; newly created or updated notes must have positive tick duration.
+
+The UI validates bounded snapshots: at most 256 tracks, 100,000 notes, seven days
+of displayed time, and bounded text/grid/tempo metadata. Browser-opened snapshot
+JSON is limited to 16 MiB. Opening snapshot JSON is disabled in the native app so
+display data cannot replace its authoritative project; saved display snapshots
+disable editing. The native DTO can include a saved instrument descriptor, but
+the frontend retains only its kind for display and never opens its asset path.
+
+### Render audition and remaining transport work
+
+A project/revision/session change invalidates displayed audio. Session replacement
+also clears the pending request. Native render workers freeze their source state;
+a late result from an earlier session or revision remains a separate output and
+is not loaded as the current audition. The native request interceptor permits
+only packaged resources and the exact approved local audio path; invalidation
+clears that audio allowlist. User-selected audio uses a temporary object URL,
+is labelled as unaligned local audition, and is not saved into the project.
+
+The shared component's audio-element transport auditions a rendered or selected
+audio file. A sample-accurate native-engine clock and live instrument playback
+remain separate milestones. Add their external-clock contract upstream before
+enabling that mode, and disable duplicate browser playback there. The current
+bridge does not exchange a live engine transport state. It never sends provider
+credentials to JavaScript or permits React to call a hosted provider.
 
 ## Native instruments and local model workers
 

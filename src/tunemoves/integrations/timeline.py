@@ -5,24 +5,35 @@ beats, lyrics and transcription inferred from sound must come from Stemlab.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
-from tunemoves.core import Project
+from tunemoves.core import Project, editable_notes, mixer_settings
 
 
-def project_snapshot(project: Project) -> dict[str, Any]:
+def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
+                     can_redo: bool = False) -> dict[str, Any]:
+    """Project the shared timeline and revision-scoped musical edit references.
+
+    Read-only exports retain their default. The native session host explicitly
+    enables editing and supplies history availability; the browser never treats
+    this snapshot as an executable project or loads its instrument paths.
+    """
+    if any(type(value) is not bool for value in (editable, can_undo, can_redo)):
+        raise ValueError("Timeline editing and history flags must be booleans.")
     project.validate()
     clock = project.tempo_map
     lanes: list[dict[str, Any]] = []
     for track in project.tracks:
-        notes = track.notes()
+        notes = editable_notes(track)
         lanes.append({
             "id": track.id, "title": track.name or "MIDI track", "kind": "midi",
             "meta": f"{len(notes)} notes · key-down preview",
+            "instrument": deepcopy(track.instrument), "mixer": mixer_settings(track),
             "content": {"type": "notes", "items": [
-                {"start": clock.to_seconds(note.start_tick),
-                 "end": clock.to_seconds(note.end_tick),
-                 "value": note.pitch, "label": str(note.pitch)}
+                {**note, "start": clock.to_seconds(note["start_tick"]),
+                 "end": clock.to_seconds(note["end_tick"]),
+                 "value": note["pitch"], "label": str(note["pitch"])}
                 for note in notes
             ]},
         })
@@ -34,5 +45,8 @@ def project_snapshot(project: Project) -> dict[str, Any]:
     return {
         "schema_version": 1, "project_id": project.id, "revision": project.revision,
         "title": project.title, "duration_seconds": max(project.duration_seconds, 1.0),
+        "ticks_per_beat": project.ticks_per_beat,
+        "tempo_changes": [change.to_dict() for change in project.tempo_changes],
+        "editing": {"enabled": editable, "can_undo": can_undo, "can_redo": can_redo},
         "lanes": lanes, "grid": grid,
     }

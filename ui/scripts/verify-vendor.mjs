@@ -1,0 +1,16 @@
+import fs from "node:fs";
+import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const metadata = JSON.parse(fs.readFileSync(path.join(ui, "vendor/react-timeline-sequence.provenance.json"), "utf8"));
+if (!/^[a-zA-Z0-9.-]+\.tgz$/.test(metadata.archive)) throw new Error("Unsafe vendor archive name.");
+const bytes = fs.readFileSync(path.join(ui, "vendor", metadata.archive));
+const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+const integrity = `sha512-${crypto.createHash("sha512").update(bytes).digest("base64")}`;
+if (sha256 !== metadata.sha256 || integrity !== metadata.integrity) throw new Error("Canonical timeline archive differs from recorded provenance.");
+const manifest = JSON.parse(fs.readFileSync(path.join(ui, "package.json"), "utf8"));
+const lock = JSON.parse(fs.readFileSync(path.join(ui, "package-lock.json"), "utf8"));
+if (manifest.dependencies[metadata.package] !== `file:vendor/${metadata.archive}`) throw new Error("Timeline dependency is not the recorded canonical artifact.");
+if (lock.packages[`node_modules/${metadata.package}`].integrity !== integrity) throw new Error("Timeline lockfile integrity differs from the vendor archive.");
+console.log(`Verified canonical timeline ${metadata.commit} (${sha256}).`);

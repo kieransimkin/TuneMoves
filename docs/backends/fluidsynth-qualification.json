@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-19",
+  "scope": "Actual offline Linux FluidSynth rendering; not Windows/macOS or VST qualification",
+  "environment": {
+    "distribution": "Debian GNU/Linux 13 (trixie)",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "fluidsynth_executable_version": "2.4.4",
+    "fluidsynth_runtime_version": "2.4.4",
+    "sample_type": "double",
+    "installation": "Official package extracted into owned scratch; no global host changes"
+  },
+  "assets": {
+    "package_url": "https://deb.debian.org/debian/pool/main/f/fluidsynth/fluidsynth_2.4.4+dfsg-1+deb13u3_amd64.deb",
+    "package_sha256": "4818a8e934edaaa702318a5f7ede9900cb1a0696d458cf7189cc1a9326842250",
+    "executable_sha256": "aa402f82ed97435e293114be4f09da56ba94b499d06c63b3870b81e313811ad0",
+    "test_soundfont_recipe": "tests/soundfont_factory.py",
+    "test_soundfont_sha256": "267071afc8dc582b7f536e74ebfd3dd7d1b4cb5991f97cc86a8e38e7cae29881",
+    "test_soundfont_origin": "Original synthesized sine sample; two authored stereo presets; no third-party audio"
+  },
+  "first_direct_smoke": {
+    "sample_rate": 24000,
+    "channels": 2,
+    "sample_width_bytes": 2,
+    "frames": 24000,
+    "performance_seconds": 0.5,
+    "tail_seconds": 0.5,
+    "pcm_minimum": -968,
+    "pcm_maximum": 967,
+    "left_peak": 967,
+    "right_peak": 0,
+    "wav_sha256": "ebe50955abee6b2e52d8c4185f400f73541f242b202631493148eafc4fc8fc57"
+  },
+  "native_test_cases_passed": [
+    "test_native_fluidsynth_presets_controllers_stereo_and_cache[0]",
+    "test_native_fluidsynth_presets_controllers_stereo_and_cache[9]",
+    "test_native_fluidsynth_honors_sustain_after_note_off"
+  ],
+  "render_suite": {
+    "files": ["tests/test_render_project.py", "tests/test_render.py", "tests/test_process_shutdown.py"],
+    "passed": 29,
+    "skipped": 0,
+    "native_executable_environment_variable": "TUNEMOVES_TEST_FLUIDSYNTH"
+  },
+  "source_build_qualification": {
+    "builder": "scripts/build_test_fluidsynth.py",
+    "source_commit": "8a76c4f8c1cfa1476bbb3106dbfae5a6fc047fff",
+    "source_url": "https://codeload.github.com/FluidSynth/fluidsynth/tar.gz/8a76c4f8c1cfa1476bbb3106dbfae5a6fc047fff",
+    "source_archive_sha256": "0c164d76c5f7496346943e79bbb799ac875da0fc8d3dd87afcd68b036a2855d1",
+    "local_executable_sha256": "d50127b9631fda13085dca2371e28d003e611c61517ea46014fbf415bae04b0c",
+    "local_toolchain": "GCC14.2.0, CMake4.5.1, Ninja1.13.2; GLib2.84.4 and libsndfile1.2.2 headers extracted into owned scratch",
+    "runtime_and_executable_version": "2.4.4",
+    "fluidsynth_linkage": "static; ldd confirms no dynamic libfluidsynth dependency",
+    "native_tests_passed": 4,
+    "additional_workflow_test": "test_cli_native_import_edit_split_assign_render_cache_export_reopen",
+    "global_host_changes": false,
+    "remote_ci_status": "Configured; not asserted by this local qualification record"
+  },
+  "unqualified": [
+    "Native Windows/macOS rendering",
+    "VST3/CLAP plugin loading and state",
+    "Realtime audio-device transport",
+    "Arbitrary third-party SoundFont quality or compatibility"
+  ]
+}
