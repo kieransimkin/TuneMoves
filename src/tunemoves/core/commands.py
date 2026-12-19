@@ -349,6 +349,9 @@ def _execute(project: Project, command: dict) -> None:
             if isinstance(value, dict) and value.get("kind") == "soundfont":
                 from tunemoves.instruments import SoundFontInstrument
                 SoundFontInstrument.from_dict(value, verify_asset=False)
+            if isinstance(value, dict) and value.get("kind") == "vst3":
+                from tunemoves.instruments.vst3 import VST3Instrument
+                VST3Instrument.from_dict(value, verify_asset=False)
             track.instrument = deepcopy(value)
         elif kind == "set_mixer":
             updates = {key: command[key] for key in ("gain_db", "mute", "solo") if key in command}

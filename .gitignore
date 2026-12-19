@@ -33,3 +33,6 @@ credentials*.json
 secrets*.json
 *.pem
 *.key
+
+# Separate optional VST3 host environment
+.vst-host/

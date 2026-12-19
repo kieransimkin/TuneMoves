@@ -123,7 +123,8 @@ dialog offers the same choice. A codec error leaves the old output intact.
 
 ## Remaining qualification
 
-Native Windows VST3/CLAP hosting, live MIDI/audio scheduling, insert/send routing,
+The experimental [VST3 offline worker](backends/vst3.md) is available separately.
+Qualified native Windows VST3/CLAP hosting, live MIDI/audio scheduling, insert/send routing,
 recording and installers remain separate milestones. See the dated validation
 record for the real FluidSynth and desktop checks performed for this change;
 unit fixtures alone do not qualify a particular driver or third-party plugin.

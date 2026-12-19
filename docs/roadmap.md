@@ -15,6 +15,10 @@ actually present; platform qualification remains an explicit gate.
 | WP03 instrument workflow | Real FluidSynth/SoundFont presets, isolated workers, tails, verified caches, stereo output and receipts | Native Windows VST3/state/plugin compatibility |
 | Phase 1 workflow | MIDI import → edit → assigned SoundFont render → audition/export → save/reopen | Windows/macOS user-facing workflow and native driver qualification |
 
+The experimental [VST3 offline worker](backends/vst3.md) adds supervised discovery,
+state capture/restore and mixed-backend PCM publication. Native Windows plugin
+qualification and host transport/latency remain outstanding.
+
 The real SoundFont proof advances Phase 0, but does not stand in for the planned
 native Windows VST proof. Live MIDI/audio remains Phase 3.
 

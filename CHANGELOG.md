@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — experimental VST3 offline worker
+
+- Enumerate native VST3 paths, probe in isolated workers, and capture preset state.
+- Schedule authored MIDI using the project tempo map and render mixed VST3/SoundFont tracks.
+- Verify plugin content, preserve previous audio on failure, and keep native state out of web snapshots.
+- Windows real-instrument, editor, host transport and latency qualification remains pending.
+
 ## 0.2.0a1 — 2026-12-19 — MIDI composition and instrument rendering
 
 - Add transactional musical commands, bounded undo/redo, revision guards and
