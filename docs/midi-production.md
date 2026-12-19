@@ -86,8 +86,9 @@ indices. The original source MIDI bytes and unrelated events remain intact.
 
 ## Instrument and cache behavior
 
-An installed FluidSynth CLI and a user-selected SoundFont are required. Set
-`FLUIDSYNTH_EXE` or pass `--fluidsynth /path/to/fluidsynth`. No bank is silently
+Assigned-instrument rendering requires **FluidSynth 2.4.4 or newer, including its
+runtime library**, and a user-selected SoundFont. Set `FLUIDSYNTH_EXE` or pass
+`--fluidsynth /path/to/fluidsynth`. No bank is silently
 downloaded or substituted. The old `render ... --soundfont bank.sf2` command
 remains available for the complete-file General MIDI route.
 

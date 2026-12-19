@@ -128,7 +128,9 @@ explicitly in this first schema.
 ### Render MIDI through an instrument
 
 Install FluidSynth for your operating system and choose a SoundFont you may use.
-Then run:
+The assigned-instrument desktop and cached-render workflow requires **FluidSynth
+2.4.4 or newer, including its runtime library**. The `--soundfont` example below
+uses the separate legacy complete-file route:
 
 ```sh
 uv run --locked tunemoves render projects/song.tunemoves.json renders/song.wav --soundfont /path/to/instruments.sf2
