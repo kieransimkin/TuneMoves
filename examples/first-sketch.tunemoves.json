@@ -1,0 +1,1043 @@
+{
+  "title": "TuneMoves first sketch",
+  "id": "5a3dc1b1-741c-55b6-8e35-9547fd47e717",
+  "schema_version": 1,
+  "revision": 0,
+  "sample_rate": 48000,
+  "ticks_per_beat": 480,
+  "tempo_changes": [
+    {
+      "tick": 0,
+      "microseconds_per_beat": 500000
+    },
+    {
+      "tick": 7680,
+      "microseconds_per_beat": 600000
+    }
+  ],
+  "meter_changes": [
+    {
+      "tick": 0,
+      "numerator": 4,
+      "denominator": 4,
+      "clocks_per_click": 24,
+      "notated_32nd_notes_per_beat": 8
+    }
+  ],
+  "tracks": [
+    {
+      "name": "Bass sketch",
+      "id": "a12899bb-6404-505a-a59d-0c4cd336dc76",
+      "events": [
+        {
+          "tick": 0,
+          "message": {
+            "type": "program_change",
+            "channel": 0,
+            "program": 33
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 0,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 360,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 480,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 840,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 960,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1320,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1440,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1800,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1920,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2280,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2400,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2760,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2880,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3240,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3360,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3720,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3840,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4200,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4320,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4680,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4800,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5160,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5280,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5640,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5760,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6120,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6240,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6600,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6720,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7080,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7200,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7560,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7680,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8040,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8160,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8520,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8640,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9000,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9120,
+          "message": {
+            "type": "note_on",
+            "note": 36,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9480,
+          "message": {
+            "type": "note_off",
+            "note": 36,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9600,
+          "message": {
+            "type": "note_on",
+            "note": 39,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9960,
+          "message": {
+            "type": "note_off",
+            "note": 39,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10080,
+          "message": {
+            "type": "note_on",
+            "note": 39,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10440,
+          "message": {
+            "type": "note_off",
+            "note": 39,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10560,
+          "message": {
+            "type": "note_on",
+            "note": 39,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10920,
+          "message": {
+            "type": "note_off",
+            "note": 39,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11040,
+          "message": {
+            "type": "note_on",
+            "note": 39,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11400,
+          "message": {
+            "type": "note_off",
+            "note": 39,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11520,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11880,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12000,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12360,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12480,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12840,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12960,
+          "message": {
+            "type": "note_on",
+            "note": 44,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13320,
+          "message": {
+            "type": "note_off",
+            "note": 44,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13440,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13800,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13920,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14280,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14400,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14760,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14880,
+          "message": {
+            "type": "note_on",
+            "note": 43,
+            "velocity": 90,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 15240,
+          "message": {
+            "type": "note_off",
+            "note": 43,
+            "velocity": 0,
+            "channel": 0
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 15360,
+          "message": {
+            "type": "end_of_track"
+          },
+          "is_meta": true
+        }
+      ],
+      "instrument": null,
+      "metadata": {}
+    },
+    {
+      "name": "Melody sketch",
+      "id": "d2d1dc18-7a06-51b0-93c4-28229f0eab91",
+      "events": [
+        {
+          "tick": 0,
+          "message": {
+            "type": "program_change",
+            "channel": 1,
+            "program": 80
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 0,
+          "message": {
+            "type": "note_on",
+            "note": 60,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 720,
+          "message": {
+            "type": "note_off",
+            "note": 60,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 960,
+          "message": {
+            "type": "note_on",
+            "note": 67,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1680,
+          "message": {
+            "type": "note_off",
+            "note": 67,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 1920,
+          "message": {
+            "type": "note_on",
+            "note": 60,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2640,
+          "message": {
+            "type": "note_off",
+            "note": 60,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 2880,
+          "message": {
+            "type": "note_on",
+            "note": 67,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3600,
+          "message": {
+            "type": "note_off",
+            "note": 67,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 3840,
+          "message": {
+            "type": "note_on",
+            "note": 68,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4560,
+          "message": {
+            "type": "note_off",
+            "note": 68,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 4800,
+          "message": {
+            "type": "note_on",
+            "note": 75,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5520,
+          "message": {
+            "type": "note_off",
+            "note": 75,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 5760,
+          "message": {
+            "type": "note_on",
+            "note": 67,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6480,
+          "message": {
+            "type": "note_off",
+            "note": 67,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 6720,
+          "message": {
+            "type": "note_on",
+            "note": 74,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7440,
+          "message": {
+            "type": "note_off",
+            "note": 74,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 7680,
+          "message": {
+            "type": "note_on",
+            "note": 60,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8400,
+          "message": {
+            "type": "note_off",
+            "note": 60,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 8640,
+          "message": {
+            "type": "note_on",
+            "note": 67,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9360,
+          "message": {
+            "type": "note_off",
+            "note": 67,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 9600,
+          "message": {
+            "type": "note_on",
+            "note": 63,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10320,
+          "message": {
+            "type": "note_off",
+            "note": 63,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 10560,
+          "message": {
+            "type": "note_on",
+            "note": 70,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11280,
+          "message": {
+            "type": "note_off",
+            "note": 70,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 11520,
+          "message": {
+            "type": "note_on",
+            "note": 68,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12240,
+          "message": {
+            "type": "note_off",
+            "note": 68,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 12480,
+          "message": {
+            "type": "note_on",
+            "note": 75,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13200,
+          "message": {
+            "type": "note_off",
+            "note": 75,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 13440,
+          "message": {
+            "type": "note_on",
+            "note": 67,
+            "velocity": 78,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14160,
+          "message": {
+            "type": "note_off",
+            "note": 67,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 14400,
+          "message": {
+            "type": "note_on",
+            "note": 74,
+            "velocity": 70,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 15120,
+          "message": {
+            "type": "note_off",
+            "note": 74,
+            "velocity": 0,
+            "channel": 1
+          },
+          "is_meta": false
+        },
+        {
+          "tick": 15360,
+          "message": {
+            "type": "end_of_track"
+          },
+          "is_meta": true
+        }
+      ],
+      "instrument": null,
+      "metadata": {}
+    }
+  ],
+  "assets": [],
+  "source_midi": null,
+  "metadata": {
+    "origin": "built-in deterministic composition",
+    "key_hint": "C minor"
+  }
+}

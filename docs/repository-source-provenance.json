@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "project": "TuneMoves",
+  "inspected_on": "2026-12-19",
+  "scope": "Repository framework and engineering conventions; research bibliography and dependency licences are documented separately.",
+  "sources": [
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": ".gitattributes",
+      "url": "https://github.com/kieransimkin/VibeFlow/blob/f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e/.gitattributes",
+      "git_blob_sha": "cd7ae173f10140cde7f1e72d9f426ad3daccaa70",
+      "sha256": "02708ad663e805f40676caab9ffddff0356c0dfafbd145f6aafd4ad21b0838ba",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "Repository text and binary policy",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "conftest.py",
+      "url": "https://github.com/kieransimkin/VibeFlow/blob/f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e/conftest.py",
+      "git_blob_sha": "c76d826b85d617d60858bd97d8c1a171f0e5a586",
+      "sha256": "3b6db424ec3b01e6169d6d332dd51928d4652379ea41afa7341df7fba6e97f10",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "Isolated pytest storage and environment restoration",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "scripts/check.py",
+      "url": "https://github.com/kieransimkin/VibeFlow/blob/f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e/scripts/check.py",
+      "git_blob_sha": "3f27dae3bf770d49192b280627d7e9cd7f9496bd",
+      "sha256": "4125103aeecfa7d8960176c1e0d00288922a43fe52067110dbee2343b2b12300",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "Focused checks, explicit full suite, build and installed-wheel runner",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "scripts/Invoke-Tests.ps1",
+      "url": "https://github.com/kieransimkin/VibeFlow/blob/f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e/scripts/Invoke-Tests.ps1",
+      "git_blob_sha": "e4ce947b29fbeca2d50f0894e76ee629215a65e6",
+      "sha256": "3ea4953d744f1af7e9473d6c283282479fa85afa905e1d4e2abd3b31eed15074",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "PowerShell wrapper around the shared Python runner",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "src/danceflow_vibeflow/temporary.py",
+      "url": "https://github.com/kieransimkin/VibeFlow/blob/f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e/src/danceflow_vibeflow/temporary.py",
+      "git_blob_sha": "f44097291cefbe8a14328e91dc6f5707f9f2848c",
+      "sha256": "453e59d69fd7fe919587ea8925251dfaa9d39634548782c2e3da7c4f895cc0d1",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "Inherited-ACL temporary storage, exclusive sibling files and bounded cleanup",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    },
+    {
+      "repository": "kieransimkin/FlowProviders",
+      "commit": "d985fd3de6946fedda062004dcad731f6482a8ea",
+      "path": "scripts/check_checkout.py",
+      "url": "https://github.com/kieransimkin/FlowProviders/blob/d985fd3de6946fedda062004dcad731f6482a8ea/scripts/check_checkout.py",
+      "git_blob_sha": "da0fc8ccda0e1d07928452ec39a4ab8203d90918",
+      "sha256": "ee21f6a60b9ccfae29fe582ffa59c1c91160372b4e92dfbca0ca22d9fc477319",
+      "source_bytes_verified_against_git_blob": true,
+      "purpose": "Git line-ending checker",
+      "adaptation": "TuneMoves-specific package names, environment names, paths and documented scope; upstream hashes identify source bytes, not adapted output."
+    }
+  ],
+  "convention_documents": [
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "docs/DEVELOPMENT.md",
+      "git_blob_sha": "1d4219b036a56b8be1c4084c2218bd937266f60d",
+      "purpose": "Documented Potbot lineage and adaptations"
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "AGENTS.md",
+      "git_blob_sha": "064fce5521fdbfaeaf3a9536987de25ca3d379ec",
+      "purpose": "Exact-source, Windows storage and verification contracts"
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "path": "CONTRIBUTING.md",
+      "git_blob_sha": "d7fd2378cd1f59e797609a6369b21f31ca299b83",
+      "purpose": "Contributor workflow and GPL-3.0-only licensing"
+    }
+  ],
+  "historical_origin": {
+    "repository": "Synsphere/Potbot",
+    "commit": "060dddf16ee5ed57c188d09cb080147891848b59",
+    "paths": [
+      ".gitattributes",
+      "conftest.py",
+      "scripts/Invoke-Tests.ps1",
+      "src/potbot/tools/temporary.py",
+      "docs/implementation/14-windows-temporary-storage.md",
+      "docs/implementation/s44-posix-temporary-cleanup.md"
+    ],
+    "basis": "Explicit lineage documented by VibeFlow docs/DEVELOPMENT.md and MEMORY.md; TuneMoves adapts the inspected VibeFlow descendants."
+  },
+  "repository_snapshots": [
+    {
+      "repository": "Synsphere/Potbot",
+      "commit": "c6f7ad2405bf01820ed891ebfa67f120a1f2739c",
+      "version": "0.5.0.dev35"
+    },
+    {
+      "repository": "kieransimkin/FlowProviders",
+      "commit": "d985fd3de6946fedda062004dcad731f6482a8ea",
+      "version": "0.2.0"
+    },
+    {
+      "repository": "kieransimkin/RasterMoves",
+      "commit": "b12279bc7c489ad67b9b85d0fa42a1f1ff101050",
+      "version": "0.8.1"
+    },
+    {
+      "repository": "kieransimkin/FrameRudiments",
+      "commit": "6eeb13b77e47e6616428e0aed84f9dbf3d3d87c3",
+      "version": "1.16.0"
+    },
+    {
+      "repository": "kieransimkin/stemlab",
+      "commit": "87711ec2ca531d4ce82c543ccc0529f686b8cc1f",
+      "version": "1.18.1"
+    },
+    {
+      "repository": "kieransimkin/VibeFlow",
+      "commit": "f4ea61366a1dd17a2b3b50a72a95225e3fb39b3e",
+      "version": "0.3.3"
+    }
+  ],
+  "licence_notes": [
+    "VibeFlow and RasterMoves declare GPL-3.0-only. TuneMoves follows GPL-3.0-only for its own code and adapted VibeFlow framework.",
+    "FrameRudiments and StemLab declare MIT. The DanceFlow family is not uniformly licensed.",
+    "FlowProviders 0.2.0 source omits a root LICENSE and a project licence field in the inspected revision. No licence for that dependency is inferred or assigned here."
+  ],
+  "exclusions": [
+    "Potbot-specific mandatory sandbox, host-custody, WSL and Xpra machinery is not copied or required by this standalone music-tool skeleton.",
+    "No GPU/model dependencies, models, user media, credentials, local caches, notification archives, private paths or live service state are copied.",
+    "Source inspection and portable validation do not establish native Windows audio, MIDI device, plugin host or desktop-notification acceptance."
+  ]
+}

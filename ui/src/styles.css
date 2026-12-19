@@ -1,0 +1,46 @@
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#100f17; color:#f4f0fa; font-synthesis:none; text-rendering:optimizeLegibility; --accent:#ee72b7; }
+* { box-sizing:border-box; }
+body { margin:0; min-width:360px; }
+button { font:inherit; font-size:.82rem; font-weight:600; color:#e9e0f2; border:1px solid #3d334b; background:#251f30; padding:.72rem 1rem; border-radius:9px; cursor:pointer; }
+button:hover { background:#342a42; border-color:#9e72ba; }
+button:focus-visible { outline:2px solid #ee72b7; outline-offset:3px; }
+button.primary { background:#dc5da3; border-color:#dc5da3; color:#180c16; }
+button.primary:hover { background:#ef86c1; }
+.app-shell { min-height:100vh; background:radial-gradient(ellipse at 84% 0%,#2b18372b,transparent 60%); }
+.app-header { display:flex; align-items:center; justify-content:space-between; padding:22px 38px; border-bottom:1px solid #ffffff0c; }
+.brand { display:flex; align-items:center; gap:12px; }
+.brand strong { display:block; font-size:1.34rem; letter-spacing:-.05em; }
+.brand div>span { display:block; margin-top:2px; font-size:.56rem; letter-spacing:.17em; color:#aa97b9; }
+.brand-mark { display:flex; align-items:center; gap:3px; width:35px; height:35px; }
+.brand-mark i { display:block; width:5px; border-radius:3px; background:#e97cb8; height:16px; }
+.brand-mark i:nth-child(2) { height:30px; background:#c480e8; }
+.brand-mark i:nth-child(3) { height:23px; background:#ed77b6; }
+.brand-mark i:nth-child(4) { height:12px; background:#a788df; }
+.stage { font-size:.74rem; color:#c2b2d1; border:1px solid #4c3658; border-radius:30px; padding:7px 11px; background:#281c32; }
+.stage>span { display:inline-block; width:6px; height:6px; border-radius:50%; background:#df88c4; margin-right:6px; }
+main { max-width:1600px; margin:auto; padding:36px 38px 28px; }
+.workspace-heading { display:flex; justify-content:space-between; align-items:center; gap:24px; margin-bottom:28px; }
+.eyebrow { font-size:.64rem; letter-spacing:.15em; color:#c88dab; margin:0 0 8px; font-weight:650; }
+h1 { font-size:2.1rem; font-weight:600; letter-spacing:-.04em; line-height:1.15; margin:0 0 11px; overflow-wrap:anywhere; }
+.subtitle { margin:0; color:#a99caf; font-size:.88rem; }
+.toolbar { display:flex; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+.project-stats { display:grid; grid-template-columns:repeat(4,1fr); padding:18px 0; border-top:1px solid #ffffff09; margin-bottom:22px; }
+.project-stats>div { padding-left:25px; border-left:1px solid #ffffff0d; }
+.project-stats>div:first-child { padding-left:0; border:none; }
+.project-stats span { display:block; color:#9c8da9; font-size:.62rem; letter-spacing:.12em; margin-bottom:7px; }
+.project-stats strong { font-size:1.25rem; font-weight:500; }
+.project-stats small { color:#aa9bb5; font-size:.71rem; }
+.timeline-card { background:#18141f; border:1px solid #382c43; border-radius:14px; overflow:hidden; box-shadow:0 20px 65px #0002; padding:22px; }
+.timeline-card-heading { display:flex; justify-content:space-between; align-items:center; gap:18px; margin-bottom:20px; }
+h2 { font-size:1rem; font-weight:550; margin:5px 0 0; }
+.view-label { font-size:.69rem; color:#bca8cb; border:1px solid #463452; border-radius:5px; padding:5px 8px; }
+.notice { color:#a698b0; font-size:.76rem; line-height:1.6; margin:13px 2px 25px; }
+.scope-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.scope-grid article { display:flex; gap:14px; padding:20px; border:1px solid #29222f; border-radius:10px; background:#17131d; }
+.scope-number { font-size:.66rem; color:#bb7fbc; padding-top:3px; }
+h3 { font-size:.82rem; font-weight:550; margin:0 0 7px; color:#d7c8e0; }
+.scope-grid p { margin:0; color:#9788a2; font-size:.76rem; line-height:1.65; }
+.app-footer { display:flex; justify-content:space-between; padding:18px 38px; border-top:1px solid #ffffff09; font-size:.66rem; color:#786c84; }
+.error { color:#ffbfd4; background:#442231; border:1px solid #753c53; border-radius:8px; padding:12px 16px; margin-bottom:16px; font-size:.82rem; }
+@media(max-width:900px) { .workspace-heading { align-items:flex-start; flex-direction:column; } main { padding:25px 20px; } .app-header,.app-footer { padding:18px 20px; } .scope-grid { grid-template-columns:1fr; } }
+@media(max-width:540px) { h1 { font-size:1.8rem; } .stage { font-size:.63rem; } .timeline-card { padding:12px; } .timeline-card-heading { align-items:flex-start; flex-direction:column; } .project-stats>div { padding-left:12px; } .app-footer { gap:16px; } }

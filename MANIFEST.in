@@ -1,0 +1,16 @@
+include README.md LICENSE NOTICE CHANGELOG.md CONTRIBUTING.md AGENTS.md MODEL.md MEMORY.md
+include SECURITY.md CITATION.cff codemeta.json conftest.py
+include pyproject.toml uv.lock .gitattributes .editorconfig .python-version .node-version
+include .gitignore .env.example start_gui.sh start_gui.ps1 start_gui.cmd
+recursive-include .github *.yml *.md
+recursive-include docs *.md *.json
+recursive-include examples *.json *.py *.mid *.md
+recursive-include schemas *.json *.md
+recursive-include scripts *.py *.ps1 *.sh
+recursive-include tests *.py
+recursive-include ui *.json *.ts *.tsx *.css *.html *.md
+recursive-exclude ui/node_modules *
+recursive-exclude ui/dist *
+recursive-include src/tunemoves/web *
+include src/tunemoves/web/.tunemoves-generated
+global-exclude __pycache__ *.py[cod] .DS_Store

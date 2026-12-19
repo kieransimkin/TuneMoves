@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a music or audio workflow improvement.
+title: '[Feature] '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow and problem
+      description: What musical result are you trying to produce, and where does the current workflow stop?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed behavior and acceptance
+      description: Include relevant D01–D38 or P01–P05 backlog IDs, input/output formats and a concrete success example.
+    validations:
+      required: true
+  - type: textarea
+    id: integration
+    attributes:
+      label: Existing ecosystem capabilities
+      description: Hosted APIs use FlowProviders, analysis uses StemLab and timelines use react-timeline-sequence.

@@ -1,0 +1,9 @@
+TuneMoves workspace
+
+Application: GPL-3.0-only; see the repository LICENSE.
+Runtime dependency notices follow; original licence texts are retained below.
+
+react@19.3.1 — MIT
+react-dom@19.3.1 — MIT
+react-timeline-sequence@0.8.1 — MIT
+scheduler@0.28.0 — MIT

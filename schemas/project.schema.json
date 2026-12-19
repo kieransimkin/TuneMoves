@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tunemoves:project:1",
+  "title": "TuneMoves canonical project serialization, schema 1",
+  "$comment": "Runtime validation additionally checks event payloads with Mido, increasing timing maps beginning at zero, unique identities, source hashes, finite values and document limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "revision", "sample_rate", "ticks_per_beat", "tempo_changes", "meter_changes", "tracks"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "format": "uuid"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 65536},
+    "revision": {"type": "integer", "minimum": 0},
+    "sample_rate": {"type": "integer", "minimum": 8000, "maximum": 384000},
+    "ticks_per_beat": {"type": "integer", "minimum": 1, "maximum": 32767},
+    "tempo_changes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tempo"}},
+    "meter_changes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/meter"}},
+    "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}},
+    "assets": {"type": "array", "items": {"type": "object"}},
+    "metadata": {"type": "object"},
+    "source_midi": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/midi_source"}]}
+  },
+  "$defs": {
+    "tick": {"type": "integer", "minimum": 0},
+    "tempo": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tick", "microseconds_per_beat"],
+      "properties": {
+        "tick": {"$ref": "#/$defs/tick"},
+        "microseconds_per_beat": {"type": "integer", "minimum": 1, "maximum": 16777215}
+      }
+    },
+    "meter": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tick", "numerator", "denominator", "clocks_per_click", "notated_32nd_notes_per_beat"],
+      "properties": {
+        "tick": {"$ref": "#/$defs/tick"},
+        "numerator": {"type": "integer", "minimum": 1, "maximum": 255},
+        "denominator": {"enum": [1, 2, 4, 8, 16, 32, 64, 128]},
+        "clocks_per_click": {"type": "integer", "minimum": 0, "maximum": 255},
+        "notated_32nd_notes_per_beat": {"type": "integer", "minimum": 0, "maximum": 255}
+      }
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tick", "message", "is_meta"],
+      "properties": {
+        "tick": {"$ref": "#/$defs/tick"}, "is_meta": {"type": "boolean"},
+        "message": {"type": "object", "required": ["type"],
+                    "properties": {"type": {"type": "string"}, "time": false}}
+      }
+    },
+    "track": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "events"],
+      "properties": {
+        "id": {"type": "string", "format": "uuid"},
+        "name": {"type": "string", "maxLength": 65536},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+        "instrument": {"type": ["object", "null"]}, "metadata": {"type": "object"}
+      }
+    },
+    "midi_source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["filename", "sha256", "data_base64", "smf_type"],
+      "properties": {
+        "filename": {"type": "string", "minLength": 1, "maxLength": 65536},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "data_base64": {"type": "string", "contentEncoding": "base64", "maxLength": 44739244},
+        "smf_type": {"enum": [0, 1]}
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "@context": "https://doi.org/10.5063/schema/codemeta-2.0",
+  "@type": "SoftwareSourceCode",
+  "name": "TuneMoves",
+  "version": "0.1.0a1",
+  "description": "Composition, MIDI and audio production for the DanceFlow ecosystem; initial repository foundation.",
+  "codeRepository": "https://github.com/kieransimkin/TuneMoves",
+  "url": "https://kieransimkin.co.uk/danceflow/",
+  "license": "https://spdx.org/licenses/GPL-3.0-only.html",
+  "author": [{"@type": "Person", "givenName": "Kieran", "familyName": "Simkin", "url": "https://kieransimkin.co.uk/"}],
+  "programmingLanguage": ["Python", "TypeScript"],
+  "runtimePlatform": ["Python 3.12+", "Node.js 24 for UI builds"],
+  "operatingSystem": ["Windows", "macOS", "Linux"],
+  "keywords": ["DanceFlow", "music", "MIDI", "composition", "audio", "synthesis"],
+  "developmentStatus": "pre-alpha"
+}

@@ -1,0 +1,78 @@
+name: Source and package checks
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.12', '3.13', '3.14']
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pinned environment manager
+        run: python -m pip install uv==0.13.15
+      - name: Install locked development environment
+        run: uv sync --locked --extra dev --extra hosted --link-mode copy --python '${{ matrix.python }}'
+      - name: Verify source and research records
+        run: |
+          uv run --no-sync python scripts/check_checkout.py
+          uv run --no-sync python scripts/verify_repository.py
+      - name: Run explicit full suite in owned scratch storage
+        run: uv run --no-sync python scripts/check.py --full-suite
+      - name: Build wheel and source distribution
+        run: uv run --no-sync python scripts/check.py --build
+      - name: Qualify the installed wheel without source-path masking
+        run: |
+          uv pip install --no-deps --reinstall dist/*.whl
+          uv run --no-sync python -I -c "import tunemoves; from pathlib import Path; assert 'site-packages' in Path(tunemoves.__file__).parts, tunemoves.__file__; print(tunemoves.__version__, tunemoves.__file__)"
+          uv run --no-sync python scripts/check.py --installed --full-suite
+      - name: Build initial source archive
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: uv run --no-sync python scripts/make_archive.py --output dist/TuneMoves-initial-source.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tunemoves-${{ matrix.os }}-py${{ matrix.python }}
+          path: dist/
+          if-no-files-found: error
+
+  ui:
+    name: Existing timeline UI integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Rebuild the committed web assets from the locked UI dependencies
+        run: python scripts/build_ui.py
+      - name: Check TypeScript
+        working-directory: ui
+        run: npm run typecheck
+      - name: Verify the packaged web bundle is current
+        run: git diff --exit-code -- src/tunemoves/web ui/package-lock.json

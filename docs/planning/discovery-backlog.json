@@ -1,0 +1,1153 @@
+{
+  "schema_version": 1,
+  "product": "TuneMoves",
+  "snapshot_date": "2026-12-19",
+  "status_note": "All entries are planned. The research snapshot reports upstream findings; it does not establish a runnable TuneMoves backend. Planned component labels are design targets, not existing module paths. See the dated implementation addendum for FlowProviders 0.2.0 adoption.",
+  "boundaries": {
+    "hosted_services": "FlowProviders",
+    "music_analysis": "Stemlab",
+    "timelines": "react-timeline-sequence"
+  },
+  "counts": {
+    "discoveries": 38,
+    "patent_mappings": 5
+  },
+  "entries": [
+    {
+      "id": "D01",
+      "title": "ACE-Step 1.5: first local song backend",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "ACE-Step local worker",
+        "Generation stage cache"
+      ],
+      "work_packages": [
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D01 — ACE-Step 1.5: first local song backend",
+      "specification_markdown": "**Discovery:** the released standard model separates a metadata/semantic planner, acoustic flow generation and waveform decoding. Reference audio can supply native conditioning without requiring the normal planner route. Reuse the official implementation; start with the standard 2B model and supported low-memory planner configuration. [Paper](https://arxiv.org/html/2602.00744v3), [repository](https://github.com/ACE-Music/ACE-Step-1.5), [workflow guide](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/Tutorial.md).\n\n**Implement:** whole-song generation, instrumental generation, supported reference variation and repaint as separate capability profiles. Compile project lyrics, style, BPM/key/meter hints, selected reference range and mask into native conditioning. Save the planner metadata, exposed codes, acoustic latents and decoder revision. After the initial complete pipeline works, add stage hooks for rerendering a retained plan and decoding saved latents; validate each hook against the unmodified upstream path.\n\n**Acceptance:** a 30-second then a representative full-song job completes on Dragon's measured low-memory profile; decoding works after the planner unloads; reference mode does not unnecessarily invoke planning; repaint uses the protected-PCM compositor; cancellation/OOM preserves the project. Stemlab measures lyric, tempo and pitch adherence. These controls are not hard note-level guarantees.\n\n**Placement:** Phase 4 baseline. LoRA inference follows. Training is separate: the official training tutorial specifies a 16GB minimum, so do not promise ordinary 8GB Dragon LoRA training. [Training guide](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/LoRA_Training_Tutorial.md).",
+      "source_urls": [
+        "https://arxiv.org/html/2602.00744v3",
+        "https://github.com/ACE-Music/ACE-Step-1.5",
+        "https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/Tutorial.md",
+        "https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/LoRA_Training_Tutorial.md"
+      ]
+    },
+    {
+      "id": "D02",
+      "title": "ACE Music V1 Flash: editable planning and staged rendering",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "ABC/project-score conversion",
+        "ACE Music V1 Flash local worker"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D02 — ACE Music V1 Flash: editable planning and staged rendering",
+      "specification_markdown": "**Discovery:** optional ABC planning, semantic token generation, a flow renderer and spectral/iSTFT decoding are exposed as distinct parts of the released design. Its low-memory route is particularly interesting for Dragon, but published measurements are not a Dragon benchmark. [Architecture](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/HOW_IT_WORKS.md), [cover workflow](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/COVER.md).\n\n**Implement:** a native ABC preview plus a project-score projection, code generation, acoustic-window rendering and decoding. Preserve window offsets, overlap and context in the receipt. For a cover, request score extraction from Stemlab, then convert the reviewed score into Flash's supported dialect. Keep the original richer project score even when the provider uses a reduced representation.\n\n**Acceptance:** changing the score invalidates codes and audio; replaying the decoder does not rerun planning; resumed windows neither duplicate nor drop events; unsupported notation produces a conversion report; no native-stem capability is fabricated.\n\n**Placement:** optional after the intended distribution is compatible with the weight terms. Its primary music-generation-service restriction matters to this tool independently of the general revenue threshold. [Model licence](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE).",
+      "source_urls": [
+        "https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/HOW_IT_WORKS.md",
+        "https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/COVER.md",
+        "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE"
+      ]
+    },
+    {
+      "id": "D03",
+      "title": "YuE2: inspectable score-to-song pipeline",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Score projection",
+        "YuE2 local worker",
+        "Compatible stage cache"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D03 — YuE2: inspectable score-to-song pipeline",
+      "specification_markdown": "**Discovery:** readable ABC, semantic generation and acoustic synthesis are available, but the AR and acoustic branches share a mixture-of-transformers model. Its vocal/instrumental melody voices and chords are a compact song plan, not a separate score for every DAW track. [Generation API](https://github.com/multimodal-art-projection/YuE/blob/main/docs/generation.md), [paper](https://arxiv.org/html/2609.33757v1).\n\n**Implement:** map selected project tracks into supported voices/chords, show omissions and merges, then expose plan → semantic generation → synthesis → decode operations where the released API supports them. Save ABC, semantic codes and native acoustic latents. Offer separate actions to change the plan, regenerate the performance or decode an existing result. Any audio-to-score analysis goes through Stemlab.\n\n**Acceptance:** a score edit has traceable downstream effects; the source project survives reduction into two voices; Stemlab compares melody/chord adherence; cached latents reject a mismatched decoder. Profile the shared-model memory behavior instead of assuming each stage is an independent small model.\n\n**Placement:** experimental adapter. The ordinary baseline is larger than Dragon's VRAM; the published 8GB path is limited validation. Apply the released individual-creator/company licensing distinction. [Hardware and release documentation](https://github.com/multimodal-art-projection/YuE), [licence](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE).",
+      "source_urls": [
+        "https://github.com/multimodal-art-projection/YuE/blob/main/docs/generation.md",
+        "https://arxiv.org/html/2609.33757v1",
+        "https://github.com/multimodal-art-projection/YuE",
+        "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE"
+      ]
+    },
+    {
+      "id": "D04",
+      "title": "MiniMax Music 3: preserve complete acoustic conditioning",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "MiniMax Music 3 local worker",
+        "Renderer condition-state cache"
+      ],
+      "work_packages": [
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D04 — MiniMax Music 3: preserve complete acoustic conditioning",
+      "specification_markdown": "**Discovery:** a global LM predicts the leading RVQ stream, a local LM predicts residual streams, and fused hidden features condition flow rendering. Integer tokens alone are not a complete renderer cache. The native codec output and the reference server's resampled export also differ. [Model card](https://huggingface.co/MiniMaxAI/MiniMax-Music3), [Diffusers pipeline](https://huggingface.co/docs/diffusers/v0.43.0/api/pipelines/minimax_music3).\n\n**Implement:** first wrap the complete released pipeline. Then add a MiniMax-specific `RendererConditionState` containing all required continuous features as well as codes. Cache acoustic output separately from VAE decoding. Retain native 44.1kHz stereo as source audio; project-rate or server-rate conversion is a derived artifact.\n\n**Acceptance:** the staged wrapper agrees with the reference path within the pinned execution tolerance; cached state is sufficient for a new renderer run; sample-rate provenance is correct; layer-streaming measurements include system RAM, load time and decode peaks as well as VRAM. Any remote deployment is a FlowProviders provider.\n\n**Placement:** optional after profiling and licence review. A published low-memory path does not establish useful speed on Dragon. [Licence](https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE).",
+      "source_urls": [
+        "https://huggingface.co/MiniMaxAI/MiniMax-Music3",
+        "https://huggingface.co/docs/diffusers/v0.43.0/api/pipelines/minimax_music3",
+        "https://huggingface.co/MiniMaxAI/MiniMax-Music3/blob/main/LICENSE"
+      ]
+    },
+    {
+      "id": "D05",
+      "title": "HeartMuLa: alternative song LM with a separate codec",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "HeartMuLa local worker",
+        "HeartCodec component registry"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D05 — HeartMuLa: alternative song LM with a separate codec",
+      "specification_markdown": "**Discovery:** the released 3B model uses matching HeartCodec components and supports lazy loading. Do not confuse the released model with internal 7B results or web-only product features. [Official repository](https://github.com/HeartMuLa/heartlib).\n\n**Implement:** lyrics/style-tag serialization, complete generation and a verified token-cache hook before codec decoding. Unload the LM before decoding where supported. Give the codec its own reconstruction diagnostic, evaluated through Stemlab. Reuse Stemlab's HeartTranscriptor integration for analysis rather than adding a transcriber to the generator.\n\n**Acceptance:** section markers survive serialization; cached tokens replay successfully; the supported codec precision is used; actual peak VRAM is recorded. A codec encoder's availability must not automatically enable reference prompting in a song LM that does not document it.\n\n**Placement:** optional permissive alternative after the initial local adapter is reliable and Dragon fit is measured.",
+      "source_urls": [
+        "https://github.com/HeartMuLa/heartlib"
+      ]
+    },
+    {
+      "id": "D06",
+      "title": "DiffRhythm2: phoneme preparation and block-flow generation",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "DiffRhythm2 local worker",
+        "Lyric conditioning cache"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D06 — DiffRhythm2: phoneme preparation and block-flow generation",
+      "specification_markdown": "**Discovery:** the released inference path uses English/Chinese phoneme processing, section markers, MuQ-MuLan style conditioning, block-cached flow generation and BigVGAN. The example defaults to artificial stereo widening of a mono result. [Repository](https://github.com/ASLP-lab/DiffRhythm2), [inference implementation](https://github.com/ASLP-lab/DiffRhythm2/blob/main/inference.py).\n\n**Implement:** cache native lyric tokens and the exact style-reference crop; expose block generation and decoding where accessible. Save native mono output. Offer widening as a normal explicit effect. Use Stemlab for any musical analysis of the reference or generated result. Only expose released operations; repository TODOs do not become extension or instrumental-generation features.\n\n**Acceptance:** repeated conditioning uses the same recorded crop; unsupported languages are reported; blocks join coherently; mono remains correctly labelled; native token preparation is not misrepresented as word-level alignment.\n\n**Placement:** optional alternative after memory/quality profiling.",
+      "source_urls": [
+        "https://github.com/ASLP-lab/DiffRhythm2",
+        "https://github.com/ASLP-lab/DiffRhythm2/blob/main/inference.py"
+      ]
+    },
+    {
+      "id": "D07",
+      "title": "LeVo2: investigate vocal/accompaniment factorization",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "LeVo2 research worker",
+        "Output-role qualification"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D07 — LeVo2: investigate vocal/accompaniment factorization",
+      "specification_markdown": "**Discovery:** the model uses mixed semantic planning, vocal/accompaniment representations and a joint renderer. Its preference-training stages are already reflected in released weights. [Paper](https://arxiv.org/html/2606.30642v1), [repository and terms](https://github.com/levo-demo/LeVo).\n\n**Implement:** wrap only released modes; retain exposed mixed and track-specific representations separately. Identify actual emitted waveforms before enabling stem export. The presence of two internal streams does not prove the API returns aligned independently usable stems.\n\n**Acceptance:** verify offsets, durations and output roles for each real mode; use Stemlab for comparisons and leakage measurements where relevant. Ordinary inference must not load a DPO training pipeline.\n\n**Placement:** restricted research catalogue, with suitable hardware; not the production default or a presumed 8GB model.",
+      "source_urls": [
+        "https://arxiv.org/html/2606.30642v1",
+        "https://github.com/levo-demo/LeVo"
+      ]
+    },
+    {
+      "id": "D08",
+      "title": "MuLaCover: corrected lead sheets for neural covers",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Reviewed lead-sheet conversion",
+        "MuLaCover research worker"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D08 — MuLaCover: corrected lead sheets for neural covers",
+      "specification_markdown": "**Discovery:** the released workflow accepts either audio or MIDI and can export melody/chord/drum symbolic material. MIDI-only operation avoids loading its transcription stack; the pipeline writes the output WAV rather than returning audio. [Generation guide](https://github.com/HeartMuLa/MuLaCover/blob/main/examples/cover_song_generation.md).\n\n**Implement:** Stemlab produces a melody/chord/optional-drum bundle, the user corrects it, and a converter supplies the documented MIDI input path. Add the model's specific extraction frontend to Stemlab only if existing compatible analysis is insufficient. Preserve estimated, corrected and compiled MIDI separately. Validate the written output file before committing a new take.\n\n**Acceptance:** a corrected bundle can generate again without transcription; only one input mode is used; excluded source parts are reported; the original recording and score remain intact.\n\n**Placement:** research/personal branch under the actual licence. Both weights and outputs have noncommercial restrictions without separate permission. [Licensing](https://github.com/HeartMuLa/MuLaCover/blob/main/LICENSING.md).",
+      "source_urls": [
+        "https://github.com/HeartMuLa/MuLaCover/blob/main/examples/cover_song_generation.md",
+        "https://github.com/HeartMuLa/MuLaCover/blob/main/LICENSING.md"
+      ]
+    },
+    {
+      "id": "D09",
+      "title": "MusicGen: melody-conditioned instrumental baseline",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "AudioCraft MusicGen worker",
+        "Guide-instrument conditioning"
+      ],
+      "work_packages": [
+        "WP03",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D09 — MusicGen: melody-conditioned instrumental baseline",
+      "specification_markdown": "**Discovery:** AudioCraft provides text, continuation and melody-conditioned variants using codec tokens. Those tokens are not an editable score. [Model card](https://github.com/facebookresearch/audiocraft/blob/main/model_cards/MUSICGEN_MODEL_CARD.md), [paper](https://arxiv.org/abs/2306.05284).\n\n**Implement:** distinct operations for supported text generation, continuation and melody conditioning; cache native EnCodec tokens with the matching decoder. A piano-roll melody can be rendered through a guide instrument and supplied to the supported conditioning route. Keep the guide MIDI authoritative. Any extracted/corrected pitch/chroma or output analysis is a Stemlab operation.\n\n**Acceptance:** continuation placement and source offsets are correct; measure melodic adherence without promising exact octave/note preservation. Use the model as an instrumental/control baseline, not the primary realistic-vocal generator.\n\n**Placement:** noncommercial-weight research catalogue; reuse AudioCraft environment management across compatible models.",
+      "source_urls": [
+        "https://github.com/facebookresearch/audiocraft/blob/main/model_cards/MUSICGEN_MODEL_CARD.md",
+        "https://arxiv.org/abs/2306.05284"
+      ]
+    },
+    {
+      "id": "D10",
+      "title": "MAGNeT: parallel masked-token generation",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "AudioCraft MAGNeT worker",
+        "Masked-token schedule state"
+      ],
+      "work_packages": [
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D10 — MAGNeT: parallel masked-token generation",
+      "specification_markdown": "**Discovery:** masked-token refinement provides a different generation strategy from next-token autoregression. [AudioCraft](https://github.com/facebookresearch/audiocraft).\n\n**Implement:** a separate short-audio capability with its native iteration schedule. Share compatible codec utilities with AudioCraft but retain model identities. Cache completed token sequences first. Intermediate resume requires the mask schedule, iteration state and RNG, not only partially filled tokens.\n\n**Acceptance:** compare latency and musical quality against MusicGen using matched durations and candidate budgets; cancellation never publishes incomplete tokens as finished sound. Parallel refinement is not itself a live-streaming guarantee.\n\n**Placement:** research baseline under the weight terms.",
+      "source_urls": [
+        "https://github.com/facebookresearch/audiocraft"
+      ]
+    },
+    {
+      "id": "D11",
+      "title": "JASCO: time-varying control lanes",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "JASCO worker",
+        "Timed control-lane compiler"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP02",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D11 — JASCO: time-varying control lanes",
+      "specification_markdown": "**Discovery:** released variants use timed chords and supported drum/melody controls for ten-second outputs. [Official documentation](https://github.com/facebookresearch/audiocraft/blob/main/docs/JASCO.md).\n\n**Implement:** convert selected project beats through the entire tempo map to seconds; map chord vocabulary; supply reviewed melody controls and, where needed, Stemlab-separated drum audio. Save the compiled control timeline for inspection. Checkpoint-native conditioning encoders stay with the model.\n\n**Acceptance:** tempo changes yield correct timestamps; unsupported chord labels are reported; no arbitrary-length song capability is inferred from a ten-second model. Stemlab measures control adherence and unintended changes.\n\n**Placement:** specialist research experiment and concrete test of the general control-lane design.",
+      "source_urls": [
+        "https://github.com/facebookresearch/audiocraft/blob/main/docs/JASCO.md"
+      ]
+    },
+    {
+      "id": "D12",
+      "title": "Muse: section-specific style and reproducible experiments",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Muse research worker",
+        "Section-style conditioning",
+        "Training experiments"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D12 — Muse: section-specific style and reproducible experiments",
+      "specification_markdown": "**Discovery:** the ACL Findings Muse release explores global and segment-level style conditioning and reproducible training. This is distinct from December's MuseCodec/MuseGen paper. [Paper and release links](https://aclanthology.org/2026.findings-acl.1129/).\n\n**Implement:** global style plus section/lyric-segment overrides, compiled into the model's actual native format. Retain the native segment description and codec identity. A segment label is not automatically an exact time boundary.\n\n**Acceptance:** compare fixed requests with and without an override, using Stemlab evidence and listening to determine whether the intended section changed. Preserve the previous take.\n\n**Placement:** research catalogue and later training sandbox, after checking the selected checkpoint/data terms. Adapting the recipe to Kieran's recordings is a separate training project.",
+      "source_urls": [
+        "https://aclanthology.org/2026.findings-acl.1129/"
+      ]
+    },
+    {
+      "id": "D13",
+      "title": "SongEcho: editable melodic contour",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Pitch/voicing lanes",
+        "SongEcho worker",
+        "Backbone-specific adapter experiment"
+      ],
+      "work_packages": [
+        "WP02",
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D13 — SongEcho: editable melodic contour",
+      "specification_markdown": "**Discovery:** pitch/voicing conditioning is implemented on the ACE-Step 1.0 lineage. It is not a compatible adapter for ACE-Step 1.5 or Flash. [Paper](https://arxiv.org/abs/2602.19976).\n\n**Implement:** request F0 and voiced/unvoiced evidence from Stemlab or compile an authored monophonic MIDI part into a contour. Add a pitch/voicing editor. Resample the reviewed contour to the model's expected grid, then synthesize an alternate take. Cache source separation and pitch extraction independently of synthesis.\n\n**Acceptance:** measure pitch following and inspect articulation; changing the contour invalidates only dependent synthesis; incompatible backbone/adapter pairs are rejected.\n\n**Placement:** specialist experiment. Porting the control method to a different backbone requires new adapter training and validation.",
+      "source_urls": [
+        "https://arxiv.org/abs/2602.19976"
+      ]
+    },
+    {
+      "id": "D14",
+      "title": "MPEcho: explicit phoneme duration alongside pitch",
+      "category": "local_music",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Phoneme-duration lane",
+        "MPEcho research worker",
+        "Language adaptation experiment"
+      ],
+      "work_packages": [
+        "WP02",
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D14 — MPEcho: explicit phoneme duration alongside pitch",
+      "specification_markdown": "**Discovery:** a phoneme encoder and length regulator extend the melody-conditioned lineage. Available evaluation and checkpoint coverage are language-specific, and the checkpoint's abbreviated licence metadata needs resolution. [Paper](https://arxiv.org/abs/2607.26698), [repository](https://github.com/YatingMusic/MPEcho).\n\n**Implement:** a phoneme/duration lane next to the pitch contour. Any Phonsa or other audio aligner belongs in Stemlab. Preserve canonical lyrics, frontend-generated phonemes, observed timings and artist corrections separately. The generator consumes the reviewed schedule.\n\n**Acceptance:** measure pronunciation and alignment within the checkpoint's demonstrated language scope. Do not transfer Mandarin performance numbers to English rap by changing the text frontend alone. Confirm exact backbone/checkpoint compatibility.\n\n**Placement:** research-only until the licence and language scope are resolved. English adaptation requires suitable aligned recordings and new training/evaluation.",
+      "source_urls": [
+        "https://arxiv.org/abs/2607.26698",
+        "https://github.com/YatingMusic/MPEcho"
+      ]
+    },
+    {
+      "id": "D15",
+      "title": "Stable Audio 3: instrumental/SFX generation and local edits",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Stable Audio 3 worker",
+        "Protected-region compositor",
+        "SA3 LoRA training wrapper"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D15 — Stable Audio 3: instrumental/SFX generation and local edits",
+      "specification_markdown": "**Discovery:** Small Music, Small SFX and Medium are distinct released choices using latent flow generation and SAME decoding. Post-trained eight-step profiles ignore CFG/negative-prompt controls; base checkpoints need a different sampling profile. [Repository](https://github.com/Stability-AI/stable-audio-3), [model overview](https://github.com/Stability-AI/stable-audio-3/blob/main/docs/guides/model-overview.md), [inference guide](https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/inference.md).\n\n**Implement four operations:** text generation; audio variation using native initialization/noise controls; masked replacement; and continuation by generating an appended region. Resolve duration, checkpoint and active controls before dispatch. Build edit masks from source time, include context, generate an alternate take, and assemble only the replacement/crossfade span into canonical source PCM.\n\n**Cache:** frozen text conditioning where valid, SAME source latents, generated latents and decoded native audio. Keep native format and project-rate conversion separate. Small Music/SFX are the first Dragon profiles; Medium gets its own measured admission test. Published H200 memory numbers are not a local qualification.\n\n**Acceptance:** sampling and decoding both fit; inactive controls are absent; multiple edit regions do not shift subsequent material; continuation preserves original placement; Stemlab evaluates seam/transient/stereo behavior and requested content. Do not offer intelligible full-song singing as a claimed SA3 capability.\n\n**Training:** wrap the released paired audio/caption → SAME latent pre-encoding → `train_lora.py` workflow, with base/codec compatibility, trainable-module identity and held-out Stemlab/listening evaluation. Cache text conditioning only when its conditioning path is frozen. Start with measured Small-model admission; qualify Medium separately. Section 22 specifies dataset, resume and remote FlowProviders handling. [LoRA guide](https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/lora.md).",
+      "source_urls": [
+        "https://github.com/Stability-AI/stable-audio-3",
+        "https://github.com/Stability-AI/stable-audio-3/blob/main/docs/guides/model-overview.md",
+        "https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/inference.md",
+        "https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/lora.md"
+      ]
+    },
+    {
+      "id": "D16",
+      "title": "SAME and other codecs: reusable encode/decode boundaries",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Codec/representation registry",
+        "Encode/decode worker contract"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D16 — SAME and other codecs: reusable encode/decode boundaries",
+      "specification_markdown": "**Discovery:** audio representations differ materially. SAME is deterministic and continuous; EnCodec/DAC-style quantizers produce discrete code streams; other pipelines use waveform VAEs, mel features plus a vocoder, or spectral predictions plus iSTFT. [SAME paper](https://arxiv.org/abs/2605.18613), [SA3 autoencoder workflow](https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/autoencoder.md), [MMAudio paper](https://arxiv.org/html/2412.15322v2).\n\n**Implement:** a component registry and optional encode/decode service with precise frame rate, padding, valid sample count, tensor layout, codebook structure, normalization and paired decoder. Spectral representations additionally retain FFT/window/hop/centering and complex/phase conventions. SAME's `chunk_size` and `overlap` use latent frames; dataset pre-encoding `sample_size` uses waveform samples. Record each parameter's units explicitly. Compute valid lengths from the implementation, not a contradictory prose example.\n\n**Acceptance:** correct roundtrip duration/layout; incompatible codec rejection; chunked/unchunked seam comparison; Stemlab reconstruction evaluation on impacts, sustained bass, quiet decays and stereo ambience. Reconstruction quality and generation quality are separate reports.\n\n**Placement:** infrastructure, using released compatible components. Training a replacement codec requires adapting the generator that consumes it; a decoder swap is not automatically an audio-quality upgrade.",
+      "source_urls": [
+        "https://arxiv.org/abs/2605.18613",
+        "https://github.com/Stability-AI/stable-audio-3/blob/main/docs/workflows/autoencoder.md",
+        "https://arxiv.org/html/2412.15322v2"
+      ]
+    },
+    {
+      "id": "D17",
+      "title": "Qwen3-TTS: spoken material and speaker adaptation",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab",
+        "FlowProviders"
+      ],
+      "planned_components": [
+        "Qwen3-TTS worker",
+        "Speaker SFT experiment",
+        "Hosted speech alternatives"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP09",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D17 — Qwen3-TTS: spoken material and speaker adaptation",
+      "specification_markdown": "**Discovery:** the release has separate Base cloning, CustomVoice and VoiceDesign capabilities. Instruction control differs between 0.6B and 1.7B variants. The released 12Hz-tokenizer route uses a causal codec decoder; it must not be confused with the technical report's alternative 25Hz architecture. [Repository](https://github.com/QwenLM/Qwen3-TTS), [paper](https://arxiv.org/html/2601.15621v1).\n\n**Implement:** checkpoint-specific speech requests with text, language and either speaker ID, description or reference recording/transcript. Preserve reference role and generated audio placement. Add streamed preview only after complete-file output is reliable. Use Stemlab when word/phoneme alignment or musical/spoken timing analysis is needed; token frame times alone are not word timestamps.\n\n**Training:** wrap the released single-speaker JSONL → audio-code preparation → SFT workflow. Record held-out utterances and reference-speaker setup. Do not label this LoRA or documented multispeaker training. [Fine-tuning guide](https://github.com/QwenLM/Qwen3-TTS/blob/main/finetuning/README.md).\n\n**Acceptance:** pronunciation, text retention, speaker consistency and sentence joins; separately measured 0.6B/1.7B resources; resumed training reloads the intended speaker behavior. Hosted alternatives use FlowProviders.",
+      "source_urls": [
+        "https://github.com/QwenLM/Qwen3-TTS",
+        "https://arxiv.org/html/2601.15621v1",
+        "https://github.com/QwenLM/Qwen3-TTS/blob/main/finetuning/README.md"
+      ]
+    },
+    {
+      "id": "D18",
+      "title": "DiffSinger/OpenUtau: score-controlled vocal rendering",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Singing performance compiler",
+        "DiffSinger/OpenUtau adapter",
+        "Voicebank experiments"
+      ],
+      "work_packages": [
+        "WP02",
+        "WP07",
+        "WP09",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D18 — DiffSinger/OpenUtau: score-controlled vocal rendering",
+      "specification_markdown": "**Discovery:** a singing renderer takes notes, lyrics/phonemes and performance controls, unlike a general speech model or mixed-song generator. The OpenVPI implementation, voicebank and matched vocoder have separate compatibility/licensing requirements. [DiffSinger](https://github.com/openvpi/DiffSinger), [OpenUtau](https://github.com/stakira/OpenUtau).\n\n**Implement:** lyric assignment in the piano roll, phoneme dictionary/overrides, phrase segmentation, pitch/vibrato/expression lanes and a voicebank browser. Compile notes, ties/slurs, tempo and phoneme timing into the engine's native request. Render a dry vocal stem with consonant pre-roll and phrase tails. Reuse completed phrase renders after unrelated edits. Where a supported headless API is absent, implement a verified adapter or explicit project interchange rather than assume unattended GUI automation.\n\n**Acceptance:** correct lyric/phoneme sequence and note order; sustained pitch and intentional vibrato; preserved consonant lead-ins; phrase edits invalidate only necessary context; missing voicebanks retain playable frozen vocals. Stemlab supplies alignment/measurement, while synthesis frontends generate the required phonemes.\n\n**Training:** a separate aligned-singing/voicebank programme, not Qwen speech SFT. Existing commercial singing tools can be supported through documented local plugin/project interfaces; externally hosted singing always uses FlowProviders.",
+      "source_urls": [
+        "https://github.com/openvpi/DiffSinger",
+        "https://github.com/stakira/OpenUtau"
+      ]
+    },
+    {
+      "id": "D19",
+      "title": "MMAudio: offline video-conditioned effects",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "MMAudio worker",
+        "Video-clock and visual-feature cache"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP09"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D19 — MMAudio: offline video-conditioned effects",
+      "specification_markdown": "**Discovery:** semantic visual features and timing features condition flow generation, followed by latent/mel decoding and a vocoder. Its normal training/default duration is short, and the official memory/platform observations are not a Windows guarantee. [Repository](https://github.com/hkchengrex/MMAudio), [paper](https://arxiv.org/html/2412.15322v2).\n\n**Implement:** preserve source video presentation timestamps, trim/crop and clock map; create model-specific CLIP and Synchformer frame streams; cache each by source hash, range, preprocessing and encoder revision. Start with supported short offline clips. Place output using explicit sample offsets and actual channel metadata. Musical/audio event analysis belongs in Stemlab.\n\n**Acceptance:** synchronized impacts and repeated events, prompt relevance, omissions and clip-boundary behavior; Native Windows/WSL installation tested independently. An output file beginning at time zero does not mean its first audible event occurs at zero.\n\n**Placement:** optional video-audio research adapter under the released weight terms; new training is not required for initial integration.",
+      "source_urls": [
+        "https://github.com/hkchengrex/MMAudio",
+        "https://arxiv.org/html/2412.15322v2"
+      ]
+    },
+    {
+      "id": "D20",
+      "title": "Woosh, AudioX-Turbo and TangoFlux: specialist alternatives",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Woosh worker",
+        "AudioX-Turbo worker",
+        "TangoFlux worker"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP09"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D20 — Woosh, AudioX-Turbo and TangoFlux: specialist alternatives",
+      "specification_markdown": "| Model | Reusable discovery and concrete implementation | Acceptance and limit |\n|---|---|---|\n| Woosh | Register the released AE, text/audio conditioning and full/distilled text/video flow variants as distinct profiles. Keep native configuration and matching decoder. Optional semantic sound-library search belongs in Stemlab. | Compare impacts, repeated events and ambience at matched duration. Public-data releases are not all private-data paper results; retain NC weight status. |\n| AudioX-Turbo | Wrap the released four-step student, VAE and required modality encoders. Keep older dependency requirements in its worker environment. Expose text, video and audio conditioning only where verified. | Test modalities independently; do not load teacher/discriminator for ordinary inference or call reference conditioning exact inpainting. |\n| TangoFlux | Wrap prompt/duration conditioning, the native flow sampler and decoder, with validated 25/50-step profiles. Store actual 1–30-second output requests and native format. | Stemlab plus listening compares prompt adherence, artifacts and diversity. Current research/noncommercial terms prevent blanket commercial-default status. |\n\nSources: [Woosh](https://github.com/SonyResearch/Woosh), [AudioX-Turbo](https://github.com/NoizAI/AudioX-Turbo), [TangoFlux](https://github.com/declare-lab/TangoFlux). Pin the actual upstream release referenced by the model catalogue.",
+      "source_urls": [
+        "https://github.com/SonyResearch/Woosh",
+        "https://github.com/NoizAI/AudioX-Turbo",
+        "https://github.com/declare-lab/TangoFlux"
+      ]
+    },
+    {
+      "id": "D21",
+      "title": "LiveAudio and LiveFoley: bounded streaming experiments",
+      "category": "sound_speech_singing",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "LiveAudio/LiveFoley experimental workers",
+        "Bounded block queue"
+      ],
+      "work_packages": [
+        "WP04",
+        "WP07",
+        "WP09"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D21 — LiveAudio and LiveFoley: bounded streaming experiments",
+      "specification_markdown": "**Discovery:** causal/blockwise models can produce sound incrementally, but published accelerator performance and released duration limits constrain product claims. LiveAudio publishes 100ms, four-step blocks and a ten-second text-only CLI limit; LiveFoley's released implementation caps output at 9.92 seconds and its checkpoint alone is about 5GiB. [LiveAudio paper](https://arxiv.org/abs/2611.30714), [released implementation](https://github.com/streamaudio/LiveAudio), [LiveFoley paper](https://arxiv.org/abs/2611.05988), [release limits](https://github.com/dalision/livefoley/blob/main/docs/MODEL.md).\n\n**Implement:** file-fed streaming first, with timestamped frames, exact output sample offsets, causal state, bounded queues and an explicit end signal. Save a playout-delay estimate and per-block timing distribution. Run on an otherwise idle GPU; never call a model from the native audio callback. Enforce each checkpoint's cap. Midstream prompt changes are exposed only where supported, with their event times recorded.\n\n**Acceptance:** sustained delivery, first-audio latency, queue underruns, bounded memory and causal-prefix consistency. Stemlab compares audible event timing to annotated cues. If Dragon fails real-time delivery, retain an offline capability; no silent quantization or invented infinite continuation.\n\n**Placement:** experiments after offline video sound works. These downloadable NC models are not a reason to delay the core production tool.",
+      "source_urls": [
+        "https://arxiv.org/abs/2611.30714",
+        "https://github.com/streamaudio/LiveAudio",
+        "https://arxiv.org/abs/2611.05988",
+        "https://github.com/dalision/livefoley/blob/main/docs/MODEL.md"
+      ]
+    },
+    {
+      "id": "D22",
+      "title": "Suno: account-connected creation and transformation",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Suno account-connected adapter",
+        "Hosted take/job persistence"
+      ],
+      "work_packages": [
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D22 — Suno: account-connected creation and transformation",
+      "specification_markdown": "**Verified surface:** Suno's official MCP uses an authorized account, its credits and its library. Advertised operations include creation, uploads, covers, mashups and extension. The current product release is v6.1/v6.1-wild, but product names do not prove a particular MCP argument exists. [Official MCP](https://suno.com/mcp), [current product site](https://suno.com/).\n\n**Implement in FlowProviders:** account/session connection, live tool-schema discovery, bounded invocation, job/library-item persistence and entitled artifact import. Bind only actual account-visible operations. A custom Suno model is an opaque hosted model identifier, not a downloadable LoRA. Keep generation credits and download entitlement separate. Retain a library link even when a permitted downloadable artifact is unavailable.\n\n**Acceptance:** reconnect without duplicate generation; recover a completed library item after restart; handle absent tools and insufficient download allowance; store actual resolved identifiers when returned. Stemlab compares lyrics and musical adherence after audio is available. Suno's unpublished current acoustic internals do not become assumptions in the adapter.",
+      "source_urls": [
+        "https://suno.com/mcp",
+        "https://suno.com/"
+      ]
+    },
+    {
+      "id": "D23",
+      "title": "Mureka: model/version-specific asynchronous operations",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Mureka version-specific adapter",
+        "Hosted take/job persistence"
+      ],
+      "work_packages": [
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D23 — Mureka: model/version-specific asynchronous operations",
+      "specification_markdown": "**Verified surface:** song generation and query routes, uploads and additional editing/analysis operations are documented. The platform advertises V9.6 while some detailed constraints remain explicitly bound to `mureka-9.5`. [Generation API](https://platform.mureka.ai/docs/api/operations/post-v1-song-generate.html), [documentation](https://platform.mureka.ai/docs/).\n\n**Implement in FlowProviders:** separate generation, reference roles, region edit, remix and complementary-track capabilities. Begin with a documented accepted model profile; enable another version only after its real contract is verified. Preserve requested versus reported model. Do not transfer 9.5 duration/reference constraints to 9.6 by inference.\n\n**Acceptance:** incompatible options fail before dispatch; task IDs survive restart; partial uploads recover; actual output duration/format is recorded. Stem separation or transcription is requested through Stemlab. A newly generated complementary track and a stem separated from a mix are different artifact types.",
+      "source_urls": [
+        "https://platform.mureka.ai/docs/api/operations/post-v1-song-generate.html",
+        "https://platform.mureka.ai/docs/"
+      ]
+    },
+    {
+      "id": "D24",
+      "title": "ACE hosted v1.1: restricted ABC guidance",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "ACE hosted adapter",
+        "Restricted ABC converter"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D24 — ACE hosted v1.1: restricted ABC guidance",
+      "specification_markdown": "**Verified surface:** `song_generate` tasks accept `acemusic1.0` or `acemusic1.1-preview`; only the preview accepts ABC. The service treats the score as guidance and returns audio. Transcription is a different operation. [Song-generation guide](https://acemusic.ai/api-docs/song-generation/).\n\n**Implement in FlowProviders and the project converter:** validate the restricted vocal/instrumental two-voice ABC dialect, complete bars and aligned sections. Preserve the original project score and a detailed conversion report. Do not silently flatten unsupported tuplets, chords, repeats or notation. Request lyric timestamps only where applicable and preserve partial/null results as optional metadata. Use documented idempotency and task recovery; fetch expiring artifacts promptly.\n\n**Acceptance:** bar arithmetic and dialect validation; no ABC sent to v1; no fabricated returned MIDI. If editable notes are requested from the result, Stemlab invokes a supported transcription route and marks them as estimates from generated audio.",
+      "source_urls": [
+        "https://acemusic.ai/api-docs/song-generation/"
+      ]
+    },
+    {
+      "id": "D25",
+      "title": "Lyria 4: branching remote edit state",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "Lyria adapter",
+        "Branching interaction/take graph"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP05",
+        "WP06"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D25 — Lyria 4: branching remote edit state",
+      "specification_markdown": "**Verified surface:** the current API uses `lyria-4` on `v1beta`, accepts text and instrumental audio, and supports chained edits. It returns audio and visible plan/lyrics information. A stem edit returns one stereo track rather than automatically producing a complete stem package. [Current API](https://ai.google.dev/gemini-api/docs/music-generation).\n\n**Implement in FlowProviders:** explicitly pin the API version; preserve `previous_interaction_id` ancestry, references and expiration metadata; use supported inline references where appropriate. The app stores a take graph so the user can branch from an earlier edit. Generated vocal tracks stay editable through their interaction chain rather than being re-uploaded as unsupported vocal references. Prepend/insert operations produce explicit timeline changes.\n\n**Acceptance:** branching preserves both takes; correct placement after insertion/prepend; expired Files references and remote interactions are identified; local audio remains playable. The documentation's 48-hour Files lifetime and 55-day stored-interaction window require recoverable state handling. The retired RealTime/Live Music API is not an implementation target.",
+      "source_urls": [
+        "https://ai.google.dev/gemini-api/docs/music-generation"
+      ]
+    },
+    {
+      "id": "D26",
+      "title": "Eleven Music: plans, kept chunks and regenerated chunks",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Eleven Music adapter",
+        "Composition-plan/chunk editor"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP02",
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D26 — Eleven Music: plans, kept chunks and regenerated chunks",
+      "specification_markdown": "**Verified surface:** `music_v2_5` accepts a prompt or a composition plan. Plans support up to 30 chunks, with documented chunk and total-duration bounds. Inpainting distinguishes existing-audio slices from newly synthesized chunks and conditioning references. [Composition plans](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans), [inpainting](https://elevenlabs.io/docs/eleven-api/guides/how-to/music/inpainting).\n\n**Implement in FlowProviders plus the shared timeline UI:** optional draft-plan generation, editable section/chunk projection, exact submitted-plan storage and a persistent `song_id`. Compile kept sections into `AudioRefChunk` slices and changes into generation chunks. Validate prompt/plan exclusivity, 3–120-second generated chunks, 3–600-second total duration and the 30-second conditioning-reference limit. Distinguish a stored song, a conditioning clip and a custom finetune.\n\n**Acceptance:** reopening restores the plan and source audio; edits use the intended chunks; compare kept decoded PCM where the chosen output path permits meaningful comparison; Stemlab checks seams and lyrical changes. Account tier, WAV access and intended release/distribution use remain separate entitlement fields. [Music terms](https://elevenlabs.io/music-terms).",
+      "source_urls": [
+        "https://elevenlabs.io/docs/eleven-api/guides/how-to/music/composition-plans",
+        "https://elevenlabs.io/docs/eleven-api/guides/how-to/music/inpainting",
+        "https://elevenlabs.io/music-terms"
+      ]
+    },
+    {
+      "id": "D27",
+      "title": "StepAudio 3 Music: dry-vocal accompaniment and full songs",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "StepAudio 3 Music adapter",
+        "Source-role/billing-class manifest"
+      ],
+      "work_packages": [
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D27 — StepAudio 3 Music: dry-vocal accompaniment and full songs",
+      "specification_markdown": "**Verified surface:** the production `stepaudio-3-music` asynchronous API supports text, lyrics, dry vocals and audio references. External ABC remains forthcoming, despite internal ABC planning in the paper. [API guide](https://platform.stepfun.ai/docs/en/guides/models/stepaudio-3-music), [paper](https://arxiv.org/abs/2609.16034).\n\n**Implement in FlowProviders:** separate text/instrumental, lyrics and dry-vocal accompaniment requests; immutable source-role manifests; persisted task IDs and retrieved artifacts. Use the production identifier, not a retiring preview alias. Record the input-dependent billing class. Do not expose internal semantic tokens or ABC as returned/editable artifacts unless the service adds that interface.\n\n**Acceptance:** correct input/billing profile, job recovery, source placement and dry-vocal alignment assessed by Stemlab. Unsupported external-score requests fail before dispatch.",
+      "source_urls": [
+        "https://platform.stepfun.ai/docs/en/guides/models/stepaudio-3-music",
+        "https://arxiv.org/abs/2609.16034"
+      ]
+    },
+    {
+      "id": "D28",
+      "title": "SkyAudio-V1: instruction-based audio editing",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "FlowProviders",
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "SkyAudio-V1 verified-schema adapter",
+        "Editing evaluation"
+      ],
+      "work_packages": [
+        "WP05",
+        "WP06",
+        "WP07"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D28 — SkyAudio-V1: instruction-based audio editing",
+      "specification_markdown": "**Verified surface:** the official repository describes a hosted key/task/poll/download route and releases evaluation material. It does not establish a public local core checkpoint. [Official repository](https://github.com/SkyworkAI/SkyAudio-V1), [paper](https://arxiv.org/abs/2612.11830).\n\n**Implement in FlowProviders:** obtain and pin the actual portal schema before writing endpoint code; add verified generation/editing operations, original instruction, source range and optimizer flag. Preserve any expanded instruction only if returned. Understanding/analysis capabilities, if actually available, are exposed through Stemlab.\n\n**Acceptance:** requested change versus unwanted change, placement and task recovery. Adapt EditBench evaluation into Stemlab, with prompt optimization disabled for comparable benchmark requests. A model judge score does not replace listening or measurable preservation checks.",
+      "source_urls": [
+        "https://github.com/SkyworkAI/SkyAudio-V1",
+        "https://arxiv.org/abs/2612.11830"
+      ]
+    },
+    {
+      "id": "D29",
+      "title": "Udio and inaccessible product-only capabilities",
+      "category": "hosted_platforms",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "FlowProviders"
+      ],
+      "planned_components": [
+        "Informational Udio catalogue entry",
+        "Supported-interface watch"
+      ],
+      "work_packages": [
+        "WP06"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D29 — Udio and inaccessible product-only capabilities",
+      "specification_markdown": "The inspected official help reports no public Udio API and disabled audio/video/stem downloads. Maintain an informational catalogue entry and source link; no executable production adapter is promised. Revisit when a supported interface changes. [API status](https://help.udio.com/en/articles/10756277-udio-public-api), [download status](https://help.udio.com/en/articles/12683565-changes-associated-with-the-universal-music-group-umg-partnership).\n\nThe same rule applies to product-only features elsewhere: browser automation or an unofficial API must not become an application-level bypass of FlowProviders. A user's manually obtained audio can still be imported as an ordinary asset with its origin recorded.",
+      "source_urls": [
+        "https://help.udio.com/en/articles/10756277-udio-public-api",
+        "https://help.udio.com/en/articles/12683565-changes-associated-with-the-universal-music-group-umg-partnership"
+      ]
+    },
+    {
+      "id": "D30",
+      "title": "Hierarchical audio generation and non-AR alternatives",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "Typed generation stage graph",
+        "Codec compatibility and replay"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D30 — Hierarchical audio generation and non-AR alternatives",
+      "specification_markdown": "The SoundStream → AudioLM → MusicLM lineage motivates separate semantic, acoustic and waveform artifacts. MusicGen supplies a simpler codec-token baseline; MusicFlow shows that semantic/acoustic stages need not both be autoregressive. [AudioLM](https://arxiv.org/abs/2209.03143), [MusicLM](https://arxiv.org/abs/2301.11325), [MusicFlow](https://proceedings.mlr.press/v235/prajwal24a.html).\n\n**Implement now:** optional stage graphs, codec compatibility, independent sampling profiles and persistent intermediate artifacts. Stage types describe actual input/output behavior, not a hard-coded assumption that all planning is a language model. Use the released pipelines to exercise these contracts.\n\n**Research gate:** any new hierarchical model must outperform its simpler baseline at a matched generation budget. A hierarchy can improve control but also accumulate upstream errors and latency.",
+      "source_urls": [
+        "https://arxiv.org/abs/2209.03143",
+        "https://arxiv.org/abs/2301.11325",
+        "https://proceedings.mlr.press/v235/prajwal24a.html"
+      ]
+    },
+    {
+      "id": "D31",
+      "title": "MusiCoT: plans can be embeddings rather than notation",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "Opaque musical embedding-plan artifact",
+        "MusiCoT research experiment"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D31 — MusiCoT: plans can be embeddings rather than notation",
+      "specification_markdown": "MusiCoT's musical planning uses quantized audio-semantic representations; it is not ordinary prose reasoning or a MIDI score. [Paper](https://arxiv.org/html/2503.19611v1).\n\n**Implement now:** an opaque `musical_embedding_plan` artifact alongside readable `ScorePlan`; allow replay and version comparison when a backend actually returns it. Display supported section metadata separately instead of manufacturing readable notes from embedding indices.\n\n**Research work:** reproducing the learned planning stage needs compatible encoder/codebooks, training data and a downstream generator. A hosted text model writing a musical brief is useful but is a different capability.",
+      "source_urls": [
+        "https://arxiv.org/html/2503.19611v1"
+      ]
+    },
+    {
+      "id": "D32",
+      "title": "Qwen-Music: melody planning and optional refinement",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Editable model-specific plans",
+        "Optional refinement node",
+        "Qwen-Music research experiment"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP02",
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D32 — Qwen-Music: melody planning and optional refinement",
+      "specification_markdown": "The report describes melody planning, semantic generation, flow rendering and refinement. This research did not establish an official downloadable complete pipeline. [Technical report, latest inspected revision](https://arxiv.org/html/2607.11699v3).\n\n**Implement now:** editable planning, model-specific score envelopes and an optional refinement node. Exercise the UI with Flash/YuE2 where their released stages permit it. Give an independent reproduction its own identity, capabilities and terms; a general Qwen checkpoint does not reproduce Qwen-Music.\n\n**Research work:** obtain compatible released components or train the missing melody planner, semantic generator, spectral representation and refiner. Hold upstream material fixed for evaluation. Pass only if refinement improves sound without unacceptable lyric, melody or timing drift.",
+      "source_urls": [
+        "https://arxiv.org/html/2607.11699v3"
+      ]
+    },
+    {
+      "id": "D33",
+      "title": "MiguMusic: semantic/residual streams and a second acoustic pass",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Multiple token-stream manifest",
+        "Reversible refinement takes",
+        "MiguMusic research experiment"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D33 — MiguMusic: semantic/residual streams and a second acoustic pass",
+      "specification_markdown": "The December report describes a semantic stream and an aligned residual stream carrying complementary acoustic detail, followed by separate rendering/refinement. No official reusable checkpoint was verified. [Paper](https://arxiv.org/html/2612.01638v1).\n\n**Implement now:** keep initial render and refinement as separate, reversible takes; retain shared upstream conditions and before/after comparisons. Support multiple token streams in the manifest without assuming they are independent instrument tracks.\n\n**Research work:** a compatible tokenizer, joint generator and trained renderer/refiner. Arbitrary audio enhancement or two unrelated token files are not an implementation of this method. Stemlab compares fixed-input quality, timing, pitch, lyrics and resource cost.",
+      "source_urls": [
+        "https://arxiv.org/html/2612.01638v1"
+      ]
+    },
+    {
+      "id": "D34",
+      "title": "FullDiT: renderer robustness to imperfect plans",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Condition-specific receipts",
+        "FullDiT robustness experiment"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D34 — FullDiT: renderer robustness to imperfect plans",
+      "specification_markdown": "The paper addresses the mismatch between ideal training conditions and imperfect generated codes, with condition-specific guidance and robustness training. No official reusable weights were verified. [Paper](https://arxiv.org/html/2608.08787v2).\n\n**Implement now:** separate caption, lyric and code inputs in receipts; expose separate strengths only where a backend actually supports them. Add evaluation fixtures for reference/ideal conditions and actual upstream-generated conditions.\n\n**Research work:** implement the compatible corruption/curriculum and train or adapt a renderer. Adding random token noise at inference to an unrelated model is not the proposed method. Require improvement on real upstream errors, not only synthetic corruptions, at matched candidate/sampling budgets.",
+      "source_urls": [
+        "https://arxiv.org/html/2608.08787v2"
+      ]
+    },
+    {
+      "id": "D35",
+      "title": "MuseCodec/MuseGen: spectral structure and codec research",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Spectral-codec manifest",
+        "MuseCodec/MuseGen research experiment"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D35 — MuseCodec/MuseGen: spectral structure and codec research",
+      "specification_markdown": "The 13 December report introduces frequency-aware spectral representation, structured token prediction and alias-controlled, structure-preserving sampling. Its reported mono continuation setting is different from a full stereo-vocal-song product. No official code/weights were verified. [Paper](https://arxiv.org/html/2612.20515v1).\n\n**Implement now:** reserve a distinct research catalogue entry and spectral-codec manifest fields. Do not confuse it with the released ACL Muse family in D12.\n\n**Research work:** reconstruction first, then continuation generation with its compatible token representation. Stemlab evaluates aliasing, transients, tonal detail, continuity and reconstruction; listening follows. A new codec changes what its generator must learn, so this is a model-training project rather than a drop-in decoder upgrade.",
+      "source_urls": [
+        "https://arxiv.org/html/2612.20515v1"
+      ]
+    },
+    {
+      "id": "D36",
+      "title": "Mureka-Synth: one controllable performance stem",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Performance-render contract",
+        "Instrument and vocal rendering",
+        "Mureka-Synth research experiment"
+      ],
+      "work_packages": [
+        "WP03",
+        "WP07",
+        "WP09",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D36 — Mureka-Synth: one controllable performance stem",
+      "specification_markdown": "The December paper synthesizes individual singing/instrument performances from score/F0/phonemes and timbre references. It does not disclose the entire Mureka song platform, and no official synthesizer checkpoint/API was verified. [Paper](https://arxiv.org/html/2612.01613v1).\n\n**Implement now:** define `PerformanceRenderRequest` with notes/F0, phonemes, duration, expression and timbre reference, returning one aligned stem. Implement the practical instrument route through MIDI/VST/SoundFont and the vocal route through DiffSinger. Preserve the contract for a future neural synthesizer.\n\n**Research work:** train a suitable acoustic representation and conditioned flow model or integrate a genuine future release. Evaluate pitch, articulation, timing, timbre and sustained-note stability on held-out phrases; do not register a runnable backend solely because the broader Mureka platform has an API.",
+      "source_urls": [
+        "https://arxiv.org/html/2612.01613v1"
+      ]
+    },
+    {
+      "id": "D37",
+      "title": "ARC, distillation and preference training",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Checkpoint-aware sampling profiles",
+        "Acceleration/distillation/preference experiments"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D37 — ARC, distillation and preference training",
+      "specification_markdown": "ARC and later accelerated flow systems show that few-step operation is learned, not simply an arbitrary reduction of an existing sampler's steps. LeVo2 and TangoFlux also demonstrate preference-training routes with different losses and data. [ARC](https://arxiv.org/html/2505.08175v3), [SA3](https://arxiv.org/html/2605.17991v1), [LeVo2](https://arxiv.org/html/2606.30642v1), [TangoFlux](https://github.com/declare-lab/TangoFlux).\n\n**Implement now:** checkpoint-class-aware sampling profiles, inference dependencies that omit training-only teachers/discriminators, and matched quality/latency comparisons. Use released accelerated weights where eligible.\n\n**Research work:** separate flow pretraining, teacher/student distillation, adversarial post-training and preference learning. Record only the components each recipe actually uses: ARC does not require distillation, while later SA3 has its own distillation warmup. Preserve applicable teacher/discriminator, data and evaluation revisions. Prefer LoRA adaptation before funding a new foundation model. A reduced loss or faster render alone is not a success criterion.",
+      "source_urls": [
+        "https://arxiv.org/html/2505.08175v3",
+        "https://arxiv.org/html/2605.17991v1",
+        "https://arxiv.org/html/2606.30642v1",
+        "https://github.com/declare-lab/TangoFlux"
+      ]
+    },
+    {
+      "id": "D38",
+      "title": "Fugatto and unreleased demonstrations",
+      "category": "architecture_and_training_research",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "Transformation capability vocabulary",
+        "Fugatto release watch"
+      ],
+      "work_packages": [
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "D38 — Fugatto and unreleased demonstrations",
+      "specification_markdown": "Fugatto's text/audio transformation demonstrations are useful directions for sound design, but the research did not verify official downloadable weights or a public production API. [Project](https://fugatto.github.io/).\n\n**Implement now:** capability vocabulary for supported transformations and before/after audition using available backends. Keep the particular model as a research watch item. Do not invent an installation procedure or reconstruct a proprietary model from marketing examples.",
+      "source_urls": [
+        "https://fugatto.github.io/"
+      ]
+    },
+    {
+      "id": "P01",
+      "title": "[US12020138B2](https://patents.google.com/patent/US12020138B2/en), Google",
+      "category": "patent_architecture_mapping",
+      "status": "planned",
+      "owners": [
+        "TuneMoves"
+      ],
+      "planned_components": [
+        "Typed stage artifacts",
+        "Compatible stage replay"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "20. Patent findings translated into engineering decisions",
+      "discovery": "Semantic sequence → acoustic sequence → audio decoding",
+      "implementation": "Typed stage artifacts and replaceable compatible stages; D30 and §15",
+      "acceptance": "Reject incompatible token/codec combinations; verify staged replay",
+      "source_urls": [
+        "https://patents.google.com/patent/US12020138B2/en"
+      ]
+    },
+    {
+      "id": "P02",
+      "title": "[WO2025116912A1](https://patents.google.com/patent/WO2025116912A1/en), Google",
+      "category": "patent_architecture_mapping",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "react-timeline-sequence",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Score/phoneme/voice controls",
+        "Independent control evaluation"
+      ],
+      "work_packages": [
+        "WP02",
+        "WP07",
+        "WP09"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "20. Patent findings translated into engineering decisions",
+      "discovery": "Melody, voice, lyrics and timing conditioning",
+      "implementation": "Separate score, phoneme schedule and voice identity; D13/D14/D18/D36",
+      "acceptance": "Change one control while measuring effects on the others through Stemlab",
+      "source_urls": [
+        "https://patents.google.com/patent/WO2025116912A1/en"
+      ]
+    },
+    {
+      "id": "P03",
+      "title": "[US20250349276A1](https://patents.google.com/patent/US20250349276A1/en), DeepMind",
+      "category": "patent_architecture_mapping",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "FlowProviders"
+      ],
+      "planned_components": [
+        "Image-to-musical-brief workflow"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP06"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "20. Patent findings translated into engineering decisions",
+      "discovery": "Images converted into musical descriptions",
+      "implementation": "Optional image → editable musical brief → music-provider workflow",
+      "acceptance": "Preserve the image and derived brief; verify grounding; hosted vision/text/music all use FlowProviders",
+      "source_urls": [
+        "https://patents.google.com/patent/US20250349276A1/en"
+      ]
+    },
+    {
+      "id": "P04",
+      "title": "[US12475869B2](https://patents.google.com/patent/US12475869B2/en), Stability",
+      "category": "patent_architecture_mapping",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Exact codec metadata",
+        "Staged and chunked decode"
+      ],
+      "work_packages": [
+        "WP01",
+        "WP07",
+        "WP08"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "20. Patent findings translated into engineering decisions",
+      "discovery": "Low-rate latent generation with high-rate audio reconstruction",
+      "implementation": "Exact representation/decoder metadata, staged memory use and chunked decoding; D16",
+      "acceptance": "Duration/channel/roundtrip checks; do not impose one patent's numerical thresholds on every codec",
+      "source_urls": [
+        "https://patents.google.com/patent/US12475869B2/en"
+      ]
+    },
+    {
+      "id": "P05",
+      "title": "[US20260350390A1](https://patents.google.com/patent/US20260350390A1/en), Stability",
+      "category": "patent_architecture_mapping",
+      "status": "planned",
+      "owners": [
+        "TuneMoves",
+        "Stemlab"
+      ],
+      "planned_components": [
+        "Accelerated sampling profiles",
+        "Adversarial post-training experiments"
+      ],
+      "work_packages": [
+        "WP07",
+        "WP08",
+        "WP10"
+      ],
+      "source_document": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_heading": "20. Patent findings translated into engineering decisions",
+      "discovery": "Adversarial acceleration of rectified flows",
+      "implementation": "Released accelerated profiles first; separate adversarial post-training research; D37",
+      "acceptance": "Matched runtime/quality/diversity comparison, with no training discriminator loaded unnecessarily for inference",
+      "source_urls": [
+        "https://patents.google.com/patent/US20260350390A1/en"
+      ]
+    }
+  ]
+}

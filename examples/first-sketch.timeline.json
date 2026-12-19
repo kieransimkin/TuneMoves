@@ -1,0 +1,453 @@
+{
+  "schema_version": 1,
+  "project_id": "5a3dc1b1-741c-55b6-8e35-9547fd47e717",
+  "revision": 0,
+  "title": "TuneMoves first sketch",
+  "duration_seconds": 17.6,
+  "lanes": [
+    {
+      "id": "a12899bb-6404-505a-a59d-0c4cd336dc76",
+      "title": "Bass sketch",
+      "kind": "midi",
+      "meta": "32 notes · key-down preview",
+      "content": {
+        "type": "notes",
+        "items": [
+          {
+            "start": 0.0,
+            "end": 0.375,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 0.5,
+            "end": 0.875,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 1.0,
+            "end": 1.375,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 1.5,
+            "end": 1.875,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 2.0,
+            "end": 2.375,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 2.5,
+            "end": 2.875,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 3.0,
+            "end": 3.375,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 3.5,
+            "end": 3.875,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 4.0,
+            "end": 4.375,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 4.5,
+            "end": 4.875,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 5.0,
+            "end": 5.375,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 5.5,
+            "end": 5.875,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 6.0,
+            "end": 6.375,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 6.5,
+            "end": 6.875,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 7.0,
+            "end": 7.375,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 7.5,
+            "end": 7.875,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 8.0,
+            "end": 8.45,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 8.6,
+            "end": 9.05,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 9.2,
+            "end": 9.65,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 9.8,
+            "end": 10.25,
+            "value": 36,
+            "label": "36"
+          },
+          {
+            "start": 10.4,
+            "end": 10.85,
+            "value": 39,
+            "label": "39"
+          },
+          {
+            "start": 11.0,
+            "end": 11.45,
+            "value": 39,
+            "label": "39"
+          },
+          {
+            "start": 11.6,
+            "end": 12.05,
+            "value": 39,
+            "label": "39"
+          },
+          {
+            "start": 12.2,
+            "end": 12.65,
+            "value": 39,
+            "label": "39"
+          },
+          {
+            "start": 12.8,
+            "end": 13.25,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 13.4,
+            "end": 13.85,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 14.0,
+            "end": 14.45,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 14.6,
+            "end": 15.05,
+            "value": 44,
+            "label": "44"
+          },
+          {
+            "start": 15.2,
+            "end": 15.65,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 15.8,
+            "end": 16.25,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 16.4,
+            "end": 16.85,
+            "value": 43,
+            "label": "43"
+          },
+          {
+            "start": 17.0,
+            "end": 17.45,
+            "value": 43,
+            "label": "43"
+          }
+        ]
+      }
+    },
+    {
+      "id": "d2d1dc18-7a06-51b0-93c4-28229f0eab91",
+      "title": "Melody sketch",
+      "kind": "midi",
+      "meta": "16 notes · key-down preview",
+      "content": {
+        "type": "notes",
+        "items": [
+          {
+            "start": 0.0,
+            "end": 0.75,
+            "value": 60,
+            "label": "60"
+          },
+          {
+            "start": 1.0,
+            "end": 1.75,
+            "value": 67,
+            "label": "67"
+          },
+          {
+            "start": 2.0,
+            "end": 2.75,
+            "value": 60,
+            "label": "60"
+          },
+          {
+            "start": 3.0,
+            "end": 3.75,
+            "value": 67,
+            "label": "67"
+          },
+          {
+            "start": 4.0,
+            "end": 4.75,
+            "value": 68,
+            "label": "68"
+          },
+          {
+            "start": 5.0,
+            "end": 5.75,
+            "value": 75,
+            "label": "75"
+          },
+          {
+            "start": 6.0,
+            "end": 6.75,
+            "value": 67,
+            "label": "67"
+          },
+          {
+            "start": 7.0,
+            "end": 7.75,
+            "value": 74,
+            "label": "74"
+          },
+          {
+            "start": 8.0,
+            "end": 8.9,
+            "value": 60,
+            "label": "60"
+          },
+          {
+            "start": 9.2,
+            "end": 10.1,
+            "value": 67,
+            "label": "67"
+          },
+          {
+            "start": 10.4,
+            "end": 11.3,
+            "value": 63,
+            "label": "63"
+          },
+          {
+            "start": 11.6,
+            "end": 12.5,
+            "value": 70,
+            "label": "70"
+          },
+          {
+            "start": 12.8,
+            "end": 13.7,
+            "value": 68,
+            "label": "68"
+          },
+          {
+            "start": 14.0,
+            "end": 14.9,
+            "value": 75,
+            "label": "75"
+          },
+          {
+            "start": 15.2,
+            "end": 16.1,
+            "value": 67,
+            "label": "67"
+          },
+          {
+            "start": 16.4,
+            "end": 17.3,
+            "value": 74,
+            "label": "74"
+          }
+        ]
+      }
+    }
+  ],
+  "grid": [
+    {
+      "time": 0.0,
+      "label": "1"
+    },
+    {
+      "time": 0.5,
+      "label": "2"
+    },
+    {
+      "time": 1.0,
+      "label": "3"
+    },
+    {
+      "time": 1.5,
+      "label": "4"
+    },
+    {
+      "time": 2.0,
+      "label": "5"
+    },
+    {
+      "time": 2.5,
+      "label": "6"
+    },
+    {
+      "time": 3.0,
+      "label": "7"
+    },
+    {
+      "time": 3.5,
+      "label": "8"
+    },
+    {
+      "time": 4.0,
+      "label": "9"
+    },
+    {
+      "time": 4.5,
+      "label": "10"
+    },
+    {
+      "time": 5.0,
+      "label": "11"
+    },
+    {
+      "time": 5.5,
+      "label": "12"
+    },
+    {
+      "time": 6.0,
+      "label": "13"
+    },
+    {
+      "time": 6.5,
+      "label": "14"
+    },
+    {
+      "time": 7.0,
+      "label": "15"
+    },
+    {
+      "time": 7.5,
+      "label": "16"
+    },
+    {
+      "time": 8.0,
+      "label": "17"
+    },
+    {
+      "time": 8.6,
+      "label": "18"
+    },
+    {
+      "time": 9.2,
+      "label": "19"
+    },
+    {
+      "time": 9.8,
+      "label": "20"
+    },
+    {
+      "time": 10.4,
+      "label": "21"
+    },
+    {
+      "time": 11.0,
+      "label": "22"
+    },
+    {
+      "time": 11.6,
+      "label": "23"
+    },
+    {
+      "time": 12.2,
+      "label": "24"
+    },
+    {
+      "time": 12.8,
+      "label": "25"
+    },
+    {
+      "time": 13.4,
+      "label": "26"
+    },
+    {
+      "time": 14.0,
+      "label": "27"
+    },
+    {
+      "time": 14.6,
+      "label": "28"
+    },
+    {
+      "time": 15.2,
+      "label": "29"
+    },
+    {
+      "time": 15.8,
+      "label": "30"
+    },
+    {
+      "time": 16.4,
+      "label": "31"
+    },
+    {
+      "time": 17.0,
+      "label": "32"
+    },
+    {
+      "time": 17.6,
+      "label": "33"
+    }
+  ]
+}

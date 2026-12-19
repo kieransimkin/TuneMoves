@@ -1,0 +1,273 @@
+# TuneMoves
+
+**Composition, MIDI and audio production for the DanceFlow ecosystem.**
+
+By [Kieran Simkin](https://kieransimkin.co.uk/) ·
+[DanceFlow](https://kieransimkin.co.uk/danceflow/) ·
+[Songs](https://kieransimkin.co.uk/my-songs/) ·
+[Contact](https://kieransimkin.co.uk/contact/)
+
+TuneMoves brings authored music, MIDI performances, recorded sound, generated
+audio and instrument rendering into one project. It is designed to grow into a
+complete composition and production workspace while reusing the existing
+DanceFlow tools.
+
+**Version 0.1.0a1 is the initial repository foundation.** It contains working
+project/MIDI code, an optional shared-timeline desktop preview, integration
+boundaries and the complete research and development plan. The full editor,
+native VST host, live audio engine and model catalogue are subsequent milestones.
+
+The product name is **TuneMoves**, following the naming pattern of **DanceMoves**.
+The Python distribution is `danceflow-tunemoves`, the import is `tunemoves`, and
+the command is `tunemoves`. The intended repository is
+[`kieransimkin/TuneMoves`](https://github.com/kieransimkin/TuneMoves); this bootstrap
+archive does not itself create or publish that repository or a package release.
+
+## What works in this foundation
+
+| Area | Included now | Remaining production work |
+| --- | --- | --- |
+| Project core | Validated, versioned JSON; stable IDs; tempo/meter maps; atomic save/reopen | Asset database, migrations, command journal and undo/redo |
+| Composition | Python note/event construction and an original eight-bar demo | Full arrangement, piano-roll editing and musical proposal UI |
+| MIDI files | Type 0/1 import/export, raw events and original-source provenance | Broader interchange, MIDI 2.0 and live-performance recording |
+| MIDI devices | Optional native port enumeration and context-managed input/output APIs | Device-clock scheduling, latency compensation and playback/recording UI |
+| Timeline | The published `react-timeline-sequence` component; note lanes and local audio audition | Editing and native-clock extensions in the shared upstream package |
+| Rendering | An optional offline FluidSynth adapter for an installed engine and supplied SoundFont | Native VST3/CLAP host, plugin scanning/state, mixing and live audio |
+| Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
+| Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
+| Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |
+
+Optional native integrations require their corresponding installations. The
+scaffold does not include AI weights, plugin binaries, SoundFonts, credentials
+or generated music from third-party services. Nothing contacts a hosted model
+when the package is imported, diagnostics run or the desktop opens.
+
+## Quick start
+
+Use **Python 3.12 or newer**, [uv](https://docs.astral.sh/uv/), and Git. Docker is
+not required. Extract the archive and open a terminal in the `TuneMoves` folder.
+
+```sh
+uv sync --locked --extra dev
+uv run --locked tunemoves doctor
+uv run --locked tunemoves demo projects/demo.tunemoves.json
+uv run --locked tunemoves show projects/demo.tunemoves.json
+uv run --locked tunemoves export-midi projects/demo.tunemoves.json renders/demo.mid
+```
+
+Alternatively, `python scripts/bootstrap.py --dev` runs the same locked setup
+with the inherited-ACL temporary-storage preflight used by the DanceFlow tools.
+It requires uv to be installed and does not download an installer script.
+
+### Desktop workspace
+
+```sh
+uv sync --locked --extra desktop
+uv run --locked --extra desktop tunemoves gui projects/demo.tunemoves.json
+```
+
+The File menu exposes project creation/open/save and MIDI import/export. The
+timeline is a **read-only preview** in this version. Its note lengths show key-down
+durations; a real instrument renderer consumes all MIDI events, including
+sustain and pitch bend. Load a local rendered audio file to audition sound.
+
+The initial ZIP includes the built local web resources. For UI development or
+after changing UI source, use Node.js 24 and rebuild them:
+
+```sh
+python scripts/build_ui.py
+```
+
+The shared timeline is pinned to the verified published release **0.8.1**.
+Upstream source already declared 0.8.2 at inspection time; an unpublished source
+version is not silently substituted for the package release.
+
+After setup, `start_gui.ps1` on Windows or `./start_gui.sh` on Linux/macOS launches
+the installed environment. These launchers do not install dependencies, change
+global configuration or provision WSL. Windows VST instruments will run in a
+native Windows host; future model workers may use separate Windows/WSL environments.
+
+### MIDI import and export
+
+```sh
+uv run --locked tunemoves import-midi input.mid projects/song.tunemoves.json
+uv run --locked tunemoves export-midi projects/song.tunemoves.json renders/song.mid
+uv run --locked tunemoves export-midi projects/song.tunemoves.json renders/song-type0.mid --type 0
+uv run --locked tunemoves timeline projects/song.tunemoves.json -o renders/song.timeline.json
+```
+
+Output files are protected against accidental overwriting; use `--force`
+deliberately. Import retains note/controller/program events, release velocity,
+pitch bend, pressure, SysEx, lyrics and unknown meta events. Export preserves
+their musical semantics using the canonical project tempo/meter maps. Original
+MIDI bytes are kept separately with their SHA-256 hash; regenerated MIDI is not
+claimed to be byte-identical. Type 2 files and SMPTE time division are rejected
+explicitly in this first schema.
+
+### Render MIDI through an instrument
+
+Install FluidSynth for your operating system and choose a SoundFont you may use.
+Then run:
+
+```sh
+uv run --locked tunemoves render projects/song.tunemoves.json renders/song.wav --soundfont /path/to/instruments.sf2
+```
+
+Use `--fluidsynth /path/to/fluidsynth` or `FLUIDSYNTH_EXE` when it is not on PATH.
+The adapter exports the complete event stream, renders in an owned worker
+directory, validates the resulting WAV and publishes it atomically. A timeout
+or failure before publication preserves any previous output. If scratch cleanup
+fails after publication, the completed output remains and the cleanup error is
+reported. No default sample bank is
+downloaded or bundled. Native FluidSynth/audio-device qualification must be
+performed on the intended workstation; fixture-process tests do not certify
+the quality or compatibility of a real instrument.
+
+For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
+`uv run --locked --extra midi-devices tunemoves midi-ports`. Input/output helpers
+are in `tunemoves.midi.devices`; there is no realtime sequencer in this scaffold.
+
+## Required DanceFlow integrations
+
+### FlowProviders: every external hosted service
+
+All hosted text/composition, music, speech, sound generation, remote processing,
+uploads, polling, cancellation and artifact downloads must cross FlowProviders.
+TuneMoves contains no vendor SDK, direct vendor HTTP call or browser-automation
+workaround. Unsupported provider operations must be implemented upstream.
+
+```sh
+uv sync --locked --extra hosted
+uv run --locked --extra hosted tunemoves providers
+```
+
+FlowProviders 0.2.0 was merged upstream at
+[`d985fd3`](https://github.com/kieransimkin/FlowProviders/commit/d985fd3de6946fedda062004dcad731f6482a8ea).
+No public PyPI distribution was available when this archive was built, so
+`tool.uv.sources` and `uv.lock` pin that immutable Git revision. Plain pip users
+must first install that reviewed source revision or the corresponding official
+wheel before requesting the `hosted` extra. A later release can switch to a
+verified published package without changing the application contract.
+
+`tunemoves.integrations.hosted.HostedJobs` wraps the real universal interface and
+persists job handles for resumption. The application supplies the existing
+credential resolver and disclosure/budget policy to FlowProviders. A network
+timeout never triggers automatic resubmission. Crash recovery across the small
+remote-acceptance/local-save gap is still provider-specific work; this foundation
+does not claim exactly-once billing or submission.
+
+### Stemlab: all music analysis
+
+Separation, transcription, tempo/downbeat estimation, harmony, lyrics, pitch,
+structure, waveform evidence and sonic measurements belong to
+[Stemlab](https://github.com/kieransimkin/stemlab). MIDI event display and authored
+tempo conversion do not infer properties from audio.
+
+Stemlab can remain in its own compatible Python environment. Configure
+`STEMLAB_PYTHON`, or put an installed `stemlab` command on PATH:
+
+```sh
+uv run --locked tunemoves stemlab-command recording.wav analysis/new-song --profile fast
+```
+
+This command prints a reviewable argument vector and **does not run analysis**.
+It uses the inspected Stemlab CLI and requests `--no-bootstrap`; backend/model
+provisioning remains explicit work in the Stemlab environment. A supervised
+execution and result-import path is tracked in the roadmap.
+
+### Existing timeline UI
+
+Arrangement, notes, automation, lyrics and analysis will use
+[`react-timeline-sequence`](https://github.com/kieransimkin/react-timeline-sequence).
+The current UI consumes a versioned projection of the Python project. Generic
+editing and native transport support must be added to that canonical shared
+package, then consumed here. Model or provider calls never originate in React.
+
+## Research and implementation plan
+
+Start with the [documentation index](docs/README.md).
+
+- [Models and frontier platforms](docs/research/Music-and-Audio-Models-Research-2026-12-19.md)
+- [Generation layers, papers, citation tracing and patents](docs/research/Music-Audio-Architectures-Papers-and-Patents-2026-12-19.md)
+- [Complete development plan](docs/planning/All-in-One-Music-Tool-Development-Plan-2026-12-19.md)
+- [Dated implementation addendum](docs/planning/2026-12-19-implementation-addendum.md)
+- [Discovery backlog: D01–D38 and P01–P05](docs/planning/discovery-backlog.json)
+- [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [integration contracts](docs/integration-contracts.md)
+
+The three original reports are included unchanged, with checksums in
+[source-manifest.json](docs/source-manifest.json). Their research snapshot is
+19 December 2026. The addendum records changes discovered while building this
+repository, including the newer FlowProviders contract. Research findings and
+planned model integrations are not presented as implemented features.
+
+## Repository layout
+
+| Location | Responsibility |
+| --- | --- |
+| `src/tunemoves/core/` | Project records, timing, validation and persistence |
+| `src/tunemoves/midi/` | MIDI files and optional native-port boundary |
+| `src/tunemoves/render/` | Local instrument-render contracts and FluidSynth adapter |
+| `src/tunemoves/integrations/` | FlowProviders, Stemlab and timeline projection |
+| `src/tunemoves/platform/` | Owned temporary storage, atomic I/O and process supervision |
+| `src/tunemoves/desktop/` | Optional PySide6 shell |
+| `ui/` | React workspace using the shared timeline package |
+| `src/tunemoves/web/` | Generated, local-only UI bundle and dependency notices |
+| `docs/`, `schemas/`, `examples/`, `tests/` | Research, contracts, original fixtures and verification |
+
+## Development and verification
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and the
+[repository conventions](docs/repository-conventions.md).
+
+```sh
+uv sync --locked --extra dev --extra hosted
+uv run --locked --extra dev --extra hosted ruff check .
+uv run --locked --extra dev --extra hosted python scripts/check.py -- tests/test_core.py tests/test_midi.py
+uv run --locked --extra dev --extra hosted python scripts/check.py --full-suite
+uv run --locked --extra dev --extra hosted python scripts/verify_repository.py
+uv run --locked --extra dev --extra hosted python scripts/check.py --build
+```
+
+The `hosted` extra lets the tests exercise the real FlowProviders types with a
+fixture client. These tests do not contact providers or require API keys. A
+base-only development environment skips the optional hosted contract tests.
+
+Tests and build children use preflighted, unique scratch directories. Windows
+inherits LocalAppData ACLs; POSIX uses owned private directories and short CI
+paths. The wrapper isolates TEMP/TMP/TMPDIR, pytest basetemp and caches, retries
+only transient cleanup conditions, and treats cleanup failure as a failed check.
+Binary assets are protected by `.gitattributes`; text and PowerShell are LF,
+with CRLF checkout for BAT/CMD launchers. No global Git settings are changed.
+
+CI is supplied for Linux, Windows and macOS. The archive's local verification
+record is in [docs/validation.md](docs/validation.md); CI configuration is not a
+claim that those remote jobs or native desktop/device checks have already run.
+
+## Make the initial commit
+
+```sh
+git init -b main
+git config core.autocrlf false
+git config core.safecrlf false
+git add .
+git diff --cached --check
+git commit -m "Initial TuneMoves foundation"
+```
+
+Those Git configuration commands apply only to this new repository. Add the
+remote after creating the intended GitHub repository. The ZIP contains no `.git`
+directory, credentials, virtual environment, model cache or private projects.
+
+## Licence and related projects
+
+TuneMoves is **GPL-3.0-only**, consistent with RasterMoves and VibeFlow. See
+[LICENSE](LICENSE) and [NOTICE](NOTICE). Research documents cite their sources;
+the licence does not grant rights to third-party papers, models, training data,
+plugins, voices or sample libraries. Each optional runtime retains its own terms.
+
+[FlowProviders](https://github.com/kieransimkin/FlowProviders) ·
+[Stemlab](https://github.com/kieransimkin/stemlab) ·
+[RasterMoves](https://github.com/kieransimkin/RasterMoves) ·
+[FrameRudiments](https://github.com/kieransimkin/FrameRudiments) ·
+[VibeFlow](https://github.com/kieransimkin/VibeFlow) ·
+[Potbot](https://github.com/Synsphere/Potbot)

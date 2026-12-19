@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "product": "TuneMoves",
+  "description": "Byte-for-byte copies of the three reports prepared in this conversation. Paths are relative to docs/.",
+  "documents": [
+    {
+      "path": "research/Music-and-Audio-Models-Research-2026-12-19.md",
+      "source_filename": "Music-and-Audio-Models-Research-2026-12-19.md",
+      "snapshot_date": "2026-12-19",
+      "size_bytes": 28369,
+      "sha256": "d81087d54139de25449476588603b5c48111c61a9b5bcc3706b9007f2a111f13",
+      "copy_policy": "verbatim"
+    },
+    {
+      "path": "research/Music-Audio-Architectures-Papers-and-Patents-2026-12-19.md",
+      "source_filename": "Music-Audio-Architectures-Papers-and-Patents-2026-12-19.md",
+      "snapshot_date": "2026-12-19",
+      "size_bytes": 34892,
+      "sha256": "476613ba50799c9d6e488a2c9f86ec6ae70dc06e20e98e2d48e58543ed90bd11",
+      "copy_policy": "verbatim"
+    },
+    {
+      "path": "planning/All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "source_filename": "All-in-One-Music-Tool-Development-Plan-2026-12-19.md",
+      "snapshot_date": "2026-12-19",
+      "size_bytes": 124500,
+      "sha256": "8600f8d1dd4c16afa63730e817e5953c0f321095b230ff9053fcd23dc5bf1050",
+      "copy_policy": "verbatim"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+TuneMoves
+Copyright (C) 2026 Kieran Simkin
+https://kieransimkin.co.uk/danceflow/
+
+TuneMoves is distributed under GPL-3.0-only. The GNU General Public License
+version 3 is provided in LICENSE. No later-version election is made here.
+
+Reusable repository and temporary-storage code was adapted from Kieran Simkin's
+VibeFlow project (GPL-3.0-only), which records its lineage to Synsphere/Potbot.
+The original sources, exact commits and Git blob identities are recorded in
+docs/repository-source-provenance.json and docs/repository-conventions.md.
+
+The generated local UI uses react-timeline-sequence (MIT), React (MIT), React DOM
+(MIT), and their packaged dependencies. Their full applicable licence texts are
+retained beside the generated bundle by scripts/build_ui.py.
+
+FlowProviders, Stemlab, Python/Qt, FluidSynth, MIDI drivers, plugins, models and
+sample banks remain separate dependencies with their own terms. No model weights,
+SoundFont, VST binary, third-party recording or hosted credential is bundled.
+
+The research documents preserve original source links and quotations. Third-party
+papers, patent texts, model cards and documentation remain with their respective
+rights holders; this repository's licence does not relicense those works.

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use TuneMoves in research, cite this source version and the original model/paper sources."
+title: "TuneMoves: composition, MIDI and audio production for DanceFlow"
+type: software
+version: 0.1.0a1
+authors:
+  - family-names: Simkin
+    given-names: Kieran
+    website: https://kieransimkin.co.uk/
+repository-code: https://github.com/kieransimkin/TuneMoves
+url: https://kieransimkin.co.uk/danceflow/
+license: GPL-3.0-only
+keywords:
+  - DanceFlow
+  - music
+  - MIDI
+  - audio synthesis

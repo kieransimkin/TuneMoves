@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tunemoves:timeline-snapshot:1",
+  "title": "TuneMoves shared-timeline display snapshot",
+  "$comment": "Presentation data only, never an editable project or an instruction to load external URLs. The UI additionally checks unique lane IDs, end >= start and the total note count.",
+  "type": "object",
+  "required": ["schema_version", "project_id", "revision", "title", "duration_seconds", "lanes", "grid"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project_id": {"type": "string", "maxLength": 512},
+    "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "title": {"type": "string", "maxLength": 512},
+    "duration_seconds": {"type": "number", "minimum": 0, "maximum": 604800},
+    "lanes": {
+      "type": "array", "maxItems": 256,
+      "items": {
+        "type": "object", "required": ["id", "title", "kind", "content"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 512},
+          "title": {"type": "string", "maxLength": 512},
+          "kind": {"const": "midi"},
+          "meta": {"type": "string"},
+          "content": {
+            "type": "object", "required": ["type", "items"],
+            "properties": {
+              "type": {"const": "notes"},
+              "items": {"type": "array", "maxItems": 100000, "items": {"$ref": "#/$defs/note"}}
+            }
+          }
+        }
+      }
+    },
+    "grid": {
+      "type": "array", "maxItems": 20000,
+      "items": {"type": "object", "required": ["time"], "properties": {
+        "time": {"type": "number", "minimum": 0, "maximum": 604800},
+        "label": {"type": "string", "maxLength": 512}, "emphasis": {"type": "boolean"}
+      }}
+    }
+  },
+  "$defs": {
+    "note": {"type": "object", "required": ["start", "end", "value"], "properties": {
+      "start": {"type": "number", "minimum": 0, "maximum": 604800},
+      "end": {"type": "number", "minimum": 0, "maximum": 604800},
+      "value": {"type": "integer", "minimum": 0, "maximum": 127},
+      "label": {"type": "string", "maxLength": 512}
+    }}
+  }
+}
