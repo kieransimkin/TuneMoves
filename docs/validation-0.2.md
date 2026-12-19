@@ -105,6 +105,16 @@ platform confirmation. The workflow tests Python 3.12, 3.13 and 3.14 on Linux,
 Windows and macOS, plus the locked UI rebuild. It also tests the installed wheel
 without source-path masking and produces wheel, sdist and source-archive artifacts.
 
+The first development-branch run passed all ten jobs. A later docs-only run
+exposed a separate test assumption on macOS/Python 3.14: a 150 ms timeout can
+correctly stop Python before it prints startup output. The timeout test now
+observes the real child handle and closed output pipe without requiring any
+startup output. Descendant coverage waits for an atomic readiness signal before
+cancelling a child that ignores SIGTERM, then verifies its actual termination.
+The independent bounded-tail test retains output-capture coverage. All 11 focused
+process/render checks passed after this test-only correction; runtime behaviour
+was not changed to accommodate a test.
+
 ## Remaining qualification and delivery gates
 
 - User-facing desktop workflow on Dragon and macOS, including actual audio
