@@ -306,3 +306,26 @@ def test_native_fluidsynth_honors_sustain_after_note_off(assigned, tmp_path):
     released_peak = max(abs(value) for value in samples(dry.path)[start:end])
     held_peak = max(abs(value) for value in samples(sustained.path)[start:end])
     assert held_peak > 100 and held_peak > released_peak * 5
+
+
+def test_mixed_vst_and_soundfont_share_mixer_and_keep_soundfont_cache(assigned, tmp_path, worker, monkeypatch):
+    from tunemoves.instruments.vst3 import VST3Instrument, plugin_digest
+    import tunemoves.render.vst3 as vst
+
+    plugin = tmp_path / 'synthetic.vst3'
+    plugin.write_bytes(b'fixture; not a native plugin')
+    assigned.tracks[1].instrument = VST3Instrument(plugin, plugin_digest(plugin), 'Fixture', b'state').to_dict()
+    calls = []
+    def render_vst(job, folder, scratch, **kwargs):
+        calls.append(job)
+        with wave.open(str(Path(folder) / 'track.wav'), 'wb') as output:
+            output.setparams((2, 2, job['sample_rate'], job['frames'], 'NONE', 'not compressed'))
+            output.writeframes(b'\x00\x00\xd0\x07' * job['frames'])
+        return {'frames': job['frames'], 'host_version': 'fixture', 'clipped_samples': 0}
+    monkeypatch.setattr(vst, 'worker_request', render_vst)
+    result = render(assigned, tmp_path)
+    assert result.backend == 'mixed'
+    assert samples(result.path)[:2] == array('h', [1000, 2000])
+    second = render(assigned, tmp_path, overwrite=True)
+    assert second.track_receipts[0].cache_hit and not second.track_receipts[1].cache_hit
+    assert len(worker['calls']) == 1 and len(calls) == 2

@@ -26,10 +26,13 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
     lanes: list[dict[str, Any]] = []
     for track in project.tracks:
         notes = editable_notes(track)
+        instrument = deepcopy(track.instrument)
+        if instrument and instrument.get("kind") == "vst3":
+            instrument.pop("state_b64", None)  # Opaque native state stays out of the web view.
         lanes.append({
             "id": track.id, "title": track.name or "MIDI track", "kind": "midi",
             "meta": f"{len(notes)} notes · key-down preview",
-            "instrument": deepcopy(track.instrument), "mixer": mixer_settings(track),
+            "instrument": instrument, "mixer": mixer_settings(track),
             "content": {"type": "notes", "items": [
                 {**note, "start": clock.to_seconds(note["start_tick"]),
                  "end": clock.to_seconds(note["end_tick"]),

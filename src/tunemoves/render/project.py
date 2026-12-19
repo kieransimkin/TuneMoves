@@ -26,6 +26,8 @@ from tunemoves.core import MidiEvent, Project, Track
 from tunemoves.core.timing import require_int
 from tunemoves.instruments import InstrumentError, SoundFontInstrument
 from tunemoves.instruments.soundfont import file_sha256
+from tunemoves.instruments.vst3 import VST3Instrument
+from .vst3 import render_track as render_vst3_track
 from tunemoves.midi import export_midi
 from tunemoves.platform.files import write_json_atomic
 from tunemoves.platform.paths import cache_directory
@@ -321,7 +323,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    executable: str | Path | None = None, sample_rate: int = 48_000,
                    tail_seconds: float = 2.0, timeout_seconds: float = 300,
                    overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
-                   master_gain_db: float = 0.0) -> ProjectRenderResult:
+                   master_gain_db: float = 0.0,
+                   vst_python: str | Path | None = None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -362,11 +365,16 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                             "not soloed" if any_solo and not mix.solo else "no notes"})
             continue
         try:
-            instrument = SoundFontInstrument.from_dict(track.instrument)
+            instrument = (VST3Instrument.from_dict(track.instrument)
+                          if (track.instrument or {}).get("kind") == "vst3"
+                          else SoundFontInstrument.from_dict(track.instrument))
         except InstrumentError as exc:
             raise type(exc)(f"Track {track.name!r}: {exc}") from exc
-        if instrument.path.resolve() == destination.resolve():
-            raise ValueError("Master output must not replace an input SoundFont.")
+        if (instrument.path.resolve() == destination.resolve()
+                or isinstance(instrument, VST3Instrument) and instrument.path.is_dir()
+                and (destination.resolve().is_relative_to(instrument.path.resolve())
+                     or cache.resolve().is_relative_to(instrument.path.resolve()))):
+            raise ValueError("Master output must not replace an input instrument.")
         selected.append((track, instrument, mix))
     if not selected:
         raise ValueError("No audible note tracks: check instruments, notes, mute and solo.")
@@ -382,13 +390,26 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     published = False
     with scratch as folder:
         try:
-            executable_path = FluidSynthRenderer(executable)._resolve_executable()
-            backend = _backend_identity(executable_path, scratch, timeout_seconds, cancelled)
-            receipts = [_render_track(project, track, instrument, mix, cache=cache,
-                        backend=backend, executable=executable_path, frames=frames,
-                        sample_rate=sample_rate, tail_seconds=tail_seconds,
-                        timeout_seconds=timeout_seconds, cancelled=cancelled)
-                        for track, instrument, mix in selected]
+            has_sf = any(isinstance(instrument, SoundFontInstrument) for _, instrument, _ in selected)
+            has_vst = any(isinstance(instrument, VST3Instrument) for _, instrument, _ in selected)
+            executable_path = FluidSynthRenderer(executable)._resolve_executable() if has_sf else None
+            backend = (_backend_identity(executable_path, scratch, timeout_seconds, cancelled)
+                       if has_sf else {})
+            receipts = []
+            for track, instrument, mix in selected:
+                common = dict(cache=cache, frames=frames, sample_rate=sample_rate,
+                              tail_seconds=tail_seconds, timeout_seconds=timeout_seconds,
+                              cancelled=cancelled)
+                if isinstance(instrument, VST3Instrument):
+                    receipts.append(render_vst3_track(project, track, instrument, mix,
+                                                     python=vst_python, **common))
+                else:
+                    receipts.append(_render_track(project, track, instrument, mix,
+                                                  backend=backend, executable=executable_path, **common))
+            backend_name = 'mixed' if has_sf and has_vst else 'vst3' if has_vst else 'fluidsynth'
+            if has_vst:
+                backend = {'name': backend_name, 'fluidsynth': backend if has_sf else None,
+                           'vst3': 'pedalboard; see per-track receipts'}
             _cancel(cancelled)
             master = Path(folder) / "master.wav"
             clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled)
@@ -399,7 +420,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             digest = file_sha256(master)
             receipt_path = destination.with_name(destination.name + f".{uuid4().hex}.render.json")
             result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, 2,
-                        "fluidsynth", all(item.cache_hit for item in receipts), tuple(receipts),
+                        backend_name, all(item.cache_hit for item in receipts), tuple(receipts),
                         clipped, digest, project.id, project.revision, tail_seconds)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,

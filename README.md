@@ -15,7 +15,9 @@ DanceFlow tools.
 **Version 0.2.0a1 adds the first editable MIDI-to-audio workflow.** It includes
 guarded musical commands, undo/redo, shared-timeline note editing, saved SoundFont
 instruments, background rendering, verified caches and WAV receipts. The native
-VST host, realtime engine and AI model workflows remain subsequent milestones.
+realtime engine and AI model workflows remain subsequent milestones. An experimental
+[offline VST3 worker](docs/backends/vst3.md) now supports CLI assignment, saved
+state and mixed SoundFont/VST renders; native instrument qualification remains open.
 
 The product name is **TuneMoves**, following the naming pattern of **DanceMoves**.
 The Python distribution is `danceflow-tunemoves`, the import is `tunemoves`, and
@@ -32,7 +34,7 @@ development alpha; source commits do not imply a published package release.
 | MIDI files | Type 0/1 import/export, raw events and original-source provenance | Broader interchange, MIDI 2.0 and live-performance recording |
 | MIDI devices | Optional native port enumeration and context-managed input/output APIs | Device-clock scheduling, latency compensation and playback/recording UI |
 | Timeline | Canonical `react-timeline-sequence` with controlled note editing and MIDI pitch scale | Native-clock transport, arrangement clips and automation |
-| Rendering | Saved SoundFont presets, isolated track workers, stereo mixdown, tails, receipts and verified caches | Native VST3/CLAP host, routing, inserts and live audio |
+| Rendering | Saved SoundFont presets, isolated track workers, stereo mixdown, tails, receipts and verified caches | VST3 native qualification, CLAP, routing, inserts and live audio |
 | Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
 | Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
 | Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |

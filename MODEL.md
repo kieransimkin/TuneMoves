@@ -20,7 +20,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.
-  VST3/CLAP scanning/state and native live transport are not implemented.
+  Experimental offline VST3 discovery, raw-state capture and render workers use
+  an optional separate Pedalboard interpreter. Native Windows instrument proof,
+  plugin editors, host transport/latency, CLAP and live transport remain open.
 - Local AI backends: none loaded or bundled. Research capability is not runtime capability.
 - Project license: GPL-3.0-only. Optional components retain their own licenses.
 

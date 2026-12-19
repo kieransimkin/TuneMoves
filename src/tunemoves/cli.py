@@ -56,6 +56,21 @@ def _parser() -> argparse.ArgumentParser:
     assign.add_argument("--channel", type=int, default=0, help="Zero-based MIDI channel")
     assign.add_argument("--output", "-o", type=Path, required=True)
     assign.add_argument("--force", action="store_true")
+    scan = commands.add_parser("vst-scan", help="Enumerate local VST3 paths; optionally load names in workers")
+    scan.add_argument("roots", nargs="*", type=Path)
+    scan.add_argument("--probe", action="store_true", help="Explicitly load each discovered plugin")
+    scan.add_argument("--python", type=Path)
+    scan.add_argument("--timeout", type=float, default=60)
+    vst = commands.add_parser("assign-vst3", help="Capture instrument state into a saved project")
+    vst.add_argument("project", type=Path)
+    vst.add_argument("--track", required=True)
+    vst.add_argument("--plugin", required=True, type=Path)
+    vst.add_argument("--name", required=True)
+    vst.add_argument("--preset", type=Path)
+    vst.add_argument("--python", type=Path)
+    vst.add_argument("--timeout", type=float, default=60)
+    vst.add_argument("--output", "-o", required=True, type=Path)
+    vst.add_argument("--force", action="store_true")
     timeline = commands.add_parser("timeline", help="Export a shared-timeline presentation snapshot")
     timeline.add_argument("project", type=Path)
     timeline.add_argument("--output", "-o", type=Path, required=True)
@@ -65,6 +80,7 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("output", type=Path)
     render.add_argument("--soundfont", type=Path, help="Legacy full-MIDI SoundFont route; omit to use track assignments")
     render.add_argument("--fluidsynth", type=Path)
+    render.add_argument("--vst-python", type=Path, help="Separate native Pedalboard interpreter")
     render.add_argument("--sample-rate", type=int, choices=(44100, 48000, 88200, 96000), default=48000)
     render.add_argument("--timeout", type=float, default=300)
     render.add_argument("--tail", type=float, default=2.0, help="Assigned-instrument release tail in seconds")
@@ -138,6 +154,27 @@ def main(argv: list[str] | None = None) -> int:
                                      "they cannot follow another command in the same CLI file.")
                 session.apply(command, expected_revision=session.revision)
             print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "vst-scan":
+            from .instruments.vst3 import discover_plugins, inspect_plugin
+            records = []
+            for path in discover_plugins(args.roots or None):
+                record = {"path": str(path)}
+                if args.probe:
+                    try:
+                        record.update(inspect_plugin(path, python=args.python, timeout=args.timeout))
+                    except (OSError, ValueError, RuntimeError) as error:
+                        record["error"] = str(error)
+                records.append(record)
+            _output(records)
+        elif args.command == "assign-vst3":
+            from .core.commands import ProjectSession
+            from .instruments.vst3 import capture_instrument
+            session = ProjectSession(load_project(args.project))
+            instrument = capture_instrument(args.plugin, args.name, preset=args.preset,
+                                            python=args.python, timeout=args.timeout)
+            session.apply({"type": "assign_instrument", "track_id": args.track,
+                           "instrument": instrument}, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
         elif args.command == "assign-soundfont":
             from .core.commands import ProjectSession
             from .instruments import soundfont_instrument
@@ -163,8 +200,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.soundfont is not None:
                 from .render.contracts import RenderRequest
                 from .render.fluidsynth import FluidSynthRenderer
-                if args.cache_dir is not None or args.tail != 2.0:
-                    raise ValueError("Cache and explicit tail settings require saved track assignments; omit --soundfont.")
+                if args.cache_dir is not None or args.tail != 2.0 or args.vst_python is not None:
+                    raise ValueError("Cache, explicit tail and VST interpreter settings require saved track assignments; omit --soundfont.")
                 request = RenderRequest(project, args.output, args.soundfont,
                                         args.sample_rate, args.timeout, args.force)
                 result = FluidSynthRenderer(args.fluidsynth).render(request)
@@ -175,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
                 result = render_project(project, args.output, cache_dir=args.cache_dir,
                                         executable=args.fluidsynth, sample_rate=args.sample_rate,
                                         tail_seconds=args.tail, timeout_seconds=args.timeout,
-                                        overwrite=args.force)
+                                        overwrite=args.force, vst_python=args.vst_python)
                 _output(result.to_dict())
         elif args.command == "stemlab-command":
             from .integrations.stemlab import StemlabBridge
