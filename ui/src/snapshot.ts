@@ -1,85 +1,135 @@
 export interface NoteItem {
-  start: number;
-  end: number;
-  value: number;
-  label?: string;
+  start: number; end: number; value: number; label?: string;
+  id?: string; start_tick?: number; end_tick?: number; pitch?: number;
+  velocity?: number; release_velocity?: number; channel?: number;
 }
-
+export interface EditableNoteItem extends NoteItem {
+  id: string; start_tick: number; end_tick: number; pitch: number;
+  velocity: number; release_velocity: number; channel: number;
+}
+export interface TempoChange { tick: number; microseconds_per_beat: number }
+export interface ProjectLane {
+  id: string; title: string; kind: "midi";
+  content: { type: "notes"; items: NoteItem[] };
+  instrument: { kind: string } | null;
+  mixer: { gain_db: number; mute: boolean; solo: boolean };
+}
 export interface ProjectSnapshot {
-  schema_version: 1;
-  project_id: string;
-  revision: number;
-  title: string;
-  duration_seconds: number;
-  lanes: { id: string; title: string; kind: "midi"; content: { type: "notes"; items: NoteItem[] } }[];
+  schema_version: 1; project_id: string; revision: number; title: string; session_id?: string;
+  duration_seconds: number; ticks_per_beat: number; tempo_changes: TempoChange[];
+  editing: { enabled: boolean; can_undo: boolean; can_redo: boolean };
+  lanes: ProjectLane[];
   grid: { time: number; label?: string; emphasis?: boolean }[];
 }
-
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object.");
   return value as Record<string, unknown>;
 }
-
 function text(value: unknown, name: string): string {
   if (typeof value !== "string" || value.length > 512) throw new Error(`${name} must be text of at most 512 characters.`);
   return value;
 }
-
 function number(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error(`${name} must be a finite nonnegative number.`);
   return value;
 }
-
-function array(value: unknown, limit: number, name: string): unknown[] {
-  if (!Array.isArray(value) || value.length > limit) throw new Error(`${name} exceeds the preview limit or is not an array.`);
+function integer(value: unknown, name: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  const result = number(value, name);
+  if (!Number.isSafeInteger(result) || result < min || result > max) throw new Error(`Invalid ${name}.`);
+  return result;
+}
+function bool(value: unknown, name: string): boolean {
+  if (typeof value !== "boolean") throw new Error(`Invalid ${name}.`);
   return value;
 }
-
-/** Accept only the versioned display DTO. No paths, URLs, HTML or commands enter it. */
+function array(value: unknown, limit: number, name: string): unknown[] {
+  if (!Array.isArray(value) || value.length > limit) throw new Error(`${name} exceeds the workspace limit or is not an array.`);
+  return value;
+}
+export function editableNote(note: NoteItem): note is EditableNoteItem {
+  return typeof note.id === "string" && note.start_tick !== undefined && note.end_tick !== undefined &&
+    note.pitch !== undefined && note.velocity !== undefined && note.release_velocity !== undefined && note.channel !== undefined;
+}
+/** Validate display/command metadata, without accepting executable content or loading asset paths. */
 export function validateSnapshot(value: unknown): ProjectSnapshot {
   const data = record(value);
   if (data.schema_version !== 1) throw new Error("Unsupported timeline snapshot version.");
-  const revision = number(data.revision, "revision");
-  if (!Number.isSafeInteger(revision)) throw new Error("revision must be a safe integer.");
+  const revision = integer(data.revision, "revision");
+  const projectId = text(data.project_id, "project_id");
+  if (!projectId) throw new Error("A project ID is required.");
+  const sessionId = data.session_id === undefined ? undefined : text(data.session_id, "session_id");
+  if (sessionId !== undefined && !/^[0-9a-f]{32}$/.test(sessionId)) throw new Error("Invalid native session ID.");
   const duration = number(data.duration_seconds, "duration_seconds");
-  if (duration > 604800) throw new Error("The preview supports projects up to seven days long.");
-  const seen = new Set<string>();
-  let notes = 0;
-  const lanes = array(data.lanes, 256, "lanes").map((entry) => {
-    const lane = record(entry);
-    const id = text(lane.id, "lane id");
+  if (duration > 604800) throw new Error("The workspace supports projects up to seven days long.");
+  const editingData = data.editing === undefined ? {} : record(data.editing);
+  const editing = {
+    enabled: editingData.enabled === undefined ? false : bool(editingData.enabled, "editing enabled"),
+    can_undo: editingData.can_undo === undefined ? false : bool(editingData.can_undo, "undo state"),
+    can_redo: editingData.can_redo === undefined ? false : bool(editingData.can_redo, "redo state"),
+  };
+  if (editing.enabled && (data.ticks_per_beat === undefined || data.tempo_changes === undefined)) throw new Error("Editable snapshots need the score clock.");
+  const ticksPerBeat = integer(data.ticks_per_beat ?? 480, "ticks_per_beat", 1, 32767);
+  let lastTick = -1;
+  const tempos = array(data.tempo_changes ?? [{ tick: 0, microseconds_per_beat: 500000 }], 20000, "tempo map").map(entry => {
+    const tempo = record(entry);
+    const tick = integer(tempo.tick, "tempo tick");
+    if (tick <= lastTick) throw new Error("Tempo changes must be unique and ordered.");
+    lastTick = tick;
+    return { tick, microseconds_per_beat: integer(tempo.microseconds_per_beat, "tempo", 1, 16777215) };
+  });
+  if (!tempos.length || tempos[0].tick !== 0) throw new Error("The tempo map must start at tick zero.");
+  const seen = new Set<string>(); let notes = 0;
+  const lanes = array(data.lanes, 256, "lanes").map((entry): ProjectLane => {
+    const lane = record(entry); const id = text(lane.id, "lane id");
     if (!id || seen.has(id)) throw new Error("Lane IDs must be unique and nonempty.");
     seen.add(id);
     const content = record(lane.content);
-    if (lane.kind !== "midi" || content.type !== "notes") throw new Error("This preview accepts MIDI note lanes only.");
-    const items = array(content.items, 100000, "notes").map((entry) => {
-      const item = record(entry);
-      const start = number(item.start, "note start");
-      const end = number(item.end, "note end");
-      const pitch = number(item.value, "note value");
-      if (end < start || end > 604800 || !Number.isInteger(pitch) || pitch > 127) throw new Error("Invalid note range or MIDI pitch.");
-      return { start, end, value: pitch, ...(item.label === undefined ? {} : { label: text(item.label, "note label") }) };
+    if (lane.kind !== "midi" || content.type !== "notes") throw new Error("This workspace accepts MIDI note lanes only.");
+    const noteIds = new Set<string>();
+    const items = array(content.items, 100000, "notes").map((entry): NoteItem => {
+      const item = record(entry); const start = number(item.start, "note start"), end = number(item.end, "note end");
+      const pitch = integer(item.value, "note pitch", 0, 127);
+      if (end < start || end > 604800) throw new Error("Invalid note time range.");
+      const result: NoteItem = { start, end, value: pitch, ...(item.label === undefined ? {} : { label: text(item.label, "note label") }) };
+      if (item.id !== undefined || editing.enabled) {
+        const noteId = text(item.id, "note id");
+        if (!/^note:\d+:\d+$/.test(noteId) || noteIds.has(noteId)) throw new Error("Invalid or duplicate revision-scoped note ID.");
+        noteIds.add(noteId);
+        const startTick = integer(item.start_tick, "start tick"), endTick = integer(item.end_tick, "end tick");
+        if (endTick < startTick) throw new Error("Invalid note tick duration.");
+        const midiPitch = integer(item.pitch, "MIDI pitch", 0, 127);
+        if (midiPitch !== pitch) throw new Error("Note pitch metadata differs from its display value.");
+        Object.assign(result, { id: noteId, start_tick: startTick, end_tick: endTick, pitch: midiPitch,
+          velocity: integer(item.velocity, "velocity", 1, 127), release_velocity: integer(item.release_velocity, "release velocity", 0, 127), channel: integer(item.channel, "channel", 0, 15) });
+      }
+      return result;
     });
-    notes += items.length;
-    if (notes > 100000) throw new Error("The preview supports at most 100,000 notes.");
-    return { id, title: text(lane.title, "lane title"), kind: "midi" as const, content: { type: "notes" as const, items } };
+    notes += items.length; if (notes > 100000) throw new Error("The workspace supports at most 100,000 notes.");
+    const instrumentData = lane.instrument == null ? null : record(lane.instrument);
+    const instrument = instrumentData ? { kind: instrumentData.kind === undefined ? "unknown" : text(instrumentData.kind, "instrument kind") } : null;
+    const mixerData = lane.mixer === undefined ? {} : record(lane.mixer);
+    const gain = mixerData.gain_db ?? 0;
+    if (typeof gain !== "number" || !Number.isFinite(gain) || gain < -96 || gain > 12) throw new Error("Invalid track gain.");
+    const mixer = { gain_db: gain, mute: mixerData.mute === undefined ? false : bool(mixerData.mute, "mute"), solo: mixerData.solo === undefined ? false : bool(mixerData.solo, "solo") };
+    return { id, title: text(lane.title, "lane title"), kind: "midi", content: { type: "notes", items }, instrument, mixer };
   });
-  const grid = array(data.grid, 20000, "grid").map((entry) => {
-    const marker = record(entry);
-    const time = number(marker.time, "grid time");
-    if (time > 604800) throw new Error("Grid time exceeds the preview limit.");
-    if (marker.emphasis !== undefined && typeof marker.emphasis !== "boolean") throw new Error("Invalid grid emphasis.");
-    return { time, ...(marker.label === undefined ? {} : { label: text(marker.label, "grid label") }), ...(marker.emphasis === undefined ? {} : { emphasis: marker.emphasis }) };
+  const grid = array(data.grid, 20000, "grid").map(entry => {
+    const marker = record(entry); const time = number(marker.time, "grid time");
+    if (time > 604800) throw new Error("Grid time exceeds the workspace limit.");
+    return { time, ...(marker.label === undefined ? {} : { label: text(marker.label, "grid label") }), ...(marker.emphasis === undefined ? {} : { emphasis: bool(marker.emphasis, "grid emphasis") }) };
   });
-  return { schema_version: 1, project_id: text(data.project_id, "project_id"), revision, title: text(data.title, "title"), duration_seconds: duration, lanes, grid };
+  return { schema_version: 1, project_id: projectId, revision, title: text(data.title, "title"), duration_seconds: duration,
+    ...(sessionId === undefined ? {} : { session_id: sessionId }),
+    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid };
 }
-
+function demoLane(id: string, title: string, pitches: number[], spacing: number): ProjectLane {
+  return { id, title, kind: "midi", instrument: null, mixer: { gain_db: 0, mute: false, solo: false }, content: { type: "notes", items: pitches.map((value, index) => ({ id: `note:${index * 2}:${index * 2 + 1}`, start: index * spacing,
+    end: index * spacing + spacing * 0.8, value, pitch: value, velocity: 96, release_velocity: 0, channel: 0,
+    start_tick: Math.round(index * spacing * 960), end_tick: Math.round((index * spacing + spacing * 0.8) * 960) })) } };
+}
 export const demo: ProjectSnapshot = {
-  schema_version: 1, project_id: "browser-original-demo", revision: 0,
-  title: "First phrases", duration_seconds: 8,
-  lanes: [
-    { id: "melody", title: "Melody", kind: "midi", content: { type: "notes", items: [60, 63, 67, 70, 67, 63, 62, 67].map((value, index) => ({ start: index, end: index + 0.8, value, label: "Original demo" })) } },
-    { id: "bass", title: "Bass", kind: "midi", content: { type: "notes", items: [36, 39, 34, 31].map((value, index) => ({ start: index * 2, end: index * 2 + 1.75, value })) } },
-  ],
+  schema_version: 1, project_id: "browser-original-demo", revision: 0, title: "First phrases", duration_seconds: 8,
+  ticks_per_beat: 480, tempo_changes: [{ tick: 0, microseconds_per_beat: 500000 }], editing: { enabled: false, can_undo: false, can_redo: false },
+  lanes: [demoLane("melody", "Melody", [60, 63, 67, 70, 67, 63, 62, 67], 1), demoLane("bass", "Bass", [36, 39, 34, 31], 2)],
   grid: Array.from({ length: 17 }, (_, index) => ({ time: index / 2, label: index % 4 === 0 ? String(index / 4 + 1) : "", emphasis: index % 4 === 0 })),
 };

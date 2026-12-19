@@ -49,6 +49,7 @@ Dockerfile text eol=lf
 *.pdf binary
 *.zip binary
 *.gz binary
+*.tgz binary
 *.7z binary
 *.whl binary
 *.woff binary

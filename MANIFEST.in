@@ -8,7 +8,7 @@ recursive-include examples *.json *.py *.mid *.md
 recursive-include schemas *.json *.md
 recursive-include scripts *.py *.ps1 *.sh
 recursive-include tests *.py
-recursive-include ui *.json *.ts *.tsx *.css *.html *.md
+recursive-include ui *.json *.ts *.tsx *.css *.html *.md *.tgz *.mjs
 recursive-exclude ui/node_modules *
 recursive-exclude ui/dist *
 recursive-include src/tunemoves/web *

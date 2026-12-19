@@ -1,0 +1,79 @@
+import type { ProjectSnapshot, EditableNoteItem } from "./snapshot";
+
+export type NoteReference = { track_id: string; note_id: string };
+export type NoteChanges = Partial<Pick<EditableNoteItem, "start_tick" | "end_tick" | "pitch" | "velocity" | "release_velocity" | "channel">>;
+export type ProjectCommand =
+  | { type: "undo" | "redo" }
+  | { type: "add_track"; name: string }
+  | { type: "rename_track"; track_id: string; name: string }
+  | { type: "remove_track"; track_id: string }
+  | { type: "split_track_channels"; track_id: string }
+  | { type: "add_note"; track_id: string; start_tick: number; end_tick: number; pitch: number; velocity: number; channel: number }
+  | { type: "update_note"; track_id: string; note_id: string; changes: NoteChanges }
+  | { type: "delete_note"; track_id: string; note_id: string }
+  | { type: "transpose"; selection: NoteReference[]; semitones: number }
+  | { type: "quantize"; selection: NoteReference[]; grid_ticks: number; mode: "start" | "both" }
+  | { type: "set_tempo"; tick: number; bpm: number }
+  | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean };
+export interface CommandEnvelope { request_id: string; project_id: string; session_id: string; expected_revision: number; command: ProjectCommand }
+export function commandPayload(envelope: CommandEnvelope): string {
+  if (!envelope.session_id) throw new Error("Editing requires the current native project session.");
+  const payload = JSON.stringify(envelope);
+  if (new TextEncoder().encode(payload).byteLength > 128 * 1024) {
+    throw new Error("This edit exceeds the desktop command size limit. Select a smaller set of notes.");
+  }
+  return payload;
+}
+export interface NativeCommandPort { command: (payload: string) => unknown }
+export interface NativeStatus { request_id: string; ok: boolean; message: string }
+export interface RenderedAudio { project_id: string; session_id: string; revision: number; url: string; name: string; duration_seconds: number }
+
+declare global {
+  interface Window {
+    tunemovesNative?: NativeCommandPort;
+    tunemovesLoadProject?: (value: unknown) => boolean;
+    tunemovesStatus?: (value: unknown) => boolean;
+    tunemovesLoadAudio?: (value: unknown) => boolean;
+  }
+}
+/** Piecewise inversion of the exact MIDI tempo map; quarter-note ticks remain authoritative. */
+export function secondsToTick(seconds: number, project: Pick<ProjectSnapshot, "ticks_per_beat" | "tempo_changes">): number {
+  if (!Number.isFinite(seconds) || seconds < 0) throw new Error("Invalid note time.");
+  let elapsed = 0;
+  const changes = project.tempo_changes;
+  for (let index = 0; index < changes.length; index += 1) {
+    const tempo = changes[index];
+    const secondsPerTick = tempo.microseconds_per_beat / 1_000_000 / project.ticks_per_beat;
+    const next = changes[index + 1];
+    const segment = next ? (next.tick - tempo.tick) * secondsPerTick : Infinity;
+    if (seconds <= elapsed + segment) return Math.round(tempo.tick + (seconds - elapsed) / secondsPerTick);
+    elapsed += segment;
+  }
+  throw new Error("The project needs a tempo map.");
+}
+export function timelineEditCommand(project: ProjectSnapshot, trackId: string, original: EditableNoteItem,
+  changed: { start: number; end?: number; value: number }, kind: "move" | "start" | "end" | "pitch"): ProjectCommand {
+  let start = original.start_tick, end = original.end_tick;
+  if (kind === "move") {
+    start = secondsToTick(changed.start, project);
+    end = start + original.end_tick - original.start_tick;
+  } else if (kind === "start") start = Math.min(end - 1, secondsToTick(changed.start, project));
+  else if (kind === "end") end = Math.max(start + 1, secondsToTick(changed.end ?? original.end, project));
+  return { type: "update_note", track_id: trackId, note_id: original.id,
+    changes: { start_tick: start, end_tick: end, pitch: Math.max(0, Math.min(127, Math.round(changed.value))) } };
+}
+export function nativeStatus(value: unknown): NativeStatus {
+  if (!value || typeof value !== "object") throw new Error("Invalid command status.");
+  const data = value as Record<string, unknown>;
+  if (typeof data.request_id !== "string" || typeof data.ok !== "boolean" || typeof data.message !== "string") throw new Error("Invalid command status.");
+  return { request_id: data.request_id, ok: data.ok, message: data.message.slice(0, 4000) };
+}
+export function renderedAudio(value: unknown, project: ProjectSnapshot): RenderedAudio {
+  if (!value || typeof value !== "object") throw new Error("Invalid rendered audio.");
+  const data = value as Record<string, unknown>;
+  if (!project.session_id || data.session_id !== project.session_id || data.project_id !== project.project_id || data.revision !== project.revision) throw new Error("This render belongs to an older project revision or session. Render the current project again.");
+  if (typeof data.url !== "string" || typeof data.name !== "string" || typeof data.duration_seconds !== "number" || !Number.isFinite(data.duration_seconds) || data.duration_seconds <= 0) throw new Error("Invalid rendered audio.");
+  const url = new URL(data.url);
+  if (url.protocol !== "file:" || url.hostname !== "" || url.search || url.hash) throw new Error("Rendered audio must use a native local file URL.");
+  return { project_id: project.project_id, session_id: project.session_id, revision: project.revision, url: data.url, name: data.name.slice(0, 512), duration_seconds: data.duration_seconds };
+}

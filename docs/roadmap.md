@@ -2,8 +2,25 @@
 
 This is the delivery view of the complete
 [development plan](planning/All-in-One-Music-Tool-Development-Plan-2026-12-19.md).
-The initial archive is a Phase 0 foundation, not the completed first product
-release. The root README lists the functionality actually present.
+The initial archive established Phase 0. Version 0.2.0a1 implements the first
+editable MIDI-to-SoundFont workflow. The root README lists the functionality
+actually present; platform qualification remains an explicit gate.
+
+## Current increment: 0.2.0a1
+
+| Work | Implemented in this increment | Gate still outstanding |
+| --- | --- | --- |
+| WP01 musical project commands | Revision guards, note/track edits, tempo, undo/redo, channel splitting, persisted instruments | Larger project performance and persistent command history |
+| WP02 shared composition UI | Canonical controlled note selection/move/resize/pitch with MIDI scaling; application forms and Qt bridge | Canonical package release, supported-host desktop qualification |
+| WP03 instrument workflow | Real FluidSynth/SoundFont presets, isolated workers, tails, verified caches, stereo output and receipts | Native Windows VST3/state/plugin compatibility |
+| Phase 1 workflow | MIDI import → edit → assigned SoundFont render → audition/export → save/reopen | Windows/macOS user-facing workflow and native driver qualification |
+
+The experimental [VST3 offline worker](backends/vst3.md) adds supervised discovery,
+state capture/restore and mixed-backend PCM publication. Native Windows plugin
+qualification and host transport/latency remain outstanding.
+
+The real SoundFont proof advances Phase 0, but does not stand in for the planned
+native Windows VST proof. Live MIDI/audio remains Phase 3.
 
 ## Milestones
 
@@ -24,15 +41,14 @@ after the instrument, shared-timeline and dependency integration proofs.
 
 ## Next concrete work
 
-1. Qualify MIDI round trips, save/reopen and timing against the declared schema.
-   Keep raw imported events and unsupported-format errors explicit.
-2. Complete a real FluidSynth/SoundFont render and one supervised native Windows
-   VST3 render with tempo changes, saved state and tails.
-3. Add instrument discovery, missing-plugin placeholders and worker failure
-   recovery before expanding the plugin list.
-4. Add reusable note/clip editing in `react-timeline-sequence`; connect those
-   interactions to validated TuneMoves commands and undo.
-5. Complete the Phase 1 end-to-end project and export receipt on supported hosts.
+1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,
+   including selected banks, long projects, cancellation and saved sessions.
+2. Complete a supervised native Windows VST3 render with tempo changes, saved
+   state and tails, then add plugin discovery and missing-plugin recovery.
+3. Merge/release the canonical shared timeline extension and replace its pinned
+   development package with that verified public release.
+4. Expand reusable clip/automation interactions and routing for Phase 2.
+5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.
 7. Integrate Stemlab's actual supported analysis interface and review/apply flow.

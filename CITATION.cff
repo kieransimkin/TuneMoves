@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use TuneMoves in research, cite this source version and the original model/paper sources."
 title: "TuneMoves: composition, MIDI and audio production for DanceFlow"
 type: software
-version: 0.1.0a1
+version: 0.2.0a1
 authors:
   - family-names: Simkin
     given-names: Kieran

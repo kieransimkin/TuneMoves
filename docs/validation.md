@@ -1,5 +1,8 @@
 # Foundation validation
 
+This is the original 0.1.0a1 validation record. See [0.2 validation](validation-0.2.md)
+for the current implementation increment.
+
 Snapshot: **19 December 2026**, TuneMoves **0.1.0a1**.
 
 The maintainer confirmed the final name **TuneMoves**, matching **DanceMoves**.

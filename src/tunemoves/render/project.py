@@ -1,0 +1,437 @@
+"""Offline assigned-track rendering, verified PCM caches and transactional mixdown.
+
+Each audible track owns a FluidSynth process. Tracks sharing a MIDI channel do
+not share controllers, presets or synth state. Cache receipts attest exact PCM
+bytes; neither a filename nor a successful old process is sufficient for reuse.
+"""
+
+from __future__ import annotations
+
+from array import array
+from collections.abc import Callable
+from contextlib import ExitStack
+from copy import deepcopy
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import sys
+from uuid import uuid4
+import wave
+
+from tunemoves.core import MidiEvent, Project, Track
+from tunemoves.core.timing import require_int
+from tunemoves.instruments import InstrumentError, SoundFontInstrument
+from tunemoves.instruments.soundfont import file_sha256
+from tunemoves.instruments.vst3 import VST3Instrument
+from .vst3 import render_track as render_vst3_track
+from tunemoves.midi import export_midi
+from tunemoves.platform.files import write_json_atomic
+from tunemoves.platform.paths import cache_directory
+from tunemoves.platform.process import ProcessCancelled, run_process
+from tunemoves.platform.temporary import TemporaryDirectory
+
+from .fluidsynth import FluidSynthRenderer, RenderError, _publish, _validate_wave
+
+RENDER_SCHEMA = 1
+CHANNEL_MESSAGES = {"note_on", "note_off", "polytouch", "control_change",
+                    "program_change", "aftertouch", "pitchwheel"}
+ENGINE_SETTINGS = {
+    "player.timing-source": "sample", "player.reset-synth": "0",
+    "synth.midi-bank-select": "mma", "synth.gain": "0.2",
+    "synth.reverb.active": "0", "synth.chorus.active": "0", "synth.cpu-cores": "1",
+}
+
+
+def _canonical(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _cancel(cancelled: Callable[[], bool] | None) -> None:
+    if cancelled is not None and cancelled():
+        raise ProcessCancelled("Instrument render cancelled before publication.")
+
+
+def _number(value, name: str, minimum: float, maximum: float) -> float:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or not minimum <= value <= maximum):
+        raise ValueError(f"{name} must be a finite number from {minimum:g} through {maximum:g}.")
+    return float(value)
+
+
+@dataclass(frozen=True)
+class TrackMix:
+    gain_db: float = 0.0
+    mute: bool = False
+    solo: bool = False
+
+    @classmethod
+    def from_track(cls, track: Track) -> TrackMix:
+        values = track.metadata.get("mixer", {})
+        if not isinstance(values, dict) or values.keys() - {"gain_db", "mute", "solo"}:
+            raise ValueError(f"Track {track.name!r} mixer needs gain_db, mute and/or solo.")
+        mute, solo = values.get("mute", False), values.get("solo", False)
+        if type(mute) is not bool or type(solo) is not bool:
+            raise ValueError("Track mute and solo must be booleans.")
+        return cls(_number(values.get("gain_db", 0.0), "track gain_db", -96, 12), mute, solo)
+
+
+@dataclass(frozen=True)
+class TrackRenderReceipt:
+    track_id: str
+    track_name: str
+    cache_key: str
+    cache_hit: bool
+    path: Path
+    receipt_path: Path
+    sha256: str
+    frames: int
+    gain_db: float
+    instrument: dict
+
+    def to_dict(self) -> dict:
+        result = asdict(self)
+        result["path"], result["receipt_path"] = str(self.path), str(self.receipt_path)
+        return result
+
+
+@dataclass(frozen=True)
+class ProjectRenderResult:
+    path: Path
+    receipt_path: Path
+    sample_rate: int
+    frames: int
+    channels: int
+    backend: str
+    cache_hit: bool
+    track_receipts: tuple[TrackRenderReceipt, ...]
+    clipped_samples: int
+    sha256: str
+    project_id: str
+    project_revision: int
+    tail_seconds: float
+
+    @property
+    def duration_seconds(self) -> float:
+        return self.frames / self.sample_rate
+
+    def to_dict(self) -> dict:
+        result = asdict(self)
+        result["path"], result["receipt_path"] = str(self.path), str(self.receipt_path)
+        result["track_receipts"] = [item.to_dict() for item in self.track_receipts]
+        result["duration_seconds"] = self.duration_seconds
+        return result
+
+
+def _render_projection(project: Project, track: Track, instrument: SoundFontInstrument,
+                       tail_seconds: float) -> Project:
+    """Preserve channel performance except for the explicitly assigned program.
+
+    Collapsing unrelated source channels would alter controller semantics, so a
+    multi-channel SMF track must be split before assigning one instrument.
+    SysEx may reset routing or select unrequested presets and is rejected here;
+    the original MIDI and the legacy whole-file renderer retain those messages.
+    """
+    source_channels = {event.message.get("channel", 0) for event in track.events
+                       if not event.is_meta and event.message["type"] in CHANNEL_MESSAGES}
+    if len(source_channels) > 1:
+        raise InstrumentError(f"Track {track.name!r} contains multiple MIDI channels; "
+                              "split this track by MIDI channel before assigning one instrument.")
+    channel = instrument.channel
+    events = [
+        MidiEvent(0, {"type": "control_change", "channel": channel,
+                      "control": 0, "value": instrument.bank // 128}),
+        MidiEvent(0, {"type": "control_change", "channel": channel,
+                      "control": 32, "value": instrument.bank % 128}),
+        MidiEvent(0, {"type": "program_change", "channel": channel,
+                      "program": instrument.program}),
+    ]
+    for original in track.events:
+        event = deepcopy(original)
+        kind = event.message["type"]
+        if kind == "sysex":
+            raise InstrumentError(f"Track {track.name!r} has SysEx. Assigned-preset rendering "
+                                  "requires an explicit SysEx-free performance; MIDI export retains it.")
+        if (kind in {"program_change", "end_of_track"}
+                or kind == "control_change" and event.message["control"] in {0, 32}):
+            continue
+        if not event.is_meta and kind in CHANNEL_MESSAGES:
+            event.message["channel"] = channel
+        events.append(event)
+    # End the finite offline performance, including notes missing a note-off.
+    for controller in (64, 66, 123):
+        events.append(MidiEvent(project.duration_ticks, {"type": "control_change",
+                           "channel": channel, "control": controller, "value": 0}))
+    end_tick = max(project.duration_ticks,
+                   project.tempo_map.to_tick(project.duration_seconds + tail_seconds) + 2)
+    events.append(MidiEvent(end_tick, {"type": "end_of_track"}, True))
+    events.sort(key=lambda event: event.tick)
+    result = Project.from_dict(project.to_dict())
+    result.tracks = [Track(name=track.name, id=track.id, events=events)]
+    result.source_midi = None
+    return result
+
+
+def _backend_identity(executable: Path, scratch: TemporaryDirectory,
+                      timeout_seconds: float, cancelled) -> dict:
+    response = run_process([executable, "--version"], cwd=scratch.path,
+                           env=scratch.environment(), timeout_seconds=min(timeout_seconds, 10),
+                           cancelled=cancelled)
+    versions = re.findall(r"FluidSynth (?:runtime|executable) version ([0-9][^\s]*)",
+                          response.output_tail)
+    if response.returncode or not versions:
+        raise RenderError("Cannot identify FluidSynth executable/runtime version.\n" + response.output_tail)
+    parsed = [re.match(r"(\d+)\.(\d+)\.(\d+)", version) for version in versions]
+    if any(match is None or tuple(map(int, match.groups())) < (2, 4, 4) for match in parsed):
+        raise RenderError("Assigned-track rendering requires FluidSynth 2.4.4 or newer; "
+                          "older percussion-bank selection is not qualified.")
+    return {"name": "fluidsynth", "versions": versions,
+            "executable_sha256": file_sha256(executable),
+            "sample_type": "double" if "Sample type=double" in response.output_tail else "float"}
+
+
+def _cached_pcm(path: Path, receipt: Path, key: str, sample_rate: int, frames: int) -> str | None:
+    if path.is_symlink() or receipt.is_symlink():
+        raise RenderError("Refusing symbolic-link render cache entries.")
+    if not path.is_file() or not receipt.is_file():
+        return None
+    try:
+        if receipt.stat().st_size > 4 * 1024 * 1024:
+            return None
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        if (not isinstance(record, dict) or record.get("schema_version") != RENDER_SCHEMA
+                or record.get("cache_key") != key or record.get("frames") != frames
+                or record.get("sample_rate") != sample_rate or record.get("channels") != 2
+                or _digest(record.get("identity")) != key):
+            return None
+        if _validate_wave(path, sample_rate) != (frames, 2):
+            return None
+        digest = file_sha256(path)
+        return digest if digest == record.get("sha256") else None
+    except (OSError, UnicodeError, ValueError, RenderError):
+        return None
+
+
+def _trim_pcm(source: Path, destination: Path, sample_rate: int, frames: int, cancelled) -> None:
+    actual, _ = _validate_wave(source, sample_rate)
+    if actual < frames:
+        raise RenderError(f"FluidSynth returned {actual} frames; the requested performance needs {frames}.")
+    with wave.open(str(source), "rb") as reader, wave.open(str(destination), "wb") as writer:
+        writer.setparams((2, 2, sample_rate, frames, "NONE", "not compressed"))
+        remaining = frames
+        while remaining:
+            _cancel(cancelled)
+            count = min(remaining, 65_536)
+            writer.writeframesraw(reader.readframes(count))
+            remaining -= count
+
+
+def _render_track(project, track, instrument, mix, *, cache, backend, executable,
+                  frames, sample_rate, tail_seconds, timeout_seconds, cancelled) -> TrackRenderReceipt:
+    projection = _render_projection(project, track, instrument, tail_seconds)
+    identity = {"render_schema": RENDER_SCHEMA,
+                "events": [event.to_dict() for event in projection.tracks[0].events],
+                "ticks_per_beat": project.ticks_per_beat,
+                "tempo_changes": [change.to_dict() for change in project.tempo_changes],
+                "meter_changes": [change.to_dict() for change in project.meter_changes],
+                "instrument": {key: value for key, value in instrument.to_dict().items() if key != "path"},
+                "backend": backend, "settings": ENGINE_SETTINGS,
+                "sample_rate": sample_rate, "frames": frames, "tail_seconds": tail_seconds}
+    key = _digest(identity)
+    pcm_path, receipt_path = cache / f"{key}.wav", cache / f"{key}.json"
+    digest = _cached_pcm(pcm_path, receipt_path, key, sample_rate, frames)
+    cache_hit = digest is not None
+    if not cache_hit:
+        scratch = TemporaryDirectory(dir=cache, prefix="tm-track-")
+        with scratch as folder:
+            directory = Path(folder)
+            # Pin the worker input to the inspected content; a concurrently
+            # edited source cannot silently produce a cache entry for old bytes.
+            bank = directory / "instrument.sf2"
+            shutil.copyfile(instrument.path, bank)
+            if file_sha256(bank) != instrument.sha256:
+                raise InstrumentError("SoundFont changed while copying it to the worker. Reassign and retry.")
+            midi = export_midi(projection, directory / "performance.mid", text_encoding="utf-8")
+            config = directory / "fluidsynth.conf"
+            config.write_text("# Isolated TuneMoves render; no user configuration.\n", encoding="utf-8")
+            raw = directory / "native.wav"
+            command = [str(executable), "-ni", "-f", str(config), "-F", str(raw),
+                       "-T", "wav", "-O", "s16", "-E", "little", "-r", str(sample_rate), "-L", "1"]
+            for setting, value in ENGINE_SETTINGS.items():
+                command += ["-o", f"{setting}={value}"]
+            command += [str(bank), str(midi)]
+            response = run_process(command, cwd=directory, env=scratch.environment(),
+                                   timeout_seconds=timeout_seconds, cancelled=cancelled)
+            if response.returncode or "fluidsynth: error:" in response.output_tail.lower():
+                raise RenderError(f"FluidSynth failed on track {track.name!r} (code {response.returncode}).\n"
+                                  + response.output_tail)
+            staged = directory / "track.wav"
+            _trim_pcm(raw, staged, sample_rate, frames, cancelled)
+            digest = file_sha256(staged)
+            _cancel(cancelled)
+            _publish(staged, pcm_path, True)
+            write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA, "cache_key": key,
+                "sha256": digest, "frames": frames, "sample_rate": sample_rate, "channels": 2,
+                "identity": identity, "worker_output_tail": response.output_tail})
+    return TrackRenderReceipt(track.id, track.name, key, cache_hit, pcm_path, receipt_path,
+                              digest, frames, mix.gain_db, instrument.to_dict())
+
+
+def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
+             frames: int, master_gain_db: float, cancelled) -> int:
+    clipped = 0
+    with ExitStack() as stack:
+        readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
+        writer = stack.enter_context(wave.open(str(destination), "wb"))
+        writer.setparams((2, 2, sample_rate, frames, "NONE", "not compressed"))
+        gains = [10 ** ((item.gain_db + master_gain_db) / 20) for item in receipts]
+        remaining = frames
+        while remaining:
+            _cancel(cancelled)
+            count = min(remaining, 8192)
+            total = [0.0] * (count * 2)
+            for reader, gain in zip(readers, gains, strict=True):
+                values = array("h", reader.readframes(count))
+                if sys.byteorder != "little":
+                    values.byteswap()
+                if len(values) != len(total):
+                    raise RenderError("Cached PCM changed or truncated during mixdown.")
+                for index, value in enumerate(values):
+                    total[index] += value * gain
+            output = array("h")
+            for value in total:
+                value = round(value)
+                if value > 32767 or value < -32768:
+                    clipped += 1
+                output.append(max(-32768, min(32767, value)))
+            if sys.byteorder != "little":
+                output.byteswap()
+            writer.writeframesraw(output.tobytes())
+            remaining -= count
+    return clipped
+
+
+def render_project(project: Project, destination: str | Path, *, cache_dir: str | Path | None = None,
+                   executable: str | Path | None = None, sample_rate: int = 48_000,
+                   tail_seconds: float = 2.0, timeout_seconds: float = 300,
+                   overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
+                   master_gain_db: float = 0.0,
+                   vst_python: str | Path | None = None) -> ProjectRenderResult:
+    """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
+
+    Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
+    verifies the source bank, cache receipt, WAV shape and SHA-256. A new receipt
+    is prepared beside the destination before atomically publishing the master;
+    failures before publication leave an existing master untouched. The unique
+    receipt records an output hash, so interrupted publication is detectable.
+    """
+    require_int(sample_rate, "sample_rate", 8_000, 96_000)
+    tail_seconds = _number(tail_seconds, "tail_seconds", 0, 120)
+    timeout_seconds = _number(timeout_seconds, "timeout_seconds", 0.01, 86_400)
+    master_gain_db = _number(master_gain_db, "master_gain_db", -120, 24)
+    if type(overwrite) is not bool or cancelled is not None and not callable(cancelled):
+        raise ValueError("overwrite must be boolean; cancelled must be a callable or None.")
+    _cancel(cancelled)
+    project = Project.from_dict(project.to_dict())
+    if any(event.message["type"] == "sysex" for track in project.tracks for event in track.events):
+        raise InstrumentError("The project contains SysEx, including possible global instrument resets. "
+                              "Assigned-preset rendering requires an explicitly SysEx-free performance; "
+                              "original MIDI export and the legacy whole-file renderer preserve it.")
+    destination = Path(destination).expanduser().absolute()
+    if destination.suffix.lower() != ".wav" or destination.is_symlink():
+        raise ValueError("Choose an ordinary .wav destination, not a symbolic link.")
+    if destination.exists() and not overwrite:
+        raise FileExistsError(f"Render already exists: {destination}. Use overwrite=True to replace it.")
+    cache = Path(cache_dir).expanduser().absolute() if cache_dir is not None else cache_directory() / "renders"
+    if destination.resolve().is_relative_to(cache.resolve()):
+        raise ValueError("Master output must be outside the track cache directory.")
+    mixes = [TrackMix.from_track(track) for track in project.tracks]
+    any_solo = any(mix.solo for mix in mixes)
+    selected = []
+    skipped = []
+    for track, mix in zip(project.tracks, mixes, strict=True):
+        has_notes = any(not event.is_meta and event.message["type"] == "note_on"
+                        and event.message.get("velocity", 64) > 0 for event in track.events)
+        if mix.mute or any_solo and not mix.solo or not has_notes:
+            skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else
+                            "not soloed" if any_solo and not mix.solo else "no notes"})
+            continue
+        try:
+            instrument = (VST3Instrument.from_dict(track.instrument)
+                          if (track.instrument or {}).get("kind") == "vst3"
+                          else SoundFontInstrument.from_dict(track.instrument))
+        except InstrumentError as exc:
+            raise type(exc)(f"Track {track.name!r}: {exc}") from exc
+        if (instrument.path.resolve() == destination.resolve()
+                or isinstance(instrument, VST3Instrument) and instrument.path.is_dir()
+                and (destination.resolve().is_relative_to(instrument.path.resolve())
+                     or cache.resolve().is_relative_to(instrument.path.resolve()))):
+            raise ValueError("Master output must not replace an input instrument.")
+        selected.append((track, instrument, mix))
+    if not selected:
+        raise ValueError("No audible note tracks: check instruments, notes, mute and solo.")
+    frames = project.tempo_map.to_samples(project.duration_ticks, sample_rate) + round(tail_seconds * sample_rate)
+    if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
+        raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
+    if cache.is_symlink():
+        raise ValueError("Render cache must be an ordinary directory, not a symbolic link.")
+    scratch = TemporaryDirectory(dir=destination.parent, prefix="tm-master-")
+    prepared_receipt = None
+    published = False
+    with scratch as folder:
+        try:
+            has_sf = any(isinstance(instrument, SoundFontInstrument) for _, instrument, _ in selected)
+            has_vst = any(isinstance(instrument, VST3Instrument) for _, instrument, _ in selected)
+            executable_path = FluidSynthRenderer(executable)._resolve_executable() if has_sf else None
+            backend = (_backend_identity(executable_path, scratch, timeout_seconds, cancelled)
+                       if has_sf else {})
+            receipts = []
+            for track, instrument, mix in selected:
+                common = dict(cache=cache, frames=frames, sample_rate=sample_rate,
+                              tail_seconds=tail_seconds, timeout_seconds=timeout_seconds,
+                              cancelled=cancelled)
+                if isinstance(instrument, VST3Instrument):
+                    receipts.append(render_vst3_track(project, track, instrument, mix,
+                                                     python=vst_python, **common))
+                else:
+                    receipts.append(_render_track(project, track, instrument, mix,
+                                                  backend=backend, executable=executable_path, **common))
+            backend_name = 'mixed' if has_sf and has_vst else 'vst3' if has_vst else 'fluidsynth'
+            if has_vst:
+                backend = {'name': backend_name, 'fluidsynth': backend if has_sf else None,
+                           'vst3': 'pedalboard; see per-track receipts'}
+            _cancel(cancelled)
+            master = Path(folder) / "master.wav"
+            clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled)
+            _validate_wave(master, sample_rate)
+            # Detect edits to cached files during streaming before publication.
+            if any(file_sha256(item.path) != item.sha256 for item in receipts):
+                raise RenderError("Cached PCM changed during mixdown. Retry to rebuild the affected entry.")
+            digest = file_sha256(master)
+            receipt_path = destination.with_name(destination.name + f".{uuid4().hex}.render.json")
+            result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, 2,
+                        backend_name, all(item.cache_hit for item in receipts), tuple(receipts),
+                        clipped, digest, project.id, project.revision, tail_seconds)
+            write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
+                "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
+                "master_gain_db": master_gain_db, "skipped_tracks": skipped,
+                "project_sha256": _digest(project.to_dict()),
+                "publication_contract": "Verify output sha256; receipt is prepared before atomic WAV publication."})
+            prepared_receipt = receipt_path
+            _cancel(cancelled)
+            _publish(master, destination, overwrite)
+            published = True
+            return result
+        finally:
+            if prepared_receipt is not None and not published:
+                prepared_receipt.unlink(missing_ok=True)

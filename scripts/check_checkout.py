@@ -27,7 +27,7 @@ EXCLUDED_PARTS = {
 RUNTIME_ROOTS = {"models", "renders", "outputs", "projects", "artifacts", "data", "logs", "runtime"}
 PRIVATE_SUFFIXES = {".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".onnx", ".db", ".sqlite", ".sqlite3", ".log", ".pyc", ".pyo", ".pem", ".key"}
 BINARY_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".7z",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".tgz", ".7z",
     ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".flac", ".ogg", ".mp4", ".webm",
     ".mid", ".midi", ".exe", ".dll", ".so", ".dylib", ".wasm", ".whl", ".npy", ".npz",
 }

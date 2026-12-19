@@ -16,7 +16,7 @@ def _output(value) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tunemoves", description="TuneMoves · DanceFlow music and audio foundation")
+    parser = argparse.ArgumentParser(prog="tunemoves", description="TuneMoves · DanceFlow MIDI composition and rendering")
     parser.add_argument("--version", action="version", version=f"TuneMoves {__version__}")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("doctor", help="Show installed capabilities without network/device access")
@@ -34,19 +34,57 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--force", action="store_true")
         if name == "export-midi":
             command.add_argument("--type", type=int, choices=(0, 1), default=1)
+        command.add_argument("--text-encoding", choices=("latin1", "utf-8"),
+                             default="latin1" if name == "import-midi" else None)
     show = commands.add_parser("show", help="Inspect a saved project")
     show.add_argument("project", type=Path)
+    notes = commands.add_parser("notes", help="List revision-scoped note IDs and editable values")
+    notes.add_argument("project", type=Path)
+    notes.add_argument("--track", help="Track UUID; omit to list every track")
+    edit = commands.add_parser("edit", help="Apply validated musical commands to a saved project")
+    edit.add_argument("project", type=Path)
+    edit.add_argument("--commands", type=Path, required=True, help="One JSON command or an ordered array")
+    edit.add_argument("--output", "-o", type=Path, required=True)
+    edit.add_argument("--expected-revision", type=int)
+    edit.add_argument("--force", action="store_true")
+    assign = commands.add_parser("assign-soundfont", help="Save a verified SoundFont instrument assignment")
+    assign.add_argument("project", type=Path)
+    assign.add_argument("--track", required=True, help="Track UUID or all")
+    assign.add_argument("--soundfont", type=Path, required=True)
+    assign.add_argument("--bank", type=int, default=0, help="Zero-based MIDI bank")
+    assign.add_argument("--program", type=int, default=0, help="Zero-based MIDI program")
+    assign.add_argument("--channel", type=int, default=0, help="Zero-based MIDI channel")
+    assign.add_argument("--output", "-o", type=Path, required=True)
+    assign.add_argument("--force", action="store_true")
+    scan = commands.add_parser("vst-scan", help="Enumerate local VST3 paths; optionally load names in workers")
+    scan.add_argument("roots", nargs="*", type=Path)
+    scan.add_argument("--probe", action="store_true", help="Explicitly load each discovered plugin")
+    scan.add_argument("--python", type=Path)
+    scan.add_argument("--timeout", type=float, default=60)
+    vst = commands.add_parser("assign-vst3", help="Capture instrument state into a saved project")
+    vst.add_argument("project", type=Path)
+    vst.add_argument("--track", required=True)
+    vst.add_argument("--plugin", required=True, type=Path)
+    vst.add_argument("--name", required=True)
+    vst.add_argument("--preset", type=Path)
+    vst.add_argument("--python", type=Path)
+    vst.add_argument("--timeout", type=float, default=60)
+    vst.add_argument("--output", "-o", required=True, type=Path)
+    vst.add_argument("--force", action="store_true")
     timeline = commands.add_parser("timeline", help="Export a shared-timeline presentation snapshot")
     timeline.add_argument("project", type=Path)
     timeline.add_argument("--output", "-o", type=Path, required=True)
     timeline.add_argument("--force", action="store_true")
-    render = commands.add_parser("render", help="Render MIDI through an installed FluidSynth and supplied SoundFont")
+    render = commands.add_parser("render", help="Render assigned instruments with caching, or use a single SoundFont")
     render.add_argument("project", type=Path)
     render.add_argument("output", type=Path)
-    render.add_argument("--soundfont", type=Path, required=True)
+    render.add_argument("--soundfont", type=Path, help="Legacy full-MIDI SoundFont route; omit to use track assignments")
     render.add_argument("--fluidsynth", type=Path)
+    render.add_argument("--vst-python", type=Path, help="Separate native Pedalboard interpreter")
     render.add_argument("--sample-rate", type=int, choices=(44100, 48000, 88200, 96000), default=48000)
     render.add_argument("--timeout", type=float, default=300)
+    render.add_argument("--tail", type=float, default=2.0, help="Assigned-instrument release tail in seconds")
+    render.add_argument("--cache-dir", type=Path, help="Assigned-instrument render cache directory")
     render.add_argument("--force", action="store_true")
     stemlab = commands.add_parser("stemlab-command", help="Print the reviewed argv for a separate Stemlab worker")
     stemlab.add_argument("source", type=Path)
@@ -73,17 +111,84 @@ def main(argv: list[str] | None = None) -> int:
             project = new_project(args.title, args.bpm) if args.command == "new" else create_demo_project()
             print(save_project(project, args.destination, overwrite=args.force))
         elif args.command == "import-midi":
-            print(save_project(import_midi(args.source), args.destination, overwrite=args.force))
+            print(save_project(import_midi(args.source, text_encoding=args.text_encoding),
+                               args.destination, overwrite=args.force))
         elif args.command == "export-midi":
             print(export_midi(load_project(args.source), args.destination,
-                              file_type=args.type, overwrite=args.force))
+                              file_type=args.type, overwrite=args.force, text_encoding=args.text_encoding))
         elif args.command == "show":
             project = load_project(args.project)
             _output({"title": project.title, "id": project.id, "revision": project.revision,
                      "ticks_per_beat": project.ticks_per_beat, "duration_seconds": project.duration_seconds,
-                     "tracks": [{"name": track.name, "events": len(track.events),
-                                 "notes": len(track.notes())} for track in project.tracks],
+                     "tracks": [{"id": track.id, "name": track.name, "events": len(track.events),
+                                 "notes": len(track.notes()), "instrument": track.instrument,
+                                 "mixer": track.metadata.get("mixer", {})} for track in project.tracks],
                      "tempos": [change.to_dict() for change in project.tempo_changes]})
+        elif args.command == "notes":
+            from .integrations.timeline import project_snapshot
+            project = load_project(args.project)
+            lanes = project_snapshot(project)["lanes"]
+            if args.track:
+                lanes = [lane for lane in lanes if lane["id"] == args.track]
+                if not lanes:
+                    raise ValueError("Track ID was not found in the project.")
+            _output({"project_id": project.id, "revision": project.revision,
+                     "ticks_per_beat": project.ticks_per_beat, "tracks": lanes})
+        elif args.command == "edit":
+            from .core.commands import ProjectSession
+            from .desktop.controller import MAX_COMMAND_BYTES, command_json
+            if args.commands.stat().st_size > MAX_COMMAND_BYTES:
+                raise ValueError("Command document exceeds the 128 KiB limit.")
+            data = command_json(args.commands.read_text(encoding="utf-8"))
+            edits = data if isinstance(data, list) else [data]
+            if not 1 <= len(edits) <= 1000:
+                raise ValueError("Provide between 1 and 1000 commands.")
+            session = ProjectSession(load_project(args.project))
+            if args.expected_revision is not None and args.expected_revision != session.revision:
+                raise ValueError("Project revision changed; inspect the current project before editing.")
+            # Work on a detached session; a later rejected command never writes a partial file.
+            for index, command in enumerate(edits):
+                if (index and isinstance(command, dict) and command.get("type")
+                        in {"update_note", "delete_note", "transpose", "quantize"}):
+                    raise ValueError("Run note-ID edits from a freshly inspected revision; "
+                                     "they cannot follow another command in the same CLI file.")
+                session.apply(command, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "vst-scan":
+            from .instruments.vst3 import discover_plugins, inspect_plugin
+            records = []
+            for path in discover_plugins(args.roots or None):
+                record = {"path": str(path)}
+                if args.probe:
+                    try:
+                        record.update(inspect_plugin(path, python=args.python, timeout=args.timeout))
+                    except (OSError, ValueError, RuntimeError) as error:
+                        record["error"] = str(error)
+                records.append(record)
+            _output(records)
+        elif args.command == "assign-vst3":
+            from .core.commands import ProjectSession
+            from .instruments.vst3 import capture_instrument
+            session = ProjectSession(load_project(args.project))
+            instrument = capture_instrument(args.plugin, args.name, preset=args.preset,
+                                            python=args.python, timeout=args.timeout)
+            session.apply({"type": "assign_instrument", "track_id": args.track,
+                           "instrument": instrument}, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "assign-soundfont":
+            from .core.commands import ProjectSession
+            from .instruments import soundfont_instrument
+            instrument = soundfont_instrument(args.soundfont, bank=args.bank,
+                                               program=args.program, channel=args.channel)
+            project = load_project(args.project)
+            tracks = [track for track in project.tracks if args.track == "all" or track.id == args.track]
+            if not tracks:
+                raise ValueError("Track ID was not found in the project.")
+            session = ProjectSession(project)
+            for track in tracks:
+                session.apply({"type": "assign_instrument", "track_id": track.id,
+                               "instrument": instrument}, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
         elif args.command == "timeline":
             from .integrations.timeline import project_snapshot
             from .platform.files import write_json_atomic
@@ -91,13 +196,24 @@ def main(argv: list[str] | None = None) -> int:
                 raise FileExistsError(args.output)
             print(write_json_atomic(args.output, project_snapshot(load_project(args.project))))
         elif args.command == "render":
-            from .render.contracts import RenderRequest
-            from .render.fluidsynth import FluidSynthRenderer
-            request = RenderRequest(load_project(args.project), args.output, args.soundfont,
-                                    args.sample_rate, args.timeout, args.force)
-            result = FluidSynthRenderer(args.fluidsynth).render(request)
-            _output({"path": str(result.path), "sample_rate": result.sample_rate,
-                     "frames": result.frames, "channels": result.channels, "backend": result.backend})
+            project = load_project(args.project)
+            if args.soundfont is not None:
+                from .render.contracts import RenderRequest
+                from .render.fluidsynth import FluidSynthRenderer
+                if args.cache_dir is not None or args.tail != 2.0 or args.vst_python is not None:
+                    raise ValueError("Cache, explicit tail and VST interpreter settings require saved track assignments; omit --soundfont.")
+                request = RenderRequest(project, args.output, args.soundfont,
+                                        args.sample_rate, args.timeout, args.force)
+                result = FluidSynthRenderer(args.fluidsynth).render(request)
+                _output({"path": str(result.path), "sample_rate": result.sample_rate,
+                         "frames": result.frames, "channels": result.channels, "backend": result.backend})
+            else:
+                from .render import render_project
+                result = render_project(project, args.output, cache_dir=args.cache_dir,
+                                        executable=args.fluidsynth, sample_rate=args.sample_rate,
+                                        tail_seconds=args.tail, timeout_seconds=args.timeout,
+                                        overwrite=args.force, vst_python=args.vst_python)
+                _output(result.to_dict())
         elif args.command == "stemlab-command":
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
