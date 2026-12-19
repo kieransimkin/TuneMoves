@@ -28,6 +28,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   clip mixdown and source relinking. Actual WAV fixtures verify sample output;
   the existing built UI does not yet draw clip blocks. Production resampling,
   automation, inserts, buses and device qualification remain open.
+- Spatial audio: native offline speaker panning and first-order Ambisonics,
+  saved motion keyframes and experimental polar/Cartesian object ADM. Dolby
+  profile validation, licensed encoding, bed metadata, binaural monitoring,
+  desktop editing and device output remain open.
 - Local AI backends: none loaded or bundled. Research capability is not runtime capability.
 - Project license: GPL-3.0-only. Optional components retain their own licenses.
 

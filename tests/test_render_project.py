@@ -357,3 +357,22 @@ def test_audio_clips_and_assigned_instruments_share_master(assigned, tmp_path, w
     solo = render(session.project, tmp_path, overwrite=True)
     assert solo.backend == "audio" and not solo.track_receipts
     assert samples(solo.path)[:2] == array("h", [500, 500])
+
+
+def test_spatial_instrument_receipts_preserve_cached_stereo_and_positions(assigned, tmp_path, worker):
+    """Mixed instrument output is spatialized before the normal stereo sum."""
+    from test_spatial import chunks, pcm24
+    assigned.tracks[0].metadata['spatial'] = {'keyframes': [{'azimuth': -45, 'elevation': 45, 'spread': 0}]}
+    assigned.tracks[1].metadata['spatial'] = {'keyframes': [{'azimuth': 150, 'spread': 0}]}
+    original = deepcopy(assigned.to_dict())
+    result = render(assigned, tmp_path, spatial_format='7.1.4')
+    assert result.channels == 12 and len(result.track_receipts) == 2
+    frame = pcm24(chunks(result.path)[b'data'][:36])
+    assert frame[8] == round(1000 * 256 / 2**0.5)
+    assert frame[5] == round(2000 * 256 / 2**0.5)
+    assert sum(v != 0 for v in frame) == 2
+    assert assigned.to_dict() == original
+    assigned.tracks[0].metadata['spatial'] = {'keyframes': [{'azimuth': -150, 'spread': 0}]}
+    result = render(assigned, tmp_path, spatial_format='7.1.4', overwrite=True)
+    assert result.cache_hit and len(worker['calls']) == 2
+    assert pcm24(chunks(result.path)[b'data'][:36])[4] > 0

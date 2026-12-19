@@ -150,6 +150,8 @@ class Track:
             raise ValueError("Instrument assignment must be an object or null.")
         if not isinstance(self.metadata, dict):
             raise ValueError("Track metadata must be an object.")
+        from .spatial import SpatialSettings
+        SpatialSettings.from_track(self)
         json.dumps([self.instrument, self.metadata], allow_nan=False)
 
     def notes(self) -> list[NoteSpan]:

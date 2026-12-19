@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — spatial audio
+
+- Add persisted spatial positions, revision-guarded motion keyframes, offline
+  5.1/7.1/7.1.4 PCM and first-order Ambisonics from separate audio/instrument tracks.
+- Add experimental polar BW64 and Cartesian BWF/RF64 object ADM writers,
+  without claiming Dolby Atmos profile conformance or licensed encoding.
+
 ## Unreleased — offline audio arrangement
 
 - Non-destructive, hashed mono/stereo PCM16 WAV assets and beat-anchored clips.

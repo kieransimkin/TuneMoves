@@ -47,6 +47,15 @@ The [arrangement guide](arrangement.md) describes the CLI and current scope.
 Clip UI, production resampling, automation, pan, effects/bus routing, freeze and
 native-device gates remain open; this increment does not close Phase 2.
 
+## Spatial audio / Atmos extension
+
+The [spatial guide](spatial-audio.md) records the native offline spatial PCM
+and experimental ADM increment. Complete bed/object routing, validated Dolby
+profile interchange, licensed local integration, binaural HRTF monitoring,
+shared timeline motion editing and real-time output before claiming native
+Dolby Atmos delivery. Test reference renderer interchange and physical speaker
+routing separately from offline PCM unit tests.
+
 ## Next concrete work
 
 1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,
