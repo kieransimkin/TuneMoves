@@ -10,6 +10,7 @@ from typing import Any
 
 from tunemoves.core import Project, editable_notes, mixer_settings
 from tunemoves.core.arrangement import audio_assets, track_clips
+from tunemoves.core.spatial import SpatialSettings
 
 
 def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
@@ -42,6 +43,7 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
             "id": track.id, "title": track.name or "MIDI track", "kind": "midi",
             "meta": f"{len(notes)} notes · key-down preview",
             "instrument": instrument, "mixer": mixer_settings(track),
+            "spatial": SpatialSettings.from_track(track).to_dict(),
             **({"audio_clips": clip_blocks} if clip_blocks else {}),
             "content": {"type": "notes", "items": [
                 {**note, "start": clock.to_seconds(note["start_tick"]),

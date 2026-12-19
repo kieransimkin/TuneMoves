@@ -1,5 +1,13 @@
 # Dated decisions
 
+## 2026-12-19 — Spatial audio increment
+
+Native offline spatial audio is integrated before the master stereo sum.
+Preserve separate objects, exact tempo mapping and the old stereo path. Do
+not label generic ADM or the Cartesian candidate as Dolby Atmos: licensed
+creation/encoding and independent profile qualification are explicit gates.
+The new formats and authoring limitations are documented in docs/spatial-audio.md.
+
 ## 2026-12-19 — Offline arrangement increment
 
 - User merged the MIDI/VST3 development work at `ce934e96761fcaa94a2cbaadce9d608a3bc79075`.

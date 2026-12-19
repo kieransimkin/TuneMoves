@@ -98,6 +98,9 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--timeout", type=float, default=300)
     render.add_argument("--tail", type=float, default=2.0, help="Assigned-instrument release tail in seconds")
     render.add_argument("--cache-dir", type=Path, help="Assigned-instrument render cache directory")
+    from .render.spatial import FORMATS
+    render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
+    render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     stemlab = commands.add_parser("stemlab-command", help="Print the reviewed argv for a separate Stemlab worker")
     stemlab.add_argument("source", type=Path)
@@ -136,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                      "tracks": [{"id": track.id, "name": track.name, "events": len(track.events),
                                  "notes": len(track.notes()), "instrument": track.instrument,
                                  "mixer": track.metadata.get("mixer", {}),
+                                 "spatial": track.metadata.get("spatial", {}),
                                  "audio_clips": track.metadata.get("audio_clips", [])} for track in project.tracks],
                      "audio_assets": [asset for asset in project.assets if asset.get("kind") == "audio_wav"],
                      "tempos": [change.to_dict() for change in project.tempo_changes]})
@@ -240,7 +244,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Legacy whole-file MIDI rendering excludes audio clips; omit --soundfont and assign instruments per track.")
                 from .render.contracts import RenderRequest
                 from .render.fluidsynth import FluidSynthRenderer
-                if args.cache_dir is not None or args.tail != 2.0 or args.vst_python is not None:
+                if (args.cache_dir is not None or args.tail != 2.0 or args.vst_python is not None
+                        or args.spatial is not None or args.master_gain_db != 0.0):
                     raise ValueError("Cache, explicit tail and VST interpreter settings require saved track assignments; omit --soundfont.")
                 request = RenderRequest(project, args.output, args.soundfont,
                                         args.sample_rate, args.timeout, args.force)
@@ -252,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
                 result = render_project(project, args.output, cache_dir=args.cache_dir,
                                         executable=args.fluidsynth, sample_rate=args.sample_rate,
                                         tail_seconds=args.tail, timeout_seconds=args.timeout,
-                                        overwrite=args.force, vst_python=args.vst_python)
+                                        overwrite=args.force, vst_python=args.vst_python,
+                                        spatial_format=args.spatial, master_gain_db=args.master_gain_db)
                 _output(result.to_dict())
         elif args.command == "stemlab-command":
             from .integrations.stemlab import StemlabBridge

@@ -18,6 +18,11 @@ instruments, background rendering, verified caches and WAV receipts. The native
 realtime engine and AI model workflows remain subsequent milestones. An experimental
 [offline VST3 worker](docs/backends/vst3.md) now supports CLI assignment, saved
 state and mixed SoundFont/VST renders; native instrument qualification remains open.
+The [spatial audio increment](docs/spatial-audio.md) adds native offline 5.1,
+7.1 and 7.1.4 speaker renders, ACN/SN3D Ambisonics and tempo-mapped object
+motion. Experimental polar and Cartesian ADM interchange is available for
+interop testing; it is not a licensed or profile-validated Dolby Atmos master.
+
 The [offline audio arrangement](docs/arrangement.md) increment adds CLI import,
 non-destructive clips, trims, fades, overlap and stereo mixdown with MIDI instruments.
 

@@ -121,6 +121,7 @@ class ProjectRenderResult:
     project_revision: int
     tail_seconds: float
     audio_clips: tuple[dict, ...] = ()
+    spatial: dict | None = None
 
     @property
     def duration_seconds(self) -> float:
@@ -331,7 +332,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    tail_seconds: float = 2.0, timeout_seconds: float = 300,
                    overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
                    master_gain_db: float = 0.0,
-                   vst_python: str | Path | None = None) -> ProjectRenderResult:
+                   vst_python: str | Path | None = None,
+                   spatial_format: str | None = None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -346,6 +348,12 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     master_gain_db = _number(master_gain_db, "master_gain_db", -120, 24)
     if type(overwrite) is not bool or cancelled is not None and not callable(cancelled):
         raise ValueError("overwrite must be boolean; cancelled must be a callable or None.")
+    if spatial_format is not None:
+        from .spatial import ADM_FORMATS, FORMATS
+        if spatial_format not in FORMATS:
+            raise ValueError("Unsupported spatial output format.")
+        if spatial_format in ADM_FORMATS and sample_rate != 48000:
+            raise ValueError("ADM interchange requires 48 kHz.")
     _cancel(cancelled)
     project = Project.from_dict(project.to_dict())
     if any(event.message["type"] == "sysex" for track in project.tracks for event in track.events):
@@ -433,17 +441,25 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                            'audio': 'pcm16; linear interpolation'}
             _cancel(cancelled)
             master = Path(folder) / "master.wav"
-            clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
-            _validate_wave(master, sample_rate)
+            spatial = None
+            channels = 2
+            if spatial_format is None:
+                clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
+                _validate_wave(master, sample_rate)
+            else:
+                from .spatial import render_spatial
+                clipped, channels, spatial = render_spatial(
+                    project, receipts, clips, master, sample_rate, frames, spatial_format,
+                    master_gain_db, lambda: _cancel(cancelled))
             # Detect edits to cached files during streaming before publication.
             if any(file_sha256(item.path) != item.sha256 for item in receipts):
                 raise RenderError("Cached PCM changed during mixdown. Retry to rebuild the affected entry.")
             digest = file_sha256(master)
             receipt_path = destination.with_name(destination.name + f".{uuid4().hex}.render.json")
-            result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, 2,
+            result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, channels,
                         backend_name, not clips and all(item.cache_hit for item in receipts), tuple(receipts),
                         clipped, digest, project.id, project.revision, tail_seconds,
-                        tuple(item.receipt() for item in clips))
+                        tuple(item.receipt() for item in clips), spatial)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,
