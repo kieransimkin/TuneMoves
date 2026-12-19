@@ -12,27 +12,27 @@ audio and instrument rendering into one project. It is designed to grow into a
 complete composition and production workspace while reusing the existing
 DanceFlow tools.
 
-**Version 0.1.0a1 is the initial repository foundation.** It contains working
-project/MIDI code, an optional shared-timeline desktop preview, integration
-boundaries and the complete research and development plan. The full editor,
-native VST host, live audio engine and model catalogue are subsequent milestones.
+**Version 0.2.0a1 adds the first editable MIDI-to-audio workflow.** It includes
+guarded musical commands, undo/redo, shared-timeline note editing, saved SoundFont
+instruments, background rendering, verified caches and WAV receipts. The native
+VST host, realtime engine and AI model workflows remain subsequent milestones.
 
 The product name is **TuneMoves**, following the naming pattern of **DanceMoves**.
 The Python distribution is `danceflow-tunemoves`, the import is `tunemoves`, and
-the command is `tunemoves`. The intended repository is
-[`kieransimkin/TuneMoves`](https://github.com/kieransimkin/TuneMoves); this bootstrap
-archive does not itself create or publish that repository or a package release.
+the command is `tunemoves`. Source is maintained at
+[`kieransimkin/TuneMoves`](https://github.com/kieransimkin/TuneMoves). This is a
+development alpha; source commits do not imply a published package release.
 
-## What works in this foundation
+## What works now
 
 | Area | Included now | Remaining production work |
 | --- | --- | --- |
-| Project core | Validated, versioned JSON; stable IDs; tempo/meter maps; atomic save/reopen | Asset database, migrations, command journal and undo/redo |
-| Composition | Python note/event construction and an original eight-bar demo | Full arrangement, piano-roll editing and musical proposal UI |
+| Project core | Validated JSON, atomic saves, guarded revisions and bounded undo/redo | Rich asset database and persistent edit journal |
+| Composition | Add/edit/delete notes and tracks; transpose, quantize, split channels, tempo edits | Arrangement clips, richer musical proposals and automation |
 | MIDI files | Type 0/1 import/export, raw events and original-source provenance | Broader interchange, MIDI 2.0 and live-performance recording |
 | MIDI devices | Optional native port enumeration and context-managed input/output APIs | Device-clock scheduling, latency compensation and playback/recording UI |
-| Timeline | The published `react-timeline-sequence` component; note lanes and local audio audition | Editing and native-clock extensions in the shared upstream package |
-| Rendering | An optional offline FluidSynth adapter for an installed engine and supplied SoundFont | Native VST3/CLAP host, plugin scanning/state, mixing and live audio |
+| Timeline | Canonical `react-timeline-sequence` with controlled note editing and MIDI pitch scale | Native-clock transport, arrangement clips and automation |
+| Rendering | Saved SoundFont presets, isolated track workers, stereo mixdown, tails, receipts and verified caches | Native VST3/CLAP host, routing, inserts and live audio |
 | Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
 | Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
 | Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |
@@ -66,21 +66,42 @@ uv sync --locked --extra desktop
 uv run --locked --extra desktop tunemoves gui projects/demo.tunemoves.json
 ```
 
-The File menu exposes project creation/open/save and MIDI import/export. The
-timeline is a **read-only preview** in this version. Its note lengths show key-down
-durations; a real instrument renderer consumes all MIDI events, including
-sustain and pitch bend. Load a local rendered audio file to audition sound.
+The File menu handles projects and MIDI. Select a note in the shared timeline to
+edit its pitch, position, length or velocity; use the controls for adding notes,
+transposition, quantization and undo/redo. Transpose and quantize affect the
+selected note, or all notes in the active track when no note is selected. Note
+positions and lengths use quarter-note beats starting at zero; MIDI channel,
+track gain/mute/solo and tempo-point controls are also available. Note lengths
+represent key-down time; sustain and expression remain separate MIDI events.
 
-The initial ZIP includes the built local web resources. For UI development or
+Use **Instruments → Assign SoundFont** to select a bank and preset for each
+audible track, then **Audio → Render for playback** (Ctrl+R). The background
+worker freezes the revision and loads its finished WAV into the timeline. Editing
+invalidates the current audition. Project/session/revision checks prevent a late
+result from replacing the current project's audio, including after reopening the
+same saved revision. **Audio → Render and export WAV** writes audio plus a render receipt.
+See the [MIDI production guide](docs/midi-production.md) for the complete workflow.
+
+The source ZIP includes the built local web resources. For UI development or
 after changing UI source, use Node.js 24 and rebuild them:
 
 ```sh
 python scripts/build_ui.py
 ```
 
-The shared timeline is pinned to the verified published release **0.8.1**.
-Upstream source already declared 0.8.2 at inspection time; an unpublished source
-version is not silently substituted for the package release.
+The shared timeline remains the canonical DanceFlow component. Its opt-in note
+editing extension is proposed in
+[upstream draft PR #10](https://github.com/kieransimkin/react-timeline-sequence/pull/10)
+and consumed from exact canonical commit `86b4d9185411560a341d39ebb8197b77a13fdb53`.
+The packaged dependency's [provenance and checksums](ui/vendor/react-timeline-sequence.provenance.json)
+are verified before UI builds. Its source version is **0.8.2, unpublished**;
+this archive does not imply an npm release. No second timeline implementation is
+maintained inside TuneMoves.
+
+The browser development preview remains read-only. Desktop edits use a typed,
+local Qt bridge with project/session/revision checks, and saving a timeline
+snapshot does not save the musical project. See the
+[integration contract](docs/integration-contracts.md#editable-qt-bridge).
 
 After setup, `start_gui.ps1` on Windows or `./start_gui.sh` on Linux/macOS launches
 the installed environment. These launchers do not install dependencies, change
@@ -107,7 +128,9 @@ explicitly in this first schema.
 ### Render MIDI through an instrument
 
 Install FluidSynth for your operating system and choose a SoundFont you may use.
-Then run:
+The assigned-instrument desktop and cached-render workflow requires **FluidSynth
+2.4.4 or newer, including its runtime library**. The `--soundfont` example below
+uses the separate legacy complete-file route:
 
 ```sh
 uv run --locked tunemoves render projects/song.tunemoves.json renders/song.wav --soundfont /path/to/instruments.sf2
@@ -177,11 +200,14 @@ execution and result-import path is tracked in the roadmap.
 
 ### Existing timeline UI
 
-Arrangement, notes, automation, lyrics and analysis will use
+Note editing uses
 [`react-timeline-sequence`](https://github.com/kieransimkin/react-timeline-sequence).
-The current UI consumes a versioned projection of the Python project. Generic
-editing and native transport support must be added to that canonical shared
-package, then consumed here. Model or provider calls never originate in React.
+Future arrangement, automation, lyrics and analysis views will use the same component.
+The current UI consumes a versioned projection of the Python project and the
+canonical component's controlled note-editing API. TuneMoves owns MIDI ticks,
+tempo conversion and guarded project commands. Native-clock transport and future
+generic interactions belong in that shared package before consumers enable them.
+Model or provider calls never originate in React.
 
 ## Research and implementation plan
 
@@ -243,20 +269,12 @@ CI is supplied for Linux, Windows and macOS. The archive's local verification
 record is in [docs/validation.md](docs/validation.md); CI configuration is not a
 claim that those remote jobs or native desktop/device checks have already run.
 
-## Make the initial commit
+## Source archives
 
-```sh
-git init -b main
-git config core.autocrlf false
-git config core.safecrlf false
-git add .
-git diff --cached --check
-git commit -m "Initial TuneMoves foundation"
-```
-
-Those Git configuration commands apply only to this new repository. Add the
-remote after creating the intended GitHub repository. The ZIP contains no `.git`
-directory, credentials, virtual environment, model cache or private projects.
+`scripts/make_archive.py` creates a deterministic source ZIP with a single
+`TuneMoves/` root and a newly generated `ARCHIVE-SHA256SUMS.txt`. That checksum
+manifest belongs to the generated archive and is not tracked as a stale source
+snapshot. Environments, caches, credentials and user projects are excluded.
 
 ## Licence and related projects
 

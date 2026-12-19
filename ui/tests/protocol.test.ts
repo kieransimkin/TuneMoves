@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { demo, validateSnapshot, editableNote } from "../src/snapshot.ts";
+import { commandPayload, secondsToTick, timelineEditCommand, nativeStatus, renderedAudio } from "../src/commands.ts";
+
+function snapshot() { return structuredClone(demo); }
+test("validates the original demo and rejects prototype/script data instead of using it", () => {
+  assert.equal(validateSnapshot(snapshot()).lanes[0].content.items[0].value, 60);
+  const value = { ...snapshot(), arbitrary_script: "alert(1)" };
+  assert.equal("arbitrary_script" in validateSnapshot(value), false);
+  assert.throws(() => validateSnapshot({ ...snapshot(), revision: NaN }));
+});
+test("legacy snapshots are read-only and cannot request commands without a score clock", () => {
+  const value = snapshot() as unknown as Record<string, unknown>;
+  delete value.editing; delete value.ticks_per_beat; delete value.tempo_changes;
+  assert.equal(validateSnapshot(value).editing.enabled, false);
+  value.editing = { enabled: true, can_undo: false, can_redo: false };
+  assert.throws(() => validateSnapshot(value), /score clock/);
+});
+test("requires paired note identities and matching pitch metadata", () => {
+  const value = snapshot(); value.lanes[0].content.items[0].id = "stale:1";
+  assert.throws(() => validateSnapshot(value), /note ID/);
+  const duplicate = snapshot(); duplicate.lanes[0].content.items[1].id = duplicate.lanes[0].content.items[0].id;
+  assert.throws(() => validateSnapshot(duplicate), /duplicate/);
+  const pitch = snapshot(); pitch.lanes[0].content.items[0].pitch = 61;
+  assert.throws(() => validateSnapshot(pitch), /pitch metadata/);
+});
+test("retains imported zero-duration notes for display and field editing", () => {
+  const value = snapshot(); const note = value.lanes[0].content.items[0]; note.end_tick = note.start_tick; note.end = note.start;
+  assert.equal(validateSnapshot(value).lanes[0].content.items[0].end_tick, 0);
+});
+test("rejects unordered tempos and invalid channel, mixer, or pitch values", () => {
+  const tempo = snapshot(); tempo.tempo_changes.push({ tick: 0, microseconds_per_beat: 600000 });
+  assert.throws(() => validateSnapshot(tempo), /ordered/);
+  const channel = snapshot(); channel.lanes[0].content.items[0].channel = 16; assert.throws(() => validateSnapshot(channel));
+  const mixer = snapshot(); mixer.lanes[0].mixer.gain_db = Infinity; assert.throws(() => validateSnapshot(mixer));
+  const pitch = snapshot(); pitch.lanes[0].content.items[0].value = 128; assert.throws(() => validateSnapshot(pitch));
+});
+test("converts wall-clock seconds across a tempo boundary", () => {
+  const clock = { ticks_per_beat: 480, tempo_changes: [{ tick: 0, microseconds_per_beat: 500000 }, { tick: 960, microseconds_per_beat: 1000000 }] };
+  assert.equal(secondsToTick(0.5, clock), 480);
+  assert.equal(secondsToTick(1, clock), 960);
+  assert.equal(secondsToTick(2, clock), 1440);
+  assert.throws(() => secondsToTick(-1, clock));
+});
+test("a move preserves tick duration across tempo changes, while resize changes only its edge", () => {
+  const project = snapshot(); project.tempo_changes.push({ tick: 960, microseconds_per_beat: 1000000 });
+  const note = project.lanes[0].content.items[0]; assert.ok(editableNote(note));
+  const moved = timelineEditCommand(project, "track", note, { start: 2, end: 2.8, value: 62 }, "move");
+  assert.equal(moved.type, "update_note");
+  if (moved.type === "update_note") assert.deepEqual(moved.changes, { start_tick: 1440, end_tick: 2208, pitch: 62 });
+  const resized = timelineEditCommand(project, "track", note, { start: 0, end: 2, value: 60 }, "end");
+  if (resized.type === "update_note") assert.deepEqual(resized.changes, { start_tick: 0, end_tick: 1440, pitch: 60 });
+});
+test("a native render must match the current project revision and use a local URL", () => {
+  const project = { ...demo, session_id: "a".repeat(32) };
+  const data = { project_id: demo.project_id, session_id: project.session_id, revision: 0, url: "file:///tmp/tunemoves/render.wav", name: "render.wav", duration_seconds: 8 };
+  assert.equal(renderedAudio(data, project).revision, 0);
+  assert.throws(() => renderedAudio({ ...data, revision: 1 }, project), /older project revision/);
+  assert.throws(() => renderedAudio({ ...data, session_id: "b".repeat(32) }, project), /session/);
+  assert.throws(() => renderedAudio({ ...data, project_id: "other" }, project));
+  assert.throws(() => renderedAudio({ ...data, url: "https://example.com/audio.wav" }, project));
+  assert.throws(() => renderedAudio({ ...data, url: "file://remote/share.wav" }, project));
+});
+test("command statuses are typed, bounded display strings", () => {
+  assert.deepEqual(nativeStatus({ request_id: "r", ok: true, message: "Saved" }), { request_id: "r", ok: true, message: "Saved" });
+  assert.throws(() => nativeStatus({ request_id: "r", ok: "true", message: "Saved" }));
+});
+test("oversize UTF-8 commands are rejected before the UI enters an in-flight state", () => {
+  const envelope = { request_id: "r", project_id: "p", session_id: "s", expected_revision: 0, command: { type: "add_track" as const, name: "Track" } };
+  assert.deepEqual(JSON.parse(commandPayload(envelope)), envelope);
+  assert.throws(() => commandPayload({ ...envelope, session_id: "" }), /native project session/);
+  assert.throws(() => commandPayload({ ...envelope, command: { type: "add_track", name: "🎵".repeat(40000) } }), /size limit/);
+});
+test("native session identity is retained while legacy snapshots omit it", () => {
+  const value = { ...snapshot(), session_id: "a".repeat(32) };
+  assert.equal(validateSnapshot(value).session_id, "a".repeat(32));
+  assert.equal(validateSnapshot(snapshot()).session_id, undefined);
+  assert.throws(() => validateSnapshot({ ...value, session_id: "invalid" }), /session ID/);
+});

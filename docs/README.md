@@ -15,6 +15,8 @@ is **TuneMoves**; its Python package and command use `tunemoves`.
 | [Discovery backlog](planning/discovery-backlog.json) | All 38 research discoveries and five patent records mapped to planned work. |
 | [Repository conventions](repository-conventions.md) | Cross-platform repository and runtime fixes inherited from the ecosystem. |
 | [Validation](validation.md) | Performed source, package and archive checks, with native qualification limits. |
+| [MIDI production](midi-production.md) | Current editing, instrument assignment, rendering and export workflow. |
+| [0.2 validation](validation-0.2.md) | Evidence and remaining qualification for the first implementation milestones. |
 
 The root [README](../README.md) describes commands that this version actually
 implements. The roadmap and research specifications describe future work; a

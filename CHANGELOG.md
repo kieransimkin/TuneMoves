@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0a1 — 2026-12-19 — MIDI composition and instrument rendering
+
+- Add transactional musical commands, bounded undo/redo, revision guards and
+  editable note identities while preserving raw MIDI and original source bytes.
+- Add note/track editing, transposition, quantization, tempo, channel splitting,
+  instrument assignment and basic track gain/mute/solo commands.
+- Extend the canonical shared timeline with opt-in note interaction and MIDI
+  pitch scaling; connect it through a validated local Qt command channel.
+- Add inspected SoundFont presets, asset hashes, isolated instrument workers,
+  verified render caches, explicit tails, stereo mixdown and durable receipts.
+- Add background rendering and cancellation, cached audition and WAV export.
+  Late outputs never replace the current project's audition after an edit/reopen.
+- Extend the CLI with note inspection, command files and instrument assignments.
+- Preserve explicit MIDI text encoding and support Unicode exports without
+  silently rewriting the original input bytes.
+- Add native FluidSynth qualification using original generated sample fixtures,
+  and address the macOS process-group teardown failure observed in initial CI.
+- Keep Windows VST hosting, live devices, richer mixing and AI workflows planned.
+
 ## 0.1.0a1 — 2026-12-19 — Initial source foundation
 
 - Adopt the exact name TuneMoves and DanceFlow repository metadata.

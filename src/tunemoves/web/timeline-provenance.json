@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "package": "react-timeline-sequence",
+  "source_version": "0.8.2",
+  "distribution_status": "unpublished development artifact; no npm release claimed",
+  "repository": "https://github.com/kieransimkin/react-timeline-sequence",
+  "pull_request": "https://github.com/kieransimkin/react-timeline-sequence/pull/10",
+  "commit": "86b4d9185411560a341d39ebb8197b77a13fdb53",
+  "tree": "26d6d9ab4c5cbc1c84924b6bdf3ae501c7689726",
+  "archive": "react-timeline-sequence-86b4d9185411.tgz",
+  "sha256": "3e124bcd9b7728a3e0330df311f037a32a454fa198af98c6d9aa69726b3b5ee9",
+  "integrity": "sha512-6DoFuBzNSuYEisb9xtQfvSCeHmmvFmDfPO4loHQxEeZsHwahWlCqQnGlIn6xa38QUOl7nde0CrcceWvAA7znBw==",
+  "built_on": "2026-12-19",
+  "node": "v24.24.0",
+  "npm": "11.21.3",
+  "commands": [
+    "npm ci --ignore-scripts",
+    "npm run typecheck",
+    "npm test",
+    "npm run build",
+    "npm pack --ignore-scripts"
+  ],
+  "license": "MIT",
+  "reason": "Canonical repository does not commit dist; installation must work with lifecycle scripts disabled. Replace with a published version after upstream review/release."
+}

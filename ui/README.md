@@ -1,38 +1,95 @@
-# TuneMoves workspace preview
+# TuneMoves composition workspace
 
-This is the optional React/TypeScript workspace embedded by the PySide6 desktop
-shell. It imports the **published `react-timeline-sequence` 0.8.1** package. The
-source repository's later 0.8.2 version is not substituted for an unpublished npm
-release.
+The optional React/TypeScript workspace is embedded by the PySide6 desktop shell.
+All timeline rendering, note selection, pointer gestures and keyboard geometry
+come from the canonical **react-timeline-sequence** component. TuneMoves owns the
+musical fields, tick/tempo conversion, project commands and native bridge.
+
+## Development
+
+Use Node 24+. The Vite server binds to loopback:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
+npm test
+npm run build
 npm run dev
 ```
 
-Use Node 24+. The development server binds to loopback. Build the packaged desktop
-assets from the repository root with:
+From the repository root, `python scripts/build_ui.py` installs the exact
+lockfile, verifies the dependency artifact, typechecks/builds, and stages the
+bundle and dependency licences in `src/tunemoves/web/`.
 
-```sh
-python scripts/build_ui.py
+The shared note editing API is proposed in canonical
+[react-timeline-sequence PR #10](https://github.com/kieransimkin/react-timeline-sequence/pull/10).
+The exact source commit is packaged in `vendor/` with provenance and hash checks.
+It is an unpublished development dependency, not a claim that npm 0.8.2 has been
+released. See [vendor provenance](vendor/README.md) for reproduction and the
+planned switch to a normal published version.
+
+## Composition controls
+
+In the desktop app, an editable project snapshot enables:
+
+- Controlled note selection, move, edge resize and semitone changes in the shared
+  timeline. Arrow keys edit a focused note; Shift makes horizontal steps finer.
+- A note inspector for pitch, start/duration in quarter-note beats, velocity and
+  MIDI channel; add/copy/delete actions.
+- Undo/redo, track creation/rename/removal, explicit channel splitting, transpose,
+  and quantization of either the selected note or the active track's notes.
+- Tempo points at an explicit quarter-note beat, plus gain/mute/solo per track.
+- Local audition and playback of a native offline render aligned to project zero.
+
+The desktop menus own project open/save, MIDI import/export, instrument selection,
+rendering and audio export. Audio playback here auditions a rendered or selected
+file; this is not a live instrument engine. Imported zero-duration note pairs
+remain visible and inspectable; field edits can give them a positive duration.
+
+The standalone browser and opened snapshot JSON remain **read-only**. A snapshot
+is display/command metadata, not a complete musical project. Opening display JSON
+is disabled in the native app so it cannot replace the native authoritative
+project. Saving a snapshot explicitly removes its edit-enabled flag.
+
+## Native protocol
+
+The trusted Qt bootstrap installs `window.tunemovesNative.command(string)` and
+emits `tunemoves-native-ready`. UI requests use:
+
+```json
+{"request_id":"uuid","project_id":"uuid","session_id":"native-generation","expected_revision":3,"command":{"type":"undo"}}
 ```
 
-The build helper installs the exact lockfile, typechecks, builds and stages assets
-and dependency licences in `src/tunemoves/web/`. The browser UI calls no hosted
-service. Files selected for audition use temporary object URLs and are not
-uploaded. Object URLs are revoked on replacement and unload.
+Only one command is in flight. UTF-8 payloads are checked against the native
+128 KiB limit before a request becomes pending. Editing requires the current
+native session ID, which changes when a project is replaced or reopened. The native core validates project/session/revision and
+command fields. Accepted actions yield a new monotonic revision and fresh
+revision-scoped note IDs; the UI clears the old selection. UI preview coordinates
+are converted through the MIDI tempo map. Moving a note preserves its tick
+duration across tempo boundaries; resizing changes the selected tick edge.
 
-## Scope
+Native callbacks are:
 
-- Read-only MIDI note lanes, timeline grid and the shared component's zoom/pan.
-- Validated version-1 display snapshots supplied through
-  `window.tunemovesLoadProject(snapshot)` or opened as JSON.
-- Original demo notes for standalone development; no third-party audio samples.
-- Optional audition of an explicitly selected local audio file through the shared
-  transport. Selection does not synchronize, synthesize or save that audio.
+- `window.tunemovesLoadProject(snapshot)`: validated version-1 DTO with score clock,
+  optional note edit metadata, history state and mixer/instrument summaries.
+- `window.tunemovesStatus({request_id,ok,message})`: releases the matching request
+  and displays its outcome.
+- `window.tunemovesLoadAudio({project_id,session_id,revision,url,name,duration_seconds})`:
+  accepts only a matching project/session/revision and a local file URL. The native layer also
+  enforces its exact cache-file allowlist.
 
-A timeline snapshot is not a complete saved musical project. Note editing,
-instrument assignment, MIDI synthesis and a native live transport remain planned.
-Desktop project saves and MIDI import/export use the Python core via native menu
-actions. There is no second custom timeline implementation or provider API in the
-frontend.
+A project/revision or native `session_id` change immediately invalidates the displayed render and stops
+its transport source. Session replacement also clears any pending request. Legacy
+display snapshots may omit the session ID and remain read-only. User-selected audio has a distinct “unaligned local
+audition” label and uses object URLs, revoked on replacement/unmount. No file is
+uploaded, no instrument path is opened by the frontend, and no hosted API is
+called. Hosted integrations belong behind FlowProviders; music analysis belongs
+to Stemlab.
+
+## Verification
+
+`npm test` exercises strict snapshot validation, default read-only behavior,
+revision-scoped note metadata, variable-tempo coordinate conversion, preservation
+of tick duration, and stale/remote rendered-audio rejection. Upstream shared
+component tests exercise actual DOM pointer/keyboard callbacks and cancellation.
+Desktop integration and platform audio qualification are separate checks; these
+frontend tests do not establish native engine timing or plugin compatibility.

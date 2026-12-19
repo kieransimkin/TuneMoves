@@ -1,72 +1,76 @@
-"""Native file actions around the shared React timeline preview."""
-
+"""Native file actions, guarded composition and background instrument rendering."""
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
+import threading
+from uuid import uuid4
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Launch the optional UI without making Qt a core/CLI import dependency."""
     parser = argparse.ArgumentParser(prog="tunemoves-desktop")
-    parser.add_argument("project", nargs="?", type=Path, help="Project JSON to open")
+    parser.add_argument("project", nargs="?", type=Path)
     args = parser.parse_args(argv)
     try:
-        from PySide6.QtCore import QUrl
+        from PySide6.QtCore import QFile, QIODevice, QObject, QTimer, QUrl, Slot
         from PySide6.QtGui import QAction, QCloseEvent
-        from PySide6.QtWidgets import (
-            QApplication, QFileDialog, QInputDialog, QMainWindow, QMessageBox,
-        )
+        from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMainWindow, QMessageBox
+        from PySide6.QtWebChannel import QWebChannel
         from PySide6.QtWebEngineCore import (
-            QWebEnginePage, QWebEngineProfile, QWebEngineSettings,
+            QWebEnginePage, QWebEngineProfile, QWebEngineScript, QWebEngineSettings,
             QWebEngineUrlRequestInterceptor,
         )
         from PySide6.QtWebEngineWidgets import QWebEngineView
     except ImportError:
-        print(
-            "The desktop extra is not installed. Run: "
-            "uv sync --locked --extra desktop "
-            "(or: python -m pip install '.[desktop]' in this checkout).",
-            file=sys.stderr,
-        )
+        print("The desktop extra is not installed. Run: uv sync --locked --extra desktop "
+              "(or: python -m pip install '.[desktop]' in this checkout).", file=sys.stderr)
         return 2
 
-    from tunemoves.core import create_demo_project, load_project, new_project, save_project
-    from tunemoves.integrations.timeline import project_snapshot
+    from tunemoves.core import create_demo_project, new_project
+    from tunemoves.desktop.controller import ProjectController
     from tunemoves.midi import export_midi, import_midi
+    from tunemoves.platform.paths import cache_directory
 
     web_root = Path(__file__).resolve().parents[1] / "web"
     page_path = web_root / "index.html"
     if not page_path.is_file():
-        print(
-            "The desktop web assets are missing. From a source checkout with Node 24+, "
-            "run: python scripts/build_ui.py. Then launch the desktop again.",
-            file=sys.stderr,
-        )
+        print("Desktop assets are missing. Run python scripts/build_ui.py with Node 24+.", file=sys.stderr)
         return 2
 
     class LocalOnly(QWebEngineUrlRequestInterceptor):
-        def interceptRequest(self, info):  # noqa: N802 - Qt API name
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.audio_paths = frozenset()
+
+        def interceptRequest(self, info):  # noqa: N802
             url = info.requestUrl()
             if url.scheme() not in {"file", "qrc", "data", "blob", "about"}:
                 info.block(True)
-                return
-            if url.scheme() == "file":
+            elif url.scheme() == "file":
                 candidate = Path(url.toLocalFile()).resolve()
-                if candidate != web_root and web_root not in candidate.parents:
+                if (candidate != web_root and web_root not in candidate.parents
+                        and candidate not in self.audio_paths):
                     info.block(True)
+
+    class Bridge(QObject):
+        @Slot(str)
+        def command(self, raw):
+            self.parent().receive_command(raw)
 
     class Window(QMainWindow):
         def __init__(self):
             super().__init__()
-            self.project = create_demo_project()
-            self.project_path: Path | None = None
-            self.dirty = False
+            self.controller = ProjectController(create_demo_project())
             self.loaded = False
-            self.resize(1240, 850)
-            self.setWindowTitle("TuneMoves — foundation preview")
+            self.last_render = None
+            self.job = None
+            self.job_identity = None
+            self.cancelled = threading.Event()
+            self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tunemoves-render")
+            self.resize(1280, 900)
             self.view = QWebEngineView(self)
             self.profile = QWebEngineProfile(self)
             self.interceptor = LocalOnly(self.profile)
@@ -74,13 +78,49 @@ def main(argv: list[str] | None = None) -> int:
             self.profile.downloadRequested.connect(self.download_snapshot)
             self.page = QWebEnginePage(self.profile, self.view)
             self.view.setPage(self.page)
-            self.view.settings().setAttribute(
-                QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False
-            )
-            self.view.settings().setAttribute(
-                QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True
-            )
+            self.channel = QWebChannel(self.page)
+            self.bridge = Bridge(self)
+            self.channel.registerObject("tunemoves", self.bridge)
+            self.page.setWebChannel(self.channel)
+            self.install_bridge_script()
+            settings = self.view.settings()
+            settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+            settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
             self.setCentralWidget(self.view)
+            self.setup_menus()
+            self.timer = QTimer(self)
+            self.timer.setInterval(100)
+            self.timer.timeout.connect(self.poll_render)
+            self.view.loadFinished.connect(self.on_loaded)
+            self.view.load(QUrl.fromLocalFile(str(page_path)))
+            if args.project:
+                self.read_project(args.project)
+
+        def install_bridge_script(self):
+            source = QFile(":/qtwebchannel/qwebchannel.js")
+            if not source.open(QIODevice.OpenModeFlag.ReadOnly):
+                raise RuntimeError("Qt's local WebChannel resource is unavailable.")
+            code = bytes(source.readAll()).decode("utf-8")
+            source.close()
+            script = QWebEngineScript()
+            script.setName("TuneMoves native command channel")
+            script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            script.setRunsOnSubFrames(False)
+            script.setSourceCode(code + "\nnew QWebChannel(qt.webChannelTransport, function(channel) {"
+                                 "window.tunemovesNative = channel.objects.tunemoves;"
+                                 "window.dispatchEvent(new Event('tunemoves-native-ready'));});")
+            self.page.scripts().insert(script)
+
+        def menu_action(self, menu, title, shortcut, callback):
+            action = QAction(title, self)
+            if shortcut:
+                action.setShortcut(shortcut)
+            action.triggered.connect(lambda checked=False: callback())
+            menu.addAction(action)
+            return action
+
+        def setup_menus(self):
             menu = self.menuBar().addMenu("&File")
             for title, shortcut, callback in [
                 ("&New project…", "Ctrl+N", self.new),
@@ -90,78 +130,90 @@ def main(argv: list[str] | None = None) -> int:
                 ("&Import MIDI…", "Ctrl+I", self.import_file),
                 ("&Export MIDI…", "Ctrl+E", self.export_file),
             ]:
-                action = QAction(title, self)
-                action.setShortcut(shortcut)
-                action.triggered.connect(lambda checked=False, fn=callback: fn())
-                menu.addAction(action)
+                self.menu_action(menu, title, shortcut, callback)
             menu.addSeparator()
-            action = QAction("&Quit", self)
-            action.triggered.connect(self.close)
-            menu.addAction(action)
-            self.view.loadFinished.connect(self.on_loaded)
-            self.view.load(QUrl.fromLocalFile(str(page_path)))
-            if args.project:
-                self.read_project(args.project)
+            self.menu_action(menu, "&Quit", "", self.close)
+            edit = self.menuBar().addMenu("&Edit")
+            self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
+            self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
+            instruments = self.menuBar().addMenu("&Instruments")
+            self.menu_action(instruments, "Assign &SoundFont…", "", self.assign_instrument)
+            self.menu_action(instruments, "Track &level…", "", self.track_level)
+            render = self.menuBar().addMenu("&Audio")
+            self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
+            self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
+            self.cancel_action = self.menu_action(render, "&Cancel render", "", self.cancel_render)
+            self.cancel_action.setEnabled(False)
 
         def fail(self, error):
             QMessageBox.warning(self, "TuneMoves", str(error))
+
+        def send(self, receiver, value):
+            if self.loaded:
+                encoded = json.dumps(json.dumps(value, ensure_ascii=True, allow_nan=False), ensure_ascii=True)
+                self.page.runJavaScript(f"window.{receiver} && window.{receiver}(JSON.parse({encoded}));")
+
+        def status(self, message, *, ok=True):
+            self.statusBar().showMessage(message)
+            self.send("tunemovesStatus", {"request_id": "native", "ok": ok, "message": message})
 
         def on_loaded(self, ok):
             self.loaded = ok
             if ok:
                 self.send_project()
             else:
-                self.fail("The local workspace could not be loaded. Rebuild it with python scripts/build_ui.py.")
+                self.fail("The local workspace could not load. Rebuild with python scripts/build_ui.py.")
 
         def send_project(self):
-            self.setWindowTitle(f"{self.project.title} — TuneMoves" + (" *" if self.dirty else ""))
-            if not self.loaded:
-                return
+            project = self.controller.project
+            self.setWindowTitle(f"{project.title} — TuneMoves" + (" *" if self.controller.dirty else ""))
+            self.undo_action.setEnabled(self.controller.session.can_undo)
+            self.redo_action.setEnabled(self.controller.session.can_redo)
+            self.send("tunemovesLoadProject", self.controller.snapshot())
+
+        def receive_command(self, raw):
+            before = self.controller.session.revision
+            result = self.controller.dispatch(raw)
+            if self.controller.session.revision != before:
+                self.last_render = None
+                self.interceptor.audio_paths = frozenset()
+            self.send_project()
+            self.send("tunemovesStatus", result["status"])
+
+        def edit(self, command):
             try:
-                payload = json.dumps(project_snapshot(self.project), ensure_ascii=True, allow_nan=False)
-            except (TypeError, ValueError) as error:
+                self.controller.apply(command)
+                self.last_render = None
+                self.interceptor.audio_paths = frozenset()
+                self.send_project()
+            except (ValueError, TypeError, RuntimeError) as error:
                 self.fail(error)
-                return
-            # JSON is encoded twice: once as data, once as a JavaScript string.
-            # User titles/labels never become executable JavaScript.
-            encoded = json.dumps(payload, ensure_ascii=True)
-            self.page.runJavaScript(
-                "window.tunemovesLoadProject && window.tunemovesLoadProject(JSON.parse("
-                + encoded + "));"
-            )
 
         def can_replace(self):
-            if not self.dirty:
+            if not self.controller.dirty:
                 return True
-            result = QMessageBox.question(
-                self, "Unsaved project", "Save the current project before continuing?",
-                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
-                | QMessageBox.StandardButton.Cancel,
-            )
-            if result == QMessageBox.StandardButton.Save:
-                return self.save()
-            return result == QMessageBox.StandardButton.Discard
+            result = QMessageBox.question(self, "Unsaved project", "Save the current project before continuing?",
+                                          QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+                                          | QMessageBox.StandardButton.Cancel)
+            return self.save() if result == QMessageBox.StandardButton.Save else result == QMessageBox.StandardButton.Discard
 
         def new(self):
-            if not self.can_replace():
-                return
-            title, accepted = QInputDialog.getText(self, "New project", "Project title:")
-            if accepted:
-                self.project = new_project(title.strip() or "Untitled")
-                self.project_path = None
-                self.dirty = True
-                self.send_project()
+            if self.can_replace():
+                title, accepted = QInputDialog.getText(self, "New project", "Project title:")
+                if accepted:
+                    self.controller.replace(new_project(title.strip() or "Untitled"), dirty=True)
+                    self.last_render = None
+                    self.interceptor.audio_paths = frozenset()
+                    self.send_project()
 
         def read_project(self, path):
             try:
-                project = load_project(path)
+                self.controller.open(Path(path))
+                self.last_render = None
+                self.interceptor.audio_paths = frozenset()
+                self.send_project()
             except (OSError, ValueError, TypeError) as error:
                 self.fail(error)
-                return
-            self.project = project
-            self.project_path = Path(path)
-            self.dirty = False
-            self.send_project()
 
         def open(self):
             if self.can_replace():
@@ -171,63 +223,174 @@ def main(argv: list[str] | None = None) -> int:
 
         def save_as(self):
             name, _ = QFileDialog.getSaveFileName(self, "Save project", "project.tunemoves.json", "TuneMoves project (*.tunemoves.json)")
-            if not name:
-                return False
-            return self.write_project(Path(name))
+            return self.write_project(Path(name)) if name else False
 
         def write_project(self, path):
             try:
-                save_project(self.project, path, overwrite=True)
+                self.controller.save(path)
+                self.send_project()
+                return True
             except (OSError, ValueError, TypeError) as error:
                 self.fail(error)
                 return False
-            self.project_path = path
-            self.dirty = False
-            self.send_project()
-            return True
 
         def save(self):
-            return self.write_project(self.project_path) if self.project_path else self.save_as()
+            return self.write_project(self.controller.path) if self.controller.path else self.save_as()
 
         def import_file(self):
             if not self.can_replace():
                 return
             name, _ = QFileDialog.getOpenFileName(self, "Import MIDI", "", "MIDI files (*.mid *.midi)")
-            if not name:
-                return
-            try:
-                project = import_midi(name)
-            except (OSError, ValueError, TypeError, EOFError) as error:
-                self.fail(error)
-                return
-            self.project = project
-            self.project_path = None
-            self.dirty = True
-            self.send_project()
+            if name:
+                try:
+                    self.controller.replace(import_midi(name), dirty=True)
+                    self.last_render = None
+                    self.interceptor.audio_paths = frozenset()
+                    self.send_project()
+                except (OSError, ValueError, TypeError, EOFError) as error:
+                    self.fail(error)
 
         def export_file(self):
             name, _ = QFileDialog.getSaveFileName(self, "Export MIDI", "project.mid", "Standard MIDI file (*.mid)")
             if name:
+                choices = ["Unicode (UTF-8)", "Legacy compatibility (Latin-1)"]
+                default = 1 if self.controller.project.metadata.get("midi_text_encoding") == "latin1" else 0
+                choice, accepted = QInputDialog.getItem(self, "MIDI text", "Track names and lyric text:", choices, default, False)
+                if not accepted:
+                    return
                 try:
-                    export_midi(self.project, name, overwrite=True)
+                    export_midi(self.controller.project, name, overwrite=True,
+                                text_encoding="utf-8" if choice == choices[0] else "latin1")
                 except (OSError, ValueError, TypeError) as error:
                     self.fail(error)
+
+        def choose_track(self):
+            tracks = self.controller.project.tracks
+            if not tracks:
+                self.fail("Add a track in the workspace first.")
+                return None
+            names = [f"{index + 1}. {track.name or 'Untitled track'}" for index, track in enumerate(tracks)]
+            selected, accepted = QInputDialog.getItem(self, "Track", "Choose a track:", names, 0, False)
+            return tracks[names.index(selected)] if accepted else None
+
+        def assign_instrument(self):
+            from tunemoves.instruments import inspect_soundfont, soundfont_instrument
+            track = self.choose_track()
+            if track is None:
+                return
+            name, _ = QFileDialog.getOpenFileName(self, "Choose a SoundFont", "", "SoundFont banks (*.sf2)")
+            if not name:
+                return
+            try:
+                presets = inspect_soundfont(Path(name))
+                labels = [f"Bank {preset.bank} / program {preset.program + 1}: {preset.name}" for preset in presets]
+                selected, accepted = QInputDialog.getItem(self, "Instrument preset", "Choose the saved preset:", labels, 0, False)
+                if not accepted:
+                    return
+                preset = presets[labels.index(selected)]
+                channel, accepted = QInputDialog.getInt(self, "MIDI channel", "Render channel (1–16; 10 is percussion):", 1, 1, 16)
+                if accepted:
+                    instrument = soundfont_instrument(Path(name), bank=preset.bank, program=preset.program, channel=channel - 1)
+                    self.edit({"type": "assign_instrument", "track_id": track.id, "instrument": instrument})
+            except (OSError, ValueError, RuntimeError) as error:
+                self.fail(error)
+
+        def track_level(self):
+            track = self.choose_track()
+            if track is None:
+                return
+            previous = track.metadata.get("mixer", {}).get("gain_db", 0.0)
+            gain, accepted = QInputDialog.getDouble(self, "Track level", "Level in dB:", previous, -96, 12, 1)
+            if accepted:
+                self.edit({"type": "set_mixer", "track_id": track.id, "gain_db": gain})
+
+        def render_preview(self):
+            try:
+                project = self.controller.project
+                folder = cache_directory() / "previews"
+                folder.mkdir(parents=True, exist_ok=True)
+                self.start_render(folder / f"{project.id}-{project.revision}-{uuid4().hex}.wav", overwrite=False)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.fail(error)
+
+        def export_audio(self):
+            name, _ = QFileDialog.getSaveFileName(self, "Render and export audio", "project.wav", "Stereo PCM WAV (*.wav)")
+            if name:
+                self.start_render(Path(name), overwrite=True)
+
+        def start_render(self, destination, overwrite):
+            if self.job is not None:
+                self.status("A render is already running. Cancel it or wait for completion.", ok=False)
+                return
+            from tunemoves.render import render_project
+            project = self.controller.project
+            self.cancelled.clear()
+            self.job_identity = (project.id, project.revision, self.controller.generation)
+            self.job = self.pool.submit(render_project, project, destination,
+                                        sample_rate=project.sample_rate, tail_seconds=2.0,
+                                        overwrite=overwrite, cancelled=self.cancelled.is_set)
+            self.render_action.setEnabled(False)
+            self.export_action.setEnabled(False)
+            self.cancel_action.setEnabled(True)
+            self.status("Rendering assigned instruments in the background…")
+            self.timer.start()
+
+        def cancel_render(self):
+            if self.job is not None:
+                self.cancelled.set()
+                self.status("Cancelling the current render…")
+
+        def poll_render(self):
+            if self.job is None or not self.job.done():
+                return
+            future, identity = self.job, self.job_identity
+            self.job = None
+            self.timer.stop()
+            self.render_action.setEnabled(True)
+            self.export_action.setEnabled(True)
+            self.cancel_action.setEnabled(False)
+            try:
+                result = future.result()
+            except Exception as error:
+                self.status(str(error), ok=False)
+                return
+            project = self.controller.project
+            if identity != (project.id, project.revision, self.controller.generation):
+                self.status(f"Earlier revision rendered to {result.path}. Render the current revision to audition it.")
+                return
+            self.last_render = result
+            self.interceptor.audio_paths = frozenset({Path(result.path).resolve()})
+            self.send("tunemovesLoadAudio", {"project_id": project.id, "revision": project.revision,
+                                           "session_id": self.controller.generation,
+                                           "url": QUrl.fromLocalFile(str(result.path)).toString(),
+                                           "name": Path(result.path).name,
+                                           "duration_seconds": result.duration_seconds})
+            self.status(("Loaded cached render. " if result.cache_hit else "Render complete. ")
+                        + (f"{result.clipped_samples} samples clipped; lower track levels and render again. "
+                           if result.clipped_samples else "")
+                        + f"WAV: {result.path} · receipt: {result.receipt_path}")
 
         def download_snapshot(self, request):
             name, _ = QFileDialog.getSaveFileName(self, "Save timeline snapshot", "tunemoves-timeline.json", "JSON display snapshot (*.json)")
             if not name:
                 request.cancel()
-                return
-            path = Path(name)
-            request.setDownloadDirectory(str(path.parent))
-            request.setDownloadFileName(path.name)
-            request.accept()
-
-        def closeEvent(self, event: QCloseEvent):  # noqa: N802 - Qt API name
-            if self.can_replace():
-                event.accept()
             else:
+                path = Path(name)
+                request.setDownloadDirectory(str(path.parent))
+                request.setDownloadFileName(path.name)
+                request.accept()
+
+        def closeEvent(self, event: QCloseEvent):  # noqa: N802
+            if not self.can_replace():
                 event.ignore()
+                return
+            if self.job is not None:
+                self.cancel_render()
+                self.status("Closing will be available when the cancelled worker has stopped.")
+                event.ignore()
+                return
+            self.pool.shutdown(wait=False, cancel_futures=True)
+            event.accept()
 
     application = QApplication.instance() or QApplication(["TuneMoves"])
     window = Window()

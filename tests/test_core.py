@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tunemoves.core import (
-    MeterChange, Project, TempoChange, TempoMap, Track, create_demo_project,
+    MeterChange, MidiEvent, Project, TempoChange, TempoMap, Track, create_demo_project,
     load_project, new_project, save_project,
 )
 
@@ -55,6 +55,17 @@ def test_repeated_same_pitch_notes_pair_without_erasing_raw_events():
         (0, 960, 64), (480, 1440, 100)
     ]
     assert len(track.events) == 4
+
+
+def test_note_view_uses_valid_mido_defaults_without_rewriting_raw_events():
+    track = Track(events=[MidiEvent(10, {"type": "note_on"}),
+                          MidiEvent(20, {"type": "note_off"})])
+    track.validate()
+    raw = track.to_dict()
+    note, = track.notes()
+    assert (note.start_tick, note.end_tick, note.pitch, note.channel) == (10, 20, 0, 0)
+    assert (note.velocity, note.release_velocity) == (64, 64)
+    assert track.to_dict() == raw
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1, True])

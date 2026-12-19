@@ -1,16 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:tunemoves:timeline-snapshot:1",
-  "title": "TuneMoves shared-timeline display snapshot",
-  "$comment": "Presentation data only, never an editable project or an instruction to load external URLs. The UI additionally checks unique lane IDs, end >= start and the total note count.",
+  "title": "TuneMoves shared-timeline session snapshot",
+  "$comment": "Presentation data only, never an executable project or an instruction to load external URLs. Note IDs are paired raw-event indices valid only at this project revision. Editing/PPQ/note detail fields are additive so earlier read-only snapshots remain valid. The UI checks unique lane IDs, end >= start, ordered tempo changes starting at tick zero and the total note count.",
   "type": "object",
   "required": ["schema_version", "project_id", "revision", "title", "duration_seconds", "lanes", "grid"],
   "properties": {
     "schema_version": {"const": 1},
     "project_id": {"type": "string", "maxLength": 512},
+    "session_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
     "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
     "title": {"type": "string", "maxLength": 512},
     "duration_seconds": {"type": "number", "minimum": 0, "maximum": 604800},
+    "ticks_per_beat": {"type": "integer", "minimum": 1, "maximum": 32767},
+    "tempo_changes": {
+      "type": "array", "minItems": 1,
+      "items": {"type": "object", "required": ["tick", "microseconds_per_beat"], "properties": {
+        "tick": {"type": "integer", "minimum": 0},
+        "microseconds_per_beat": {"type": "integer", "minimum": 1, "maximum": 16777215}
+      }}
+    },
+    "editing": {"type": "object", "required": ["enabled", "can_undo", "can_redo"], "properties": {
+      "enabled": {"type": "boolean"}, "can_undo": {"type": "boolean"}, "can_redo": {"type": "boolean"}
+    }},
     "lanes": {
       "type": "array", "maxItems": 256,
       "items": {
@@ -20,6 +32,11 @@
           "title": {"type": "string", "maxLength": 512},
           "kind": {"const": "midi"},
           "meta": {"type": "string"},
+          "instrument": {"type": ["object", "null"]},
+          "mixer": {"type": "object", "required": ["gain_db", "mute", "solo"], "properties": {
+            "gain_db": {"type": "number", "minimum": -96, "maximum": 12},
+            "mute": {"type": "boolean"}, "solo": {"type": "boolean"}
+          }},
           "content": {
             "type": "object", "required": ["type", "items"],
             "properties": {
@@ -40,6 +57,13 @@
   },
   "$defs": {
     "note": {"type": "object", "required": ["start", "end", "value"], "properties": {
+      "id": {"type": "string", "pattern": "^note:[0-9]+:[0-9]+$"},
+      "start_tick": {"type": "integer", "minimum": 0},
+      "end_tick": {"type": "integer", "minimum": 0},
+      "pitch": {"type": "integer", "minimum": 0, "maximum": 127},
+      "velocity": {"type": "integer", "minimum": 1, "maximum": 127},
+      "release_velocity": {"type": "integer", "minimum": 0, "maximum": 127},
+      "channel": {"type": "integer", "minimum": 0, "maximum": 15},
       "start": {"type": "number", "minimum": 0, "maximum": 604800},
       "end": {"type": "number", "minimum": 0, "maximum": 604800},
       "value": {"type": "integer", "minimum": 0, "maximum": 127},

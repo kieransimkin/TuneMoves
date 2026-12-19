@@ -61,6 +61,9 @@ def main() -> int:
         licenses.mkdir()
         notices = ["TuneMoves workspace", "", "Application: GPL-3.0-only; see the repository LICENSE.", "Runtime dependency notices follow; original licence texts are retained below.", ""]
         lock = json.loads((UI / "package-lock.json").read_text(encoding="utf-8"))
+        provenance = UI / "vendor" / "react-timeline-sequence.provenance.json"
+        if provenance.is_file():
+            shutil.copyfile(provenance, stage / "timeline-provenance.json")
         for relative, info in sorted(lock["packages"].items()):
             if not relative or info.get("dev") or not relative.startswith("node_modules/"):
                 continue

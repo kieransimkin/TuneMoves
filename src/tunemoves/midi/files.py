@@ -33,7 +33,14 @@ def _unique_changes(items: list, default, name: str) -> list:
     return [result[tick] for tick in sorted(result)]
 
 
-def import_midi(path: str | Path) -> Project:
+def _text_encoding(value: str) -> str:
+    if value not in {"latin1", "utf-8"}:
+        raise ValueError("MIDI text encoding must be latin1 or utf-8.")
+    return value
+
+
+def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
+    text_encoding = _text_encoding(text_encoding)
     path = Path(path)
     if path.stat().st_size > MAX_MIDI_BYTES:
         raise ValueError("MIDI input exceeds the 32 MiB import limit.")
@@ -51,7 +58,7 @@ def import_midi(path: str | Path) -> Project:
     if file_type not in (0, 1):
         raise UnsupportedMidiError("Only SMF Type 0/1 is supported; Type 2 needs independent-sequence import.")
     try:
-        midi = mido.MidiFile(file=BytesIO(data), clip=False)
+        midi = mido.MidiFile(file=BytesIO(data), clip=False, charset=text_encoding)
     except (EOFError, OSError, ValueError, KeyError) as exc:
         raise ValueError(f"Cannot parse MIDI file: {exc}") from exc
     if not midi.tracks:
@@ -81,13 +88,14 @@ def import_midi(path: str | Path) -> Project:
     project.meter_changes = _unique_changes(meters, MeterChange(), "time-signature")
     project.source_midi = MidiSource(path.name, hashlib.sha256(data).hexdigest(),
                                      base64.b64encode(data).decode("ascii"), midi.type)
-    project.metadata = {"importer": "mido", "source_format": "SMF", "source_midi_type": midi.type}
+    project.metadata = {"importer": "mido", "source_format": "SMF", "source_midi_type": midi.type,
+                        "midi_text_encoding": text_encoding}
     project.validate()
     return project
 
 
 def export_midi(project: Project, path: str | Path, *, file_type: int = 1,
-                overwrite: bool = False) -> Path:
+                overwrite: bool = False, text_encoding: str | None = None) -> Path:
     from tunemoves.platform.files import write_bytes_atomic
 
     path = Path(path)
@@ -108,7 +116,8 @@ def export_midi(project: Project, path: str | Path, *, file_type: int = 1,
     groups[0] = maps + groups[0]
     if file_type == 0:
         groups = [[event for group in groups for event in group]]
-    midi = mido.MidiFile(type=file_type, ticks_per_beat=project.ticks_per_beat)
+    encoding = _text_encoding(text_encoding or project.metadata.get("midi_text_encoding", "utf-8"))
+    midi = mido.MidiFile(type=file_type, ticks_per_beat=project.ticks_per_beat, charset=encoding)
     for group in groups:
         ordered = sorted(group, key=lambda event: event.tick)
         track = mido.MidiTrack()
@@ -123,6 +132,10 @@ def export_midi(project: Project, path: str | Path, *, file_type: int = 1,
         track.append(mido.MetaMessage("end_of_track", time=end_tick - previous))
         midi.tracks.append(track)
     buffer = BytesIO()
-    midi.save(file=buffer)
+    try:
+        midi.save(file=buffer)
+    except UnicodeEncodeError as error:
+        raise ValueError("MIDI text does not fit Latin-1. Export with text_encoding='utf-8' "
+                         "or the CLI --text-encoding utf-8 option.") from error
     write_bytes_atomic(path, buffer.getvalue())
     return path

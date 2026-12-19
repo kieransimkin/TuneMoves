@@ -1,7 +1,9 @@
-"""Real child-process tests with synthetic audio; native FluidSynth remains unqualified."""
+"""Legacy adapter and process fixtures; real-engine tests are in test_render_project."""
 
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import time
 import wave
@@ -10,7 +12,8 @@ import mido
 import pytest
 
 from tunemoves.core import MidiEvent, create_demo_project
-from tunemoves.platform.process import ProcessTimeout, run_process
+from tunemoves.platform.process import ProcessCancelled, ProcessTimeout, run_process
+import tunemoves.platform.process as supervisor
 from tunemoves.render import FluidSynthRenderer, RenderError, RenderRequest
 import tunemoves.render.fluidsynth as adapter
 
@@ -103,32 +106,97 @@ def test_supervisor_drains_large_output_into_bounded_tail(tmp_path):
     assert len(result.output_tail) == 1024 and result.output_tail.endswith("DONE")
 
 
-def test_timeout_stops_child_before_it_can_publish_a_late_file(tmp_path):
+@pytest.fixture
+def observed_children(monkeypatch):
+    """Observe actual child handles without changing their launch or lifecycle."""
+    launch = supervisor.subprocess.Popen
+    children = []
+
+    def record(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(supervisor.subprocess, "Popen", record)
+    try:
+        yield children
+    finally:
+        # Keep a failed assertion from leaking a directly owned fixture process.
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+            if child.stdout is not None:
+                child.stdout.close()
+
+
+def test_timeout_stops_child_before_it_can_publish_a_late_file(tmp_path, observed_children):
     target = tmp_path / "should not exist"
     started = time.monotonic()
     with pytest.raises(ProcessTimeout) as error:
         run_process(
-            [sys.executable, "-c", "import pathlib,sys,time; print('started',flush=True); "
+            [sys.executable, "-c", "import pathlib,sys,time; "
              "time.sleep(2); pathlib.Path(sys.argv[1]).write_text('late')", str(target)],
             cwd=tmp_path, timeout_seconds=0.15,
         )
-    assert "started" in error.value.output_tail
+    # The deadline includes interpreter startup. A timed-out child may never
+    # print anything; the separate bounded-tail test verifies output capture.
+    assert error.value.timeout_seconds == 0.15
+    assert observed_children
+    assert observed_children[0].poll() is not None
+    assert observed_children[0].stdout.closed
     assert time.monotonic() - started < 8
     assert not target.exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group cleanup")
-def test_timeout_stops_owned_descendants_which_hold_output_open(tmp_path):
+def test_cancellation_stops_ready_descendant_which_holds_output_open(tmp_path, observed_children):
     pidfile = tmp_path / "descendant.pid"
-    child = "import time; time.sleep(20)"
-    code = (
-        "import pathlib,subprocess,sys,time; "
-        "p=subprocess.Popen([sys.executable,'-c',sys.argv[2]]); "
-        "pathlib.Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(20)"
+    target = tmp_path / "descendant should not publish"
+    descendant_terminated = False
+    child = (
+        "import os,pathlib,signal,sys,time; "
+        "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+        "ready=pathlib.Path(sys.argv[1]); pending=ready.with_suffix('.pending'); "
+        "pending.write_text(str(os.getpid())); pending.replace(ready); "
+        "time.sleep(20); pathlib.Path(sys.argv[2]).write_text('late')"
     )
-    started = time.monotonic()
-    with pytest.raises(ProcessTimeout):
-        run_process([sys.executable, "-c", code, str(pidfile), child],
-                    cwd=tmp_path, timeout_seconds=0.2)
-    assert time.monotonic() - started < 4
-    assert pidfile.exists()
+    code = (
+        "import subprocess,sys,time; "
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]]); "
+        "time.sleep(20)"
+    )
+    try:
+        with pytest.raises(ProcessCancelled):
+            run_process([sys.executable, "-c", code, child, str(pidfile), str(target)],
+                        cwd=tmp_path, timeout_seconds=10, cancelled=pidfile.is_file)
+        # Readiness is published atomically by the descendant itself, after it
+        # installs a TERM-ignore handler. Cancellation must therefore escalate;
+        # this test makes no assumption about interpreter startup duration.
+        descendant = int(pidfile.read_text())
+        assert observed_children[0].poll() is not None
+        assert observed_children[0].stdout.closed
+        deadline = time.monotonic() + 5
+        while True:
+            status = subprocess.run(["ps", "-p", str(descendant), "-o", "stat="],
+                                    capture_output=True, text=True, timeout=5, check=False)
+            assert status.returncode in (0, 1), status.stderr
+            state = status.stdout.strip()
+            # An orphan may remain a zombie briefly until the host reaps it;
+            # it has exited and can no longer write the late output.
+            if not state or state.startswith("Z"):
+                descendant_terminated = True
+                break
+            assert time.monotonic() < deadline, f"Owned descendant still running: {state}"
+            time.sleep(0.01)
+        assert not target.exists()
+    finally:
+        # If an assertion fails, stop only the PID still in the private process
+        # group we created; never signal a reused PID in a different group.
+        if not descendant_terminated and pidfile.is_file() and observed_children:
+            descendant = int(pidfile.read_text())
+            try:
+                if os.getpgid(descendant) == observed_children[0].pid:
+                    os.kill(descendant, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
