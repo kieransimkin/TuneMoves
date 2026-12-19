@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — offline audio arrangement
+
+- Non-destructive, hashed mono/stereo PCM16 WAV assets and beat-anchored clips.
+- Revision-guarded clip moves, source trims, linear fades, overlap and relinking.
+- Audio-only or mixed instrument/audio master rendering with source checks,
+  bounded block resampling, mixer controls, clipping reports and protected output.
+- CLI import/relink/edit and additive timeline projection; graphical clip editing
+  and production resampling remain planned.
+
 ## Unreleased — experimental VST3 offline worker
 
 - Enumerate native VST3 paths, probe in isolated workers, and capture preset state.

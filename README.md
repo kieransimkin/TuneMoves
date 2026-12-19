@@ -18,6 +18,8 @@ instruments, background rendering, verified caches and WAV receipts. The native
 realtime engine and AI model workflows remain subsequent milestones. An experimental
 [offline VST3 worker](docs/backends/vst3.md) now supports CLI assignment, saved
 state and mixed SoundFont/VST renders; native instrument qualification remains open.
+The [offline audio arrangement](docs/arrangement.md) increment adds CLI import,
+non-destructive clips, trims, fades, overlap and stereo mixdown with MIDI instruments.
 
 The product name is **TuneMoves**, following the naming pattern of **DanceMoves**.
 The Python distribution is `danceflow-tunemoves`, the import is `tunemoves`, and
@@ -30,11 +32,11 @@ development alpha; source commits do not imply a published package release.
 | Area | Included now | Remaining production work |
 | --- | --- | --- |
 | Project core | Validated JSON, atomic saves, guarded revisions and bounded undo/redo | Rich asset database and persistent edit journal |
-| Composition | Add/edit/delete notes and tracks; transpose, quantize, split channels, tempo edits | Arrangement clips, richer musical proposals and automation |
+| Composition | Note/track commands, tempo edits, CLI audio clip placement, trimming and fades | Graphical clip editing, richer musical proposals and automation |
 | MIDI files | Type 0/1 import/export, raw events and original-source provenance | Broader interchange, MIDI 2.0 and live-performance recording |
 | MIDI devices | Optional native port enumeration and context-managed input/output APIs | Device-clock scheduling, latency compensation and playback/recording UI |
 | Timeline | Canonical `react-timeline-sequence` with controlled note editing and MIDI pitch scale | Native-clock transport, arrangement clips and automation |
-| Rendering | Saved SoundFont presets, isolated track workers, stereo mixdown, tails, receipts and verified caches | VST3 native qualification, CLAP, routing, inserts and live audio |
+| Rendering | SoundFont/VST3 workers, PCM WAV clips, mixed stereo output, tails, receipts and verified instrument caches | VST3 native qualification, CLAP, routing, inserts and live audio |
 | Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
 | Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
 | Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |

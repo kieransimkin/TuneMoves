@@ -1,5 +1,14 @@
 # Dated decisions
 
+## 2026-12-19 — Offline arrangement increment
+
+- User merged the MIDI/VST3 development work at `ce934e96761fcaa94a2cbaadce9d608a3bc79075`.
+- Keep PCM source identity and source-frame edits in additive schema-1 records.
+  A clip start follows PPQ; its audio duration does not stretch with tempo.
+- Extend the existing mixer rather than creating a parallel timeline or render path.
+  Audio clip presentation data is additive; graphical editing requires a verified
+  shared-timeline build. Use Stemlab for inferred audio analysis.
+
 ## 2026-12-19 — First implementation milestones
 
 - Kieran created `kieransimkin/TuneMoves` and requested the first major milestones.

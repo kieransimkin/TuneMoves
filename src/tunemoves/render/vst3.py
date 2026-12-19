@@ -28,7 +28,7 @@ def performance_events(project, track, sample_rate, frames):
         sample = clock.to_samples(event.tick, sample_rate)
         if sample < frames:
             events.append((sample, message.bytes()))
-    end = min(frames - 1, clock.to_samples(project.duration_ticks, sample_rate))
+    end = min(frames - 1, clock.to_samples(project.midi_duration_ticks, sample_rate))
     for channel in sorted(channels):
         for controller in (64, 66, 123):
             message = MidiEvent(0, {'type': 'control_change', 'channel': channel,

@@ -1,0 +1,276 @@
+"""Non-destructive, source-clock PCM arrangements within schema-1 metadata.
+
+A clip's musical start follows the tempo map; source frames and fades do not
+stretch with tempo. Loading a project validates records without opening files.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+from fractions import Fraction
+import math
+from pathlib import Path
+import re
+from uuid import UUID, uuid4
+import wave
+
+from .timing import require_int
+from tunemoves.instruments.soundfont import file_sha256
+
+AUDIO_KIND = "audio_wav"
+CLIPS = "audio_clips"
+MAX_FRAMES = (0xFFFFFFFF - 44) // 2
+
+
+def _uuid(value, label):
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a UUID string.")
+    try:
+        if str(UUID(value)) != value:
+            raise ValueError()
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a canonical UUID string.") from exc
+
+
+def _number(value, label, minimum, maximum):
+    if (type(value) not in (int, float) or not math.isfinite(value)
+            or not minimum <= value <= maximum):
+        raise ValueError(f"{label} must be between {minimum} and {maximum}.")
+
+
+@dataclass(frozen=True, slots=True)
+class AudioAsset:
+    id: str
+    path: str
+    sha256: str
+    sample_rate: int
+    channels: int
+    frames: int
+    kind: str = AUDIO_KIND
+
+    def validate(self):
+        _uuid(self.id, "Audio asset ID")
+        if self.kind != AUDIO_KIND:
+            raise ValueError("Unsupported audio asset kind.")
+        if (not isinstance(self.path, str) or not self.path or len(self.path) > 32768
+                or "\0" in self.path):
+            raise ValueError("Audio asset needs a valid source path.")
+        # Do not resolve paths or touch media while loading a project. Windows
+        # absolute paths may be stored in a project reopened on another OS.
+        from pathlib import PureWindowsPath, PurePosixPath
+        if not (PureWindowsPath(self.path).is_absolute() or PurePosixPath(self.path).is_absolute()):
+            raise ValueError("Audio source paths must be absolute; relink on another machine.")
+        if not isinstance(self.sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", self.sha256):
+            raise ValueError("Audio asset requires a SHA-256 digest.")
+        require_int(self.sample_rate, "source sample rate", 8000, 384000)
+        require_int(self.channels, "source channels", 1, 2)
+        require_int(self.frames, "source frames", 1, MAX_FRAMES // self.channels)
+
+    def to_dict(self):
+        self.validate()
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data):
+        try:
+            asset = cls(**data)
+        except TypeError as exc:
+            raise ValueError("Invalid audio asset fields.") from exc
+        asset.validate()
+        return asset
+
+    def verify(self):
+        path = Path(self.path)
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError(f"Missing audio source: {self.path}. Relink the asset.")
+        if file_sha256(path) != self.sha256:
+            raise ValueError(f"Audio source changed: {self.path}. Relink identical bytes or import as a new asset.")
+        with wave.open(str(path), "rb") as reader:
+            if _shape(reader) != (self.sample_rate, self.channels, self.frames):
+                raise ValueError(f"Audio source format changed: {self.path}")
+            reader.setpos(self.frames - 1)
+            if len(reader.readframes(1)) != self.channels * 2:
+                raise ValueError(f"Audio source truncated: {self.path}")
+        return path
+
+
+def _shape(reader):
+    if reader.getsampwidth() != 2 or reader.getcomptype() != "NONE":
+        raise ValueError("Only uncompressed 16-bit PCM WAV sources are supported.")
+    return reader.getframerate(), reader.getnchannels(), reader.getnframes()
+
+
+def inspect_audio(path: str | Path, *, asset_id: str | None = None) -> AudioAsset:
+    path = Path(path).expanduser().resolve(strict=True)
+    digest = file_sha256(path)
+    try:
+        with wave.open(str(path), "rb") as reader:
+            rate, channels, frames = _shape(reader)
+    except (wave.Error, EOFError) as exc:
+        raise ValueError(f"Invalid PCM WAV: {path}") from exc
+    asset = AudioAsset(asset_id or str(uuid4()), str(path), digest, rate, channels, frames)
+    asset.validate()
+    asset.verify()
+    return asset
+
+
+@dataclass(frozen=True, slots=True)
+class AudioClip:
+    id: str
+    asset_id: str
+    start_tick: int
+    source_start: int
+    source_end: int
+    fade_in: int = 0
+    fade_out: int = 0
+    gain_db: float = 0.0
+    label: str = "Audio"
+
+    @property
+    def frames(self):
+        return self.source_end - self.source_start
+
+    def validate(self, asset: AudioAsset):
+        _uuid(self.id, "Clip ID")
+        _uuid(self.asset_id, "Clip asset ID")
+        if self.asset_id != asset.id:
+            raise ValueError("Clip asset mismatch.")
+        require_int(self.start_tick, "clip start tick", 0, 2**53 - 1)
+        require_int(self.source_start, "source start", 0, asset.frames - 1)
+        require_int(self.source_end, "source end (exclusive)", self.source_start + 1, asset.frames)
+        require_int(self.fade_in, "fade in source frames", 0, self.frames)
+        require_int(self.fade_out, "fade out source frames", 0, self.frames)
+        if self.fade_in + self.fade_out > self.frames:
+            raise ValueError("Clip fades cannot overlap within one clip.")
+        _number(self.gain_db, "clip gain dB", -96, 12)
+        if not isinstance(self.label, str) or not self.label.strip() or len(self.label) > 512:
+            raise ValueError("Clip label must be nonempty text of at most 512 characters.")
+
+    def to_dict(self):
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data):
+        try:
+            return cls(**data)
+        except TypeError as exc:
+            raise ValueError("Invalid audio clip fields.") from exc
+
+    def end_seconds(self, clock, asset):
+        return clock.seconds_fraction(self.start_tick) + Fraction(self.frames, asset.sample_rate)
+
+    def end_sample(self, clock, asset, rate):
+        return clock.to_samples(self.start_tick, rate) + round(Fraction(self.frames * rate, asset.sample_rate))
+
+
+def audio_assets(project):
+    assets = {}
+    for record in project.assets:
+        if record.get("kind") != AUDIO_KIND:
+            continue
+        asset = AudioAsset.from_dict(record)
+        if asset.id in assets:
+            raise ValueError("Duplicate audio asset ID.")
+        assets[asset.id] = asset
+    return assets
+
+
+def protect_audio_source(project, destination):
+    target = Path(destination).resolve()
+    for asset in audio_assets(project).values():
+        source = Path(asset.path)
+        if source.is_absolute() and source.resolve() == target:
+            raise ValueError("Output must not replace an input audio source.")
+
+
+def track_clips(track):
+    records = track.metadata.get(CLIPS, [])
+    if not isinstance(records, list):
+        raise ValueError("Audio clips must be a list.")
+    return [AudioClip.from_dict(record) for record in records]
+
+
+def validate_arrangement(project):
+    assets = audio_assets(project)
+    ids = set()
+    for track in project.tracks:
+        if CLIPS not in track.metadata:
+            continue
+        if track.instrument is not None or any(not event.is_meta for event in track.events):
+            raise ValueError("Audio tracks cannot also contain MIDI performance or instruments.")
+        for clip in track_clips(track):
+            if clip.id in ids or clip.asset_id not in assets:
+                raise ValueError("Duplicate clip ID or missing audio asset reference.")
+            clip.validate(assets[clip.asset_id])
+            ids.add(clip.id)
+
+
+def audio_end_seconds(project):
+    assets = audio_assets(project)
+    clock = project.tempo_map
+    return max((clip.end_seconds(clock, assets[clip.asset_id]) for track in project.tracks
+                for clip in track_clips(track)), default=Fraction(0))
+
+
+def audio_end_sample(project, rate):
+    assets = audio_assets(project)
+    clock = project.tempo_map
+    return max((clip.end_sample(clock, assets[clip.asset_id], rate) for track in project.tracks
+                for clip in track_clips(track)), default=0)
+
+
+def _exact(command, required, optional=()):
+    if not required <= command.keys() or command.keys() - required - set(optional):
+        raise ValueError("Invalid audio arrangement command fields.")
+
+
+def apply_arrangement(project, command):
+    """Called only on a detached ProjectSession candidate, without file I/O."""
+    kind = command["type"]
+    if kind == "relink_audio":
+        _exact(command, {"type", "asset_id", "path"})
+        asset = audio_assets(project).get(command["asset_id"])
+        if asset is None:
+            raise ValueError("Unknown audio asset ID.")
+        new = replace(asset, path=command["path"])
+        new.validate()
+        project.assets = [new.to_dict() if item.get("kind") == AUDIO_KIND and item.get("id") == asset.id
+                          else item for item in project.assets]
+        return
+    track = next((t for t in project.tracks if t.id == command.get("track_id")), None)
+    if track is None:
+        raise ValueError("Unknown audio track ID.")
+    clips = track_clips(track)
+    if kind == "add_audio_clip":
+        _exact(command, {"type", "track_id", "clip"}, {"asset"})
+        if "asset" in command:
+            asset = AudioAsset.from_dict(command["asset"])
+            existing = audio_assets(project).get(asset.id)
+            if existing is not None and existing != asset:
+                raise ValueError("Audio asset ID already has different content.")
+            if existing is None:
+                project.assets.append(asset.to_dict())
+        clips.append(AudioClip.from_dict(command["clip"]))
+    else:
+        _exact(command, {"type", "track_id", "clip_id"} | ({"changes"} if kind == "update_audio_clip" else set()))
+        index = next((i for i, c in enumerate(clips) if c.id == command["clip_id"]), None)
+        if index is None:
+            raise ValueError("Unknown audio clip ID.")
+        if kind == "remove_audio_clip":
+            clips.pop(index)
+        elif kind == "update_audio_clip":
+            changes = command["changes"]
+            if not isinstance(changes, dict) or not changes or changes.keys() - {
+                    "start_tick", "source_start", "source_end", "fade_in", "fade_out", "gain_db", "label"}:
+                raise ValueError("Invalid clip changes.")
+            clips[index] = replace(clips[index], **changes)
+        else:
+            raise ValueError("Unknown audio arrangement command.")
+    track.metadata[CLIPS] = [clip.to_dict() for clip in clips]
+
+
+def import_command(path, track_id, start_tick=0):
+    """Explicit native file import; persist only immutable media identity."""
+    asset = inspect_audio(path)
+    clip = AudioClip(str(uuid4()), asset.id, start_tick, 0, asset.frames, label=Path(asset.path).name[:512])
+    clip.validate(asset)
+    return {"type": "add_audio_clip", "track_id": track_id, "asset": asset.to_dict(), "clip": clip.to_dict()}
