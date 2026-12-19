@@ -1,0 +1,123 @@
+# Offline audio arrangement (development increment)
+
+TuneMoves now mixes authored audio clips with assigned MIDI instruments in the
+same offline master. This increment is CLI-first; the current bundled desktop
+workspace remains the MIDI-note editor. The native desktop renderer can render a
+saved arrangement, but clip blocks are not yet drawn/edited in the web workspace.
+The shared timeline snapshot includes additive `audio_clips` presentation data
+without source paths for the next canonical shared-timeline integration.
+
+## Import and render
+
+Use uncompressed mono or stereo **16-bit PCM WAV** sources. The import reads the
+source header and verifies its content SHA-256; the saved project references an
+absolute path rather than copying or embedding the recording. Keep the source
+files alongside your project and back them up independently. Relink when moving
+between machines. This is not a Stemlab analysis operation: there is no inferred
+tempo, beat, waveform or pitch data. All source files remain read-only to this
+workflow, and project saves, MIDI export and WAV export reject source destinations.
+
+```powershell
+uv run --no-sync tunemoves new song.tunemoves.json
+uv run --no-sync tunemoves import-audio song.tunemoves.json drums.wav --output arranged.tunemoves.json
+uv run --no-sync tunemoves show arranged.tunemoves.json
+uv run --no-sync tunemoves render arranged.tunemoves.json master.wav --tail 0
+```
+
+Omit `--track` to create an audio track. Use `--track TRACK_UUID` to add a clip to
+an existing empty/audio track. `--start-tick 480` places its start at quarter-note
+beat 1 (when PPQ is 480); zero is the project origin. A track is either MIDI or
+an audio clip track; add a separate track rather than overwriting an instrument
+or MIDI performance. `show` reports asset/clip UUIDs, source-frame intervals and
+track settings. The project's tempo map anchors each clip's beginning; the
+recording's source length remains in seconds and **does not time-stretch** on
+tempo changes. A sample-rate conversion changes playback sampling, not pitch or
+musical tempo.
+
+### Non-destructive edits
+
+Create `edit.json` with the actual IDs returned by `show` (example values only):
+
+```json
+{
+  "type": "update_audio_clip",
+  "track_id": "11111111-1111-4111-8111-111111111111",
+  "clip_id": "22222222-2222-4222-8222-222222222222",
+  "changes": {
+    "start_tick": 960,
+    "source_start": 4800,
+    "source_end": 48000,
+    "fade_in": 2400,
+    "fade_out": 2400,
+    "gain_db": -3
+  }
+}
+```
+
+```powershell
+uv run --no-sync tunemoves edit arranged.tunemoves.json --commands edit.json --output arranged.tunemoves.json --force
+```
+
+`source_start`/`source_end` are source sample frames; end is exclusive. Trim edits
+change source selection, not the musical start, unless `start_tick` is also
+provided. Fades are linear in source-frame time, from zero to unity for fade-in
+and unity to zero for fade-out. Fade lengths must fit inside the trimmed range.
+Overlapping two clips with matching complementary fades gives a linear crossfade;
+there is no automatic crossfade command or equal-power fade yet. `gain_db` is per
+clip in addition to track and master gain. Remove a clip with `remove_audio_clip`
+(track/clip UUID); duplicate via `add_audio_clip` (a fresh clip UUID, existing asset
+UUID and desired source range). Empty audio tracks remain audio tracks.
+
+The same commands work with `ProjectSession` revision guards, undo/redo and
+transactional validation. The CLI accepts `--expected-revision`; its ordered
+command array applies to a detached session before saving. History remains
+in-memory for a session, not an on-disk persistent journal.
+
+### Relink and recovery
+
+```powershell
+uv run --no-sync tunemoves relink-audio arranged.tunemoves.json ASSET_UUID D:\Music\drums.wav --output arranged.tunemoves.json --force
+```
+
+The CLI requires the new file to contain identical bytes. The underlying relink
+command only changes the path; the stored digest and source format remain
+unchanged and must verify when rendering. A changed or missing source blocks an
+audible clip, never silently substitutes another recording. Project reopening does
+not touch the referenced media. Muted and non-soloed clips are skipped for
+rendering; the arrangement duration still includes the authored clip ends.
+
+## Mixdown semantics
+
+- Sources are read in bounded blocks at their original sample rate. Matching rates
+  preserve source samples; differing rates use deterministic linear interpolation.
+  A production-grade band-limited resampler (especially for downsampling), more
+  input formats/bit depths and time-stretching are later work.
+- Mono sources duplicate into both stereo channels. Stereo sources retain their
+  channels. Clip fades/gain, track gain and master gain are applied in the mixer.
+  Overlapping clips sum before final int16 clipping; the receipt counts clipped
+  samples. SoundFont track cache reuse is unchanged when only audio levels change.
+- The master length is the maximum MIDI or clip end plus the requested tail
+  (`--tail 0` for a no-tail audio edit). MIDI release events remain anchored to
+  MIDI duration, not a later audio-only clip end. All selected sources are hashed
+  before and after mixdown. Audio clips render fresh; their positions, source
+  hashes, trim/fade settings and gains are in the master receipt.
+- PCM output is prepared in owned scratch storage before publication. Errors,
+  cancellation or altered sources before publication preserve an existing master.
+  Audio-only rendering does not require FluidSynth, Pedalboard or AI services.
+- The legacy `render --soundfont` route deliberately rejects arrangements with
+  audio clips; use assigned tracks and the project renderer. MIDI export contains
+  the MIDI performance and tempo/meter metadata, not embedded audio.
+
+## Remaining gates
+
+Graphical clip blocks and interactions in the canonical shared timeline, audio
+track menus, waveform display from Stemlab, recording, sample-anchored clips,
+production resampling, insert effects, buses, automation, pan, freeze, persistent
+history and native Windows/macOS interactive qualification remain open. Native
+VST3 instrument qualification is still outstanding from the previous increment.
+
+Validation for the arrangement increment uses original synthetic PCM WAV fixtures
+with exact sample assertions for trim, fades, complementary overlap, mono/stereo,
+variable-tempo starts, resampling across block boundaries, clipping, mix with the
+existing instrument fixtures, cache reuse, solo/mute, undo/reopen, relink, source
+protection and cancellation. No hosted calls or physical devices are used.

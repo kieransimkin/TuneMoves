@@ -24,6 +24,8 @@ import wave
 
 from tunemoves.core import MidiEvent, Project, Track
 from tunemoves.core.timing import require_int
+from tunemoves.core.arrangement import CLIPS, protect_audio_source, track_clips
+from .arrangement import AudioMixer, placed_clips
 from tunemoves.instruments import InstrumentError, SoundFontInstrument
 from tunemoves.instruments.soundfont import file_sha256
 from tunemoves.instruments.vst3 import VST3Instrument
@@ -118,6 +120,7 @@ class ProjectRenderResult:
     project_id: str
     project_revision: int
     tail_seconds: float
+    audio_clips: tuple[dict, ...] = ()
 
     @property
     def duration_seconds(self) -> float:
@@ -128,6 +131,7 @@ class ProjectRenderResult:
         result["path"], result["receipt_path"] = str(self.path), str(self.receipt_path)
         result["track_receipts"] = [item.to_dict() for item in self.track_receipts]
         result["duration_seconds"] = self.duration_seconds
+        result["audio_clips"] = list(self.audio_clips)
         return result
 
 
@@ -168,7 +172,7 @@ def _render_projection(project: Project, track: Track, instrument: SoundFontInst
         events.append(event)
     # End the finite offline performance, including notes missing a note-off.
     for controller in (64, 66, 123):
-        events.append(MidiEvent(project.duration_ticks, {"type": "control_change",
+        events.append(MidiEvent(project.midi_duration_ticks, {"type": "control_change",
                            "channel": channel, "control": controller, "value": 0}))
     end_tick = max(project.duration_ticks,
                    project.tempo_map.to_tick(project.duration_seconds + tail_seconds) + 2)
@@ -286,10 +290,11 @@ def _render_track(project, track, instrument, mix, *, cache, backend, executable
 
 
 def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
-             frames: int, master_gain_db: float, cancelled) -> int:
+             frames: int, master_gain_db: float, cancelled, audio_clips=()) -> int:
     clipped = 0
     with ExitStack() as stack:
         readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
+        audio = AudioMixer(audio_clips, sample_rate, stack, master_gain_db, lambda: _cancel(cancelled))
         writer = stack.enter_context(wave.open(str(destination), "wb"))
         writer.setparams((2, 2, sample_rate, frames, "NONE", "not compressed"))
         gains = [10 ** ((item.gain_db + master_gain_db) / 20) for item in receipts]
@@ -306,6 +311,7 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
                     raise RenderError("Cached PCM changed or truncated during mixdown.")
                 for index, value in enumerate(values):
                     total[index] += value * gain
+            audio.add_block(total, frames - remaining, count)
             output = array("h")
             for value in total:
                 value = round(value)
@@ -316,6 +322,7 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
                 output.byteswap()
             writer.writeframesraw(output.tobytes())
             remaining -= count
+        audio.verify()
     return clipped
 
 
@@ -356,8 +363,17 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     mixes = [TrackMix.from_track(track) for track in project.tracks]
     any_solo = any(mix.solo for mix in mixes)
     selected = []
+    selected_audio = []
     skipped = []
+    protect_audio_source(project, destination)
     for track, mix in zip(project.tracks, mixes, strict=True):
+        if CLIPS in track.metadata:
+            if not mix.mute and (not any_solo or mix.solo) and track_clips(track):
+                selected_audio.append((track, mix))
+            else:
+                skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else
+                                "not soloed" if any_solo and not mix.solo else "no clips"})
+            continue
         has_notes = any(not event.is_meta and event.message["type"] == "note_on"
                         and event.message.get("velocity", 64) > 0 for event in track.events)
         if mix.mute or any_solo and not mix.solo or not has_notes:
@@ -376,9 +392,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                      or cache.resolve().is_relative_to(instrument.path.resolve()))):
             raise ValueError("Master output must not replace an input instrument.")
         selected.append((track, instrument, mix))
-    if not selected:
-        raise ValueError("No audible note tracks: check instruments, notes, mute and solo.")
-    frames = project.tempo_map.to_samples(project.duration_ticks, sample_rate) + round(tail_seconds * sample_rate)
+    if not selected and not selected_audio:
+        raise ValueError("No audible note tracks or audio clips: check instruments, notes, mute and solo.")
+    clips = placed_clips(project, selected_audio, sample_rate)
+    frames = project.duration_samples(sample_rate) + round(tail_seconds * sample_rate)
     if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
         raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -410,9 +427,13 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             if has_vst:
                 backend = {'name': backend_name, 'fluidsynth': backend if has_sf else None,
                            'vst3': 'pedalboard; see per-track receipts'}
+            if clips:
+                backend_name = 'mixed' if selected else 'audio'
+                backend = {'name': backend_name, 'instruments': backend if selected else None,
+                           'audio': 'pcm16; linear interpolation'}
             _cancel(cancelled)
             master = Path(folder) / "master.wav"
-            clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled)
+            clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
             _validate_wave(master, sample_rate)
             # Detect edits to cached files during streaming before publication.
             if any(file_sha256(item.path) != item.sha256 for item in receipts):
@@ -420,8 +441,9 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             digest = file_sha256(master)
             receipt_path = destination.with_name(destination.name + f".{uuid4().hex}.render.json")
             result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, 2,
-                        backend_name, all(item.cache_hit for item in receipts), tuple(receipts),
-                        clipped, digest, project.id, project.revision, tail_seconds)
+                        backend_name, not clips and all(item.cache_hit for item in receipts), tuple(receipts),
+                        clipped, digest, project.id, project.revision, tail_seconds,
+                        tuple(item.receipt() for item in clips))
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,

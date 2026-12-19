@@ -39,6 +39,14 @@ approximately 3–6 weeks through the first useful MIDI-to-audio release. These 
 planning ranges rather than dates or a quote for every research entry. Re-estimate
 after the instrument, shared-timeline and dependency integration proofs.
 
+## Phase 2 first increment — offline arrangement
+
+Implemented source-hashed PCM16 WAV assets, clip placement, source trims,
+linear fades/overlap, gain, relinking, audio-only and mixed master rendering.
+The [arrangement guide](arrangement.md) describes the CLI and current scope.
+Clip UI, production resampling, automation, pan, effects/bus routing, freeze and
+native-device gates remain open; this increment does not close Phase 2.
+
 ## Next concrete work
 
 1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,

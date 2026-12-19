@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from tunemoves.core import Project, editable_notes, mixer_settings
+from tunemoves.core.arrangement import audio_assets, track_clips
 
 
 def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
@@ -24,8 +25,16 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
     project.validate()
     clock = project.tempo_map
     lanes: list[dict[str, Any]] = []
+    assets = audio_assets(project)
     for track in project.tracks:
         notes = editable_notes(track)
+        clips = track_clips(track)
+        # Additive projection: existing note-only consumers ignore this field.
+        # Do not expose native source paths or let a browser load media directly.
+        clip_blocks = [{**clip.to_dict(), "start": clock.to_seconds(clip.start_tick),
+                        "end": float(clip.end_seconds(clock, assets[clip.asset_id])),
+                        "sample_rate": assets[clip.asset_id].sample_rate}
+                       for clip in clips]
         instrument = deepcopy(track.instrument)
         if instrument and instrument.get("kind") == "vst3":
             instrument.pop("state_b64", None)  # Opaque native state stays out of the web view.
@@ -33,6 +42,7 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
             "id": track.id, "title": track.name or "MIDI track", "kind": "midi",
             "meta": f"{len(notes)} notes · key-down preview",
             "instrument": instrument, "mixer": mixer_settings(track),
+            **({"audio_clips": clip_blocks} if clip_blocks else {}),
             "content": {"type": "notes", "items": [
                 {**note, "start": clock.to_seconds(note["start_tick"]),
                  "end": clock.to_seconds(note["end_tick"]),

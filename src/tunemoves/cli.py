@@ -47,6 +47,19 @@ def _parser() -> argparse.ArgumentParser:
     edit.add_argument("--output", "-o", type=Path, required=True)
     edit.add_argument("--expected-revision", type=int)
     edit.add_argument("--force", action="store_true")
+    audio = commands.add_parser("import-audio", help="Add a non-destructive PCM WAV clip")
+    audio.add_argument("project", type=Path)
+    audio.add_argument("source", type=Path)
+    audio.add_argument("--track", help="Existing empty/audio track UUID; omit to create a track")
+    audio.add_argument("--start-tick", type=int, default=0)
+    audio.add_argument("--output", "-o", type=Path, required=True)
+    audio.add_argument("--force", action="store_true")
+    relink = commands.add_parser("relink-audio", help="Relink an unchanged source by asset UUID")
+    relink.add_argument("project", type=Path)
+    relink.add_argument("asset_id")
+    relink.add_argument("source", type=Path)
+    relink.add_argument("--output", "-o", type=Path, required=True)
+    relink.add_argument("--force", action="store_true")
     assign = commands.add_parser("assign-soundfont", help="Save a verified SoundFont instrument assignment")
     assign.add_argument("project", type=Path)
     assign.add_argument("--track", required=True, help="Track UUID or all")
@@ -122,7 +135,9 @@ def main(argv: list[str] | None = None) -> int:
                      "ticks_per_beat": project.ticks_per_beat, "duration_seconds": project.duration_seconds,
                      "tracks": [{"id": track.id, "name": track.name, "events": len(track.events),
                                  "notes": len(track.notes()), "instrument": track.instrument,
-                                 "mixer": track.metadata.get("mixer", {})} for track in project.tracks],
+                                 "mixer": track.metadata.get("mixer", {}),
+                                 "audio_clips": track.metadata.get("audio_clips", [])} for track in project.tracks],
+                     "audio_assets": [asset for asset in project.assets if asset.get("kind") == "audio_wav"],
                      "tempos": [change.to_dict() for change in project.tempo_changes]})
         elif args.command == "notes":
             from .integrations.timeline import project_snapshot
@@ -153,6 +168,29 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Run note-ID edits from a freshly inspected revision; "
                                      "they cannot follow another command in the same CLI file.")
                 session.apply(command, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "import-audio":
+            from uuid import uuid4
+            from .core.arrangement import import_command
+            from .core.commands import ProjectSession
+            session = ProjectSession(load_project(args.project))
+            track_id = args.track or str(uuid4())
+            command = import_command(args.source, track_id, args.start_tick)
+            if args.track is None:
+                session.apply({"type": "add_track", "name": args.source.stem, "track_id": track_id}, session.revision)
+            session.apply(command, session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "relink-audio":
+            from .core.arrangement import audio_assets, inspect_audio
+            from .core.commands import ProjectSession
+            session = ProjectSession(load_project(args.project))
+            original = audio_assets(session.project).get(args.asset_id)
+            if original is None:
+                raise ValueError("Unknown audio asset ID.")
+            replacement = inspect_audio(args.source, asset_id=original.id)
+            if replacement.sha256 != original.sha256:
+                raise ValueError("Relinking requires identical audio source bytes.")
+            session.apply({"type": "relink_audio", "asset_id": original.id, "path": replacement.path}, session.revision)
             print(save_project(session.project, args.output, overwrite=args.force))
         elif args.command == "vst-scan":
             from .instruments.vst3 import discover_plugins, inspect_plugin
@@ -198,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "render":
             project = load_project(args.project)
             if args.soundfont is not None:
+                if any(track.metadata.get("audio_clips") for track in project.tracks):
+                    raise ValueError("Legacy whole-file MIDI rendering excludes audio clips; omit --soundfont and assign instruments per track.")
                 from .render.contracts import RenderRequest
                 from .render.fluidsynth import FluidSynthRenderer
                 if args.cache_dir is not None or args.tail != 2.0 or args.vst_python is not None:

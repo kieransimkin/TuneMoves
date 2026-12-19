@@ -322,7 +322,10 @@ def _execute(project: Project, command: dict) -> None:
     kind = command.get("type")
     if not isinstance(kind, str):
         raise CommandError("A command requires a string type discriminator.")
-    if kind == "add_track":
+    if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "relink_audio"}:
+        from .arrangement import apply_arrangement
+        apply_arrangement(project, command)
+    elif kind == "add_track":
         _shape(command, {"type", "name"}, {"track_id", "index"})
         track = Track(name=command["name"])
         if "track_id" in command:
