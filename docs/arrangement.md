@@ -29,8 +29,9 @@ an existing empty/audio track. `--start-tick 480` places its start at quarter-no
 beat 1 (when PPQ is 480); zero is the project origin. A track is either MIDI or
 an audio clip track; add a separate track rather than overwriting an instrument
 or MIDI performance. `show` reports asset/clip UUIDs, source-frame intervals and
-track settings. The project's tempo map anchors each clip's beginning; the
-recording's source length remains in seconds and **does not time-stretch** on
+track settings. Clips follow the tempo map by default or can be
+[locked to an absolute sample](clip-timebases.md). A recording's source
+length remains in seconds and **does not time-stretch** on
 tempo changes. A sample-rate conversion changes playback sampling, not pitch or
 musical tempo.
 
@@ -184,7 +185,7 @@ and rejects active stereo strips rather than ignoring them.
 ## Remaining gates
 
 Additional audio track menus,
-waveform display from Stemlab, recording, sample-anchored clips,
+waveform display from Stemlab and real-time recording qualification,
 production resampling, insert effects, sends, nested buses, automation lanes, freeze, persistent
 history and native Windows/macOS interactive qualification remain open. Native
 VST3 instrument qualification is still outstanding from the previous increment.

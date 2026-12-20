@@ -136,3 +136,38 @@ test("clip gestures move ticks, not source duration, across a tempo change", () 
   assert.equal(clipGesture(state,clip,"end",-100)?.changes.source_end,8001);
   assert.equal(clipGesture(state,{...clip,edit:undefined},"move",1),null);
 });
+
+test("sample-locked clip moves and trims use its original sample clock", () => {
+  const clock = { ticks_per_beat: 480, tempo_changes: [{tick:0,microseconds_per_beat:1000000}] };
+  const locked = { id:"clip", label:"Audio", start:0.500125, end:1.500125, edit:{
+    start_tick:240, sample_anchor:{sample:4001,sample_rate:8000}, sample_rate:8000,
+    source_frames:12000, source_start:0, source_end:8000, fade_in:0, fade_out:0, gain_db:0,
+  } };
+  const move = clipGesture(clock, locked, "move", 0.000125);
+  assert.deepEqual(move?.changes, {sample_anchor:{sample:4002,sample_rate:8000}});
+  const trim = clipGesture(clock, locked, "start", 0.125);
+  assert.deepEqual(trim?.changes, {sample_anchor:{sample:5001,sample_rate:8000}, source_start:1000});
+  assert.ok(Math.abs(trim!.end - locked.end) < 1e-10);
+});
+
+test("clip inspector toggles between absolute samples and the current score tick", () => {
+  const project = {...demo, sample_rate: 48000};
+  const clip = {id:"clip", label:"Take", start:0.5, end:0.6, edit:{
+    start_tick:480, sample_rate:48000, source_frames:4800, source_start:0, source_end:4800,
+    fade_in:0, fade_out:0, gain_db:0,
+  }};
+  const fields = {beat:"1", sample:"24001", first:"0", last:"4800", fadeIn:"0", fadeOut:"0", gain:"0", label:"Take"};
+  const lock = clipEditCommand(project, "track", clip, {...fields, timebase:"samples"});
+  assert.equal(lock?.type, "update_audio_clip");
+  if (lock?.type === "update_audio_clip") {
+    assert.deepEqual(lock.changes.sample_anchor,{sample:24001,sample_rate:48000});
+    assert.equal(lock.changes.start_tick, undefined);
+  }
+  const anchored = {...clip,start:24001/48000, edit:{...clip.edit,sample_anchor:{sample:24001,sample_rate:48000}}};
+  assert.equal(clipEditCommand(project,"track",anchored,{...fields,timebase:"samples"}), null);
+  const unlocked = clipEditCommand(project,"track",anchored,{...fields,timebase:"beats"});
+  if (unlocked?.type === "update_audio_clip") {
+    assert.equal(unlocked.changes.sample_anchor,null);
+    assert.equal(unlocked.changes.start_tick,480);
+  }
+});

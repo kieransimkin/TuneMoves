@@ -68,8 +68,9 @@ export function AudioClipLane({ lane, project, duration, enabled, interactive, s
     stop();
     if (valid && target && target !== lane.id) {
       const tick = value ? value.changes.start_tick : undefined;
-      send({ type: "move_audio_clip", track_id: lane.id, clip_id: current.clip.id,
-        target_track_id: target, ...(tick === undefined ? {} : { start_tick: tick }) });
+      const anchor = value ? value.changes.sample_anchor : undefined;
+      send({ type: "move_audio_clip", track_id: lane.id, clip_id: current.clip.id, target_track_id: target,
+        ...(anchor ? { sample_anchor: anchor } : tick === undefined ? {} : { start_tick: tick }) });
     } else if (value) send(gestureCommand(lane.id, current.clip.id, value));
   }
 

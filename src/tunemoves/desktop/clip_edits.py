@@ -62,12 +62,13 @@ class ClipEditDialog(QDialog):
         project = self.current()
         track = self.get_track(project)
         old = (self.outgoing.currentData(), self.incoming.currentData())
-        clips = sorted(track_clips(track), key=lambda item: item.start_tick) if track else []
+        clock = project.tempo_map
+        clips = sorted(track_clips(track), key=lambda item: item.start_seconds(clock)) if track else []
         for box, ident, default in zip((self.outgoing, self.incoming), old, (0, 1), strict=True):
             box.blockSignals(True)
             box.clear()
             for i, clip in enumerate(clips, 1):
-                box.addItem(f"{i}. {clip.label}  (tick {clip.start_tick})", clip.id)
+                box.addItem(f"{i}. {clip.label}  (tick {clip.display_tick(clock)})", clip.id)
             index = box.findData(ident) if ident is not None else -1
             box.setCurrentIndex(index if index >= 0 else min(default, box.count() - 1))
             box.blockSignals(False)
@@ -81,7 +82,7 @@ class ClipEditDialog(QDialog):
         if item:
             clock = project.tempo_map
             end = item.end_seconds(clock, audio_assets(project)[item.asset_id])
-            self.tick.setText(str(clock.to_tick((clock.seconds_fraction(item.start_tick) + end) / 2)))
+            self.tick.setText(str(clock.to_tick((item.start_seconds(clock) + end) / 2)))
         else:
             self.tick.clear()
         self.describe()

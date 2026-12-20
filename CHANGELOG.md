@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - sample-locked audio clips
+
+- Keep selected clips at an absolute sample while tempo changes move musical
+  clips. Preserve the timebase when trimming, splitting and moving clips.
+
 ## Unreleased - anti-aliased offline audio conversion
 
 - Add a band-limited clip resampler for mixed sample rates, used by desktop

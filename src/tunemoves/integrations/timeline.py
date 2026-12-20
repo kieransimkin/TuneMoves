@@ -34,7 +34,9 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         # Additive projection: existing note-only consumers ignore this field.
         # Do not expose native source paths or let a browser load media directly.
         clip_blocks = [{**{key: value for key, value in clip.to_dict().items()
-                           if key != "generated_take"}, "start": clock.to_seconds(clip.start_tick),
+                           if key != "generated_take"}, "start_tick": clip.display_tick(clock),
+                        "start": float(clip.start_seconds(clock)),
+                        "project_sample": clip.start_sample_at(clock, project.sample_rate),
                         "end": float(clip.end_seconds(clock, assets[clip.asset_id])),
                         "sample_rate": assets[clip.asset_id].sample_rate,
                         "source_frames": assets[clip.asset_id].frames}
@@ -73,7 +75,7 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
     return {
         "schema_version": 1, "project_id": project.id, "revision": project.revision,
         "title": project.title, "duration_seconds": max(project.duration_seconds, 1.0),
-        "ticks_per_beat": project.ticks_per_beat,
+        "ticks_per_beat": project.ticks_per_beat, "sample_rate": project.sample_rate,
         "tempo_changes": [change.to_dict() for change in project.tempo_changes],
         "editing": {"enabled": editable, "can_undo": can_undo, "can_redo": can_redo},
         "lanes": lanes, "grid": grid,

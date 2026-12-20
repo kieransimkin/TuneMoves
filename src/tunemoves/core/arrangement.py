@@ -1,7 +1,7 @@
 """Non-destructive, source-clock PCM arrangements within schema-1 metadata.
 
-A clip's musical start follows the tempo map; source frames and fades do not
-stretch with tempo. Loading a project validates records without opening files.
+Clips can follow the tempo grid or retain an absolute sample position.
+Source frames and fades never stretch with tempo. Loading a project validates records without opening files.
 """
 from __future__ import annotations
 
@@ -123,6 +123,27 @@ def inspect_audio(path: str | Path, *, asset_id: str | None = None,
 
 
 @dataclass(frozen=True, slots=True)
+class SampleAnchor:
+    """Absolute media time as a sample position at a declared clock rate."""
+    sample: int
+    sample_rate: int
+
+    def __post_init__(self):
+        rate = require_int(self.sample_rate, "anchor sample rate", 8000, 384000)
+        require_int(self.sample, "anchor sample", 0, 604800 * rate)
+
+    @property
+    def seconds(self):
+        return Fraction(self.sample, self.sample_rate)
+
+    @classmethod
+    def from_dict(cls, raw):
+        if not isinstance(raw, dict) or set(raw) != {"sample", "sample_rate"}:
+            raise ValueError("A sample anchor needs a sample and sample_rate.")
+        return cls(**raw)
+
+
+@dataclass(frozen=True, slots=True)
 class AudioClip:
     id: str
     asset_id: str
@@ -134,6 +155,7 @@ class AudioClip:
     gain_db: float = 0.0
     label: str = "Audio"
     generated_take: dict | None = None
+    sample_anchor: SampleAnchor | None = None
 
     @property
     def frames(self):
@@ -145,6 +167,8 @@ class AudioClip:
         if self.asset_id != asset.id:
             raise ValueError("Clip asset mismatch.")
         require_int(self.start_tick, "clip start tick", 0, 2**53 - 1)
+        if self.sample_anchor is not None and not isinstance(self.sample_anchor, SampleAnchor):
+            raise ValueError("Invalid sample anchor.")
         require_int(self.source_start, "source start", 0, asset.frames - 1)
         require_int(self.source_end, "source end (exclusive)", self.source_start + 1, asset.frames)
         require_int(self.fade_in, "fade in source frames", 0, self.frames)
@@ -165,20 +189,63 @@ class AudioClip:
         result = asdict(self)
         if self.generated_take is None:
             result.pop("generated_take")
+        if self.sample_anchor is None:
+            result.pop("sample_anchor")
         return result
 
     @classmethod
     def from_dict(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("Invalid audio clip fields.")
+        values = dict(data)
+        if values.get("sample_anchor") is not None:
+            values["sample_anchor"] = SampleAnchor.from_dict(values["sample_anchor"])
         try:
-            return cls(**data)
+            return cls(**values)
         except TypeError as exc:
             raise ValueError("Invalid audio clip fields.") from exc
 
+    def start_seconds(self, clock):
+        return self.sample_anchor.seconds if self.sample_anchor is not None else clock.seconds_fraction(self.start_tick)
+
+    def display_tick(self, clock):
+        return clock.to_tick(self.sample_anchor.seconds) if self.sample_anchor is not None else self.start_tick
+
+    def start_sample_at(self, clock, rate):
+        if self.sample_anchor is not None:
+            return round(self.sample_anchor.seconds * require_int(rate, "sample rate", 8000, 384000))
+        return clock.to_samples(self.start_tick, rate)
+
     def end_seconds(self, clock, asset):
-        return clock.seconds_fraction(self.start_tick) + Fraction(self.frames, asset.sample_rate)
+        return self.start_seconds(clock) + Fraction(self.frames, asset.sample_rate)
 
     def end_sample(self, clock, asset, rate):
-        return clock.to_samples(self.start_tick, rate) + round(Fraction(self.frames * rate, asset.sample_rate))
+        return self.start_sample_at(clock, rate) + round(Fraction(self.frames * rate, asset.sample_rate))
+
+
+def _edit_clip(project, clip, changes):
+    """Apply either coordinate without silently changing the clip's timebase."""
+    values = dict(changes)
+    clock = project.tempo_map
+    if "start_tick" in values:
+        require_int(values["start_tick"], "clip start tick", 0, 2**53 - 1)
+    if "sample_anchor" in values:
+        raw = values["sample_anchor"]
+        if raw is not None:
+            if "start_tick" in values:
+                raise ValueError("Provide a sample anchor or a start tick, not both.")
+            anchor = SampleAnchor.from_dict(raw)
+            values["sample_anchor"] = anchor
+            values["start_tick"] = clock.to_tick(anchor.seconds)
+        elif "start_tick" not in values:
+            values["start_tick"] = clip.display_tick(clock)
+    elif "start_tick" in values and clip.sample_anchor is not None:
+        # Legacy beat-coordinate commands keep an already anchored clip pinned.
+        tick = values["start_tick"]
+        if tick != clip.display_tick(clock):
+            rate = clip.sample_anchor.sample_rate
+            values["sample_anchor"] = SampleAnchor(clock.to_samples(tick, rate), rate)
+    return replace(clip, **values)
 
 
 def audio_assets(project):
@@ -229,6 +296,10 @@ def validate_arrangement(project):
             if clip.id in ids or clip.asset_id not in assets:
                 raise ValueError("Duplicate clip ID or missing audio asset reference.")
             clip.validate(assets[clip.asset_id])
+            if clip.sample_anchor is not None:
+                duration = Fraction(clip.frames, assets[clip.asset_id].sample_rate)
+                if clip.sample_anchor.seconds + duration > 604800:
+                    raise ValueError("A sample-anchored clip must end within seven days.")
             ids.add(clip.id)
 
 
@@ -300,13 +371,13 @@ def apply_arrangement(project, command):
         if index is None:
             raise ValueError("Unknown audio clip ID.")
         clip = clips[index]
-        tick = require_int(command["split_tick"], "split tick", clip.start_tick + 1, 2**53 - 1)
+        tick = require_int(command["split_tick"], "split tick", 0, 2**53 - 1)
         if any(row.links(clip.id) for row in track_crossfades(track)):
             raise ValueError("Remove this clip's linked crossfade before splitting it.")
         asset = audio_assets(project)[clip.asset_id]
         clock, rate = project.tempo_map, project.sample_rate
         split_sample = clock.to_samples(tick, rate)
-        start, end = clock.to_samples(clip.start_tick, rate), clip.end_sample(clock, asset, rate)
+        start, end = clip.start_sample_at(clock, rate), clip.end_sample(clock, asset, rate)
         if not start < split_sample < end:
             raise ValueError("Split inside the clip, leaving at least one output sample on each side.")
         offset = round(Fraction((split_sample - start) * asset.sample_rate, rate))
@@ -320,12 +391,14 @@ def apply_arrangement(project, command):
         right_id = command.get("right_id", str(uuid4()))
         _uuid(right_id, "Right clip ID")
         cut = clip.source_start + offset
+        anchor = SampleAnchor(split_sample, rate) if clip.sample_anchor is not None else None
         clips[index:index + 1] = [replace(clip, source_end=cut, fade_out=0),
-                                  replace(clip, id=right_id, start_tick=tick, source_start=cut, fade_in=0)]
+                                  replace(clip, id=right_id, start_tick=tick, source_start=cut, fade_in=0,
+                                          sample_anchor=anchor)]
         track.metadata[CLIPS] = [item.to_dict() for item in clips]
         return
     if kind == "move_audio_clip":
-        _exact(command, {"type", "track_id", "clip_id", "target_track_id"}, {"start_tick"})
+        _exact(command, {"type", "track_id", "clip_id", "target_track_id"}, {"start_tick", "sample_anchor"})
         target = next((t for t in project.tracks if t.id == command["target_track_id"]), None)
         if target is None or CLIPS not in target.metadata or target is track:
             raise ValueError("Choose a different audio track for this clip.")
@@ -333,8 +406,8 @@ def apply_arrangement(project, command):
         if index is None:
             raise ValueError("Unknown audio clip ID.")
         clip = clips[index]
-        start = require_int(command.get("start_tick", clip.start_tick), "clip start tick", 0, 2**53 - 1)
-        moved = replace(clip, start_tick=start)
+        moved = _edit_clip(project, clip, {key: command[key] for key in ("start_tick", "sample_anchor")
+                                          if key in command})
         asset = audio_assets(project)[clip.asset_id]
         # Legacy takes recorded origin on their initial track. Copy it only
         # when it describes this exact audio; never ascribe it to another clip.
@@ -373,9 +446,10 @@ def apply_arrangement(project, command):
         elif kind == "update_audio_clip":
             changes = command["changes"]
             if not isinstance(changes, dict) or not changes or changes.keys() - {
-                    "start_tick", "source_start", "source_end", "fade_in", "fade_out", "gain_db", "label"}:
+                    "start_tick", "sample_anchor", "source_start", "source_end", "fade_in", "fade_out",
+                    "gain_db", "label"}:
                 raise ValueError("Invalid clip changes.")
-            clips[index] = replace(clips[index], **changes)
+            clips[index] = _edit_clip(project, clips[index], changes)
         else:
             raise ValueError("Unknown audio arrangement command.")
     track.metadata[CLIPS] = [clip.to_dict() for clip in clips]

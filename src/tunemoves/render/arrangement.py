@@ -62,7 +62,7 @@ def placed_clips(project, selected, sample_rate):
         placements = {}
         for clip in track_clips(track):
             asset = assets[clip.asset_id]
-            start = clock.to_samples(clip.start_tick, sample_rate)
+            start = clip.start_sample_at(clock, sample_rate)
             end = clip.end_sample(clock, asset, sample_rate)
             if end <= start:
                 raise ValueError(f"Clip {clip.label!r} is shorter than one output sample.")

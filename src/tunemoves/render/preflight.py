@@ -152,7 +152,7 @@ def inspect_render(
             for clip in track_clips(track):
                 _cancel(cancelled)
                 asset = assets[clip.asset_id]
-                first = clock.to_samples(clip.start_tick, rate)
+                first = clip.start_sample_at(clock, rate)
                 if clip.end_sample(clock, asset, rate) <= first:
                     add("clip-too-short", f"{track.name}: {clip.label} is shorter than one output sample.", track=track)
                 if asset.id not in observed:

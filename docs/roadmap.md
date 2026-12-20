@@ -45,6 +45,7 @@ Implemented source-hashed PCM16 WAV assets, clip placement, source trims,
 linear fades/overlap, gain, relinking, audio-only and mixed master rendering.
 The [arrangement guide](arrangement.md) describes the CLI and current scope.
 Desktop clip editing includes drag/trim, audio-track moves, tick splits,
+[absolute sample placement](clip-timebases.md),
 linked linear/equal-power crossfades and
 [named arrangement sections](sections.md) are implemented. Sections appear
 on the shared timeline, can be looped in a current offline render and can

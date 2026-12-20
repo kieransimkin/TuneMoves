@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Clip timebases
+
+- Store absolute placement as a sample and reference rate, not floating-point
+  seconds or a tempo-dependent tick. Keep beat-based placement as the default.
+- Derive the display tick from the current tempo map; render, preflight and
+  linked fades use the actual sample coordinate, including at other rates.
+
 ## 2026-12-20 - Offline sample-rate conversion
 
 - Derive every phase from the existing clip-relative integer render clock.

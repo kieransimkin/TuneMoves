@@ -1,9 +1,9 @@
-import { secondsToTick, type ProjectCommand } from "./commands.ts";
-import type { AudioClipBlock, ClipEditData, ProjectSnapshot } from "./snapshot";
+import { secondsToTick, type ClipChanges, type ProjectCommand } from "./commands.ts";
+import type { AudioClipBlock, ProjectSnapshot } from "./snapshot";
 
 export type ClipGesture = "move" | "start" | "end";
 type Clock = Pick<ProjectSnapshot, "ticks_per_beat" | "tempo_changes">;
-type ClipChange = Partial<Pick<ClipEditData, "start_tick" | "source_start" | "source_end" | "fade_in" | "fade_out">>;
+type ClipChange = Pick<ClipChanges, "start_tick" | "sample_anchor" | "source_start" | "source_end" | "fade_in" | "fade_out">;
 const lastSecond = 604800;
 function clamp(n: number, low: number, high: number) { return Math.min(high, Math.max(low, n)); }
 
@@ -25,7 +25,24 @@ function boundedTick(seconds: number, min: number, max: number, clock: Clock): n
   return high < low ? null : clamp(secondsToTick(clamp(seconds, min, max), clock), low, high);
 }
 
-/** Score ticks place a clip; source samples trim it without stretching. */
+/** Respect the clip's timebase; trim source samples without stretching. */
+function place(seconds: number, min: number, max: number, clip: AudioClipBlock, clock: Clock, changes: ClipChange) {
+  if (max < min || !clip.edit) return null;
+  const anchor = clip.edit.sample_anchor;
+  if (anchor) {
+    const rate = anchor.sample_rate;
+    const low = Math.ceil(min * rate - 1e-6), high = Math.floor(max * rate + 1e-6);
+    if (high < low) return null;
+    const sample = clamp(Math.round(seconds * rate), low, high);
+    if (sample === anchor.sample) return null;
+    changes.sample_anchor = { sample, sample_rate: rate };
+    return sample / rate;
+  }
+  const tick = boundedTick(seconds, min, max, clock);
+  if (tick === null || tick === clip.edit.start_tick) return null;
+  changes.start_tick = tick;
+  return tickSeconds(tick, clock);
+}
 export function clipGesture(clock: Clock, clip: AudioClipBlock, kind: ClipGesture, seconds: number):
   { start: number; end: number; changes: ClipChange } | null {
   const edit = clip.edit;
@@ -34,19 +51,17 @@ export function clipGesture(clock: Clock, clip: AudioClipBlock, kind: ClipGestur
   const changes: ClipChange = {};
   let start = clip.start, first = edit.source_start, last = edit.source_end;
   if (kind === "move") {
-    const tick = boundedTick(start + seconds, 0, lastSecond - frames / rate, clock);
-    if (tick === null || tick === edit.start_tick) return null;
-    changes.start_tick = tick;
-    start = tickSeconds(tick, clock);
+    const time = place(start + seconds, 0, lastSecond - frames / rate, clip, clock, changes);
+    if (time === null) return null;
+    start = time;
   } else if (kind === "start") {
-    const tick = boundedTick(start + seconds, Math.max(0, start - first / rate),
-      start + (frames - 1) / rate, clock);
-    if (tick === null || tick === edit.start_tick) return null;
-    const time = tickSeconds(tick, clock);
+    const requested = edit.sample_anchor ? start + Math.round(seconds * rate) / rate : start + seconds;
+    const time = place(requested, Math.max(0, start - first / rate),
+      start + (frames - 1) / rate, clip, clock, changes);
+    if (time === null) return null;
     first = clamp(first + Math.round((time - start) * rate), 0, last - 1);
     if (first === edit.source_start) return null;
     start = time;
-    changes.start_tick = tick;
     changes.source_start = first;
   } else {
     last = clamp(last + Math.round(seconds * rate), first + 1,

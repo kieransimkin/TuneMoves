@@ -77,6 +77,6 @@ def project_overlap(project, outgoing, incoming, assets, *, rate=None):
     rate = project.sample_rate if rate is None else rate
     clock = project.tempo_map
     return ordered_overlap(
-        clock.to_samples(outgoing.start_tick, rate), outgoing.end_sample(clock, assets[outgoing.asset_id], rate),
-        clock.to_samples(incoming.start_tick, rate), incoming.end_sample(clock, assets[incoming.asset_id], rate),
+        outgoing.start_sample_at(clock, rate), outgoing.end_sample(clock, assets[outgoing.asset_id], rate),
+        incoming.start_sample_at(clock, rate), incoming.end_sample(clock, assets[incoming.asset_id], rate),
     )

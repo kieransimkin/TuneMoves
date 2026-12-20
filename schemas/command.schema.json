@@ -66,7 +66,8 @@
     {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "clip_id", "target_track_id"], "properties": {
       "type": {"const": "move_audio_clip"}, "track_id": {"$ref": "#/$defs/track_id"},
       "clip_id": {"$ref": "#/$defs/track_id"}, "target_track_id": {"$ref": "#/$defs/track_id"},
-      "start_tick": {"$ref": "#/$defs/tick"}
+      "start_tick": {"$ref": "#/$defs/tick"},
+      "sample_anchor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sample_anchor"}]}
     }},
     {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "name"], "properties": {
       "type": {"const": "rename_track"}, "track_id": {"$ref": "#/$defs/track_id"}, "name": {"$ref": "#/$defs/name"}
@@ -193,15 +194,22 @@
         "channels": {"enum": [1, 2]}, "frames": {"type": "integer", "minimum": 1},
         "encoding": {"enum": ["pcm16", "pcm24", "float32"], "default": "pcm16"}
       }},
+    "sample_anchor": {"type": "object", "additionalProperties": false,
+      "required": ["sample", "sample_rate"], "properties": {
+        "sample": {"type": "integer", "minimum": 0, "maximum": 232243200000},
+        "sample_rate": {"type": "integer", "minimum": 8000, "maximum": 384000}
+      }},
     "audio_clip": {"type": "object", "additionalProperties": false,
       "required": ["id", "asset_id", "start_tick", "source_start", "source_end"], "properties": {
         "id": {"$ref": "#/$defs/track_id"}, "asset_id": {"$ref": "#/$defs/track_id"},
         "start_tick": {"$ref": "#/$defs/tick"}, "source_start": {"$ref": "#/$defs/tick"},
         "source_end": {"type": "integer", "minimum": 1}, "fade_in": {"$ref": "#/$defs/tick"}, "fade_out": {"$ref": "#/$defs/tick"},
         "gain_db": {"type": "number", "minimum": -96, "maximum": 12}, "label": {"type": "string", "minLength": 1, "maxLength": 512},
-        "generated_take": {"$ref": "#/$defs/take_origin"}
+        "generated_take": {"$ref": "#/$defs/take_origin"},
+        "sample_anchor": {"$ref": "#/$defs/sample_anchor"}
       }},
     "audio_changes": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
+        "sample_anchor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sample_anchor"}]},
         "start_tick": {"$ref": "#/$defs/tick"}, "source_start": {"$ref": "#/$defs/tick"},
         "source_end": {"type": "integer", "minimum": 1}, "fade_in": {"$ref": "#/$defs/tick"}, "fade_out": {"$ref": "#/$defs/tick"},
         "gain_db": {"type": "number", "minimum": -96, "maximum": 12}, "label": {"type": "string", "minLength": 1, "maxLength": 512}

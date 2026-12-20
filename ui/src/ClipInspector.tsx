@@ -10,6 +10,9 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
   const destinations = project.lanes.filter(other => other.audio_track && other.id !== lane.id);
   const [destination, setDestination] = useState("");
   const [beat, setBeat] = useState(String(edit ? edit.start_tick / project.ticks_per_beat : 0));
+  const [timebase, setTimebase] = useState<"beats" | "samples">(edit?.sample_anchor ? "samples" : "beats");
+  const anchorRate = edit?.sample_anchor?.sample_rate ?? project.sample_rate ?? 48000;
+  const [sample, setSample] = useState(String(edit?.sample_anchor?.sample ?? edit?.project_sample ?? Math.round((clip?.start ?? 0) * anchorRate)));
   const [first, setFirst] = useState(String(edit?.source_start ?? 0));
   const [last, setLast] = useState(String(edit?.source_end ?? 0));
   const [fadeIn, setFadeIn] = useState(String(edit?.fade_in ?? 0));
@@ -22,7 +25,7 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
     if (!enabled || !clip || !edit) return;
     try {
       const command = clipEditCommand(project, lane.id, clip, {
-        beat, first, last, fadeIn, fadeOut, gain, label,
+        beat, sample, timebase, first, last, fadeIn, fadeOut, gain, label,
       });
       if (command) send(command);
     } catch (reason) {
@@ -43,7 +46,14 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
     {clip && edit && <form className="clip-form" onSubmit={submit}>
       <fieldset disabled={!enabled} className="note-fields">
         <label>Clip label <input value={label} onChange={e => setLabel(e.target.value)} maxLength={512} required /></label>
-        <label>Start in beats <input type="number" min="0" step="any" value={beat} onChange={e => setBeat(e.target.value)} required /></label>
+        <label>Clip timebase <select value={timebase} onChange={e => setTimebase(e.target.value === "samples" ? "samples" : "beats")}>
+          <option value="beats">Beats (follow tempo)</option>
+          <option value="samples">Absolute samples (fixed time)</option>
+        </select></label>
+        {timebase === "samples"
+          ? <label>Start sample ({anchorRate.toLocaleString()} Hz) <input type="number" min="0" step="1" value={sample}
+              onChange={e => setSample(e.target.value)} required /></label>
+          : <label>Start in beats <input type="number" min="0" step="any" value={beat} onChange={e => setBeat(e.target.value)} required /></label>}
         <label>Clip gain (dB) <input type="number" min="-96" max="12" step="any" value={gain} onChange={e => setGain(e.target.value)} required /></label>
         <label>Source in (samples) <input type="number" min="0" max={edit.source_frames - 1} step="1" value={first} onChange={e => setFirst(e.target.value)} required /></label>
         <label>Source out (exclusive) <input type="number" min="1" max={edit.source_frames} step="1" value={last} onChange={e => setLast(e.target.value)} required /></label>
@@ -67,7 +77,7 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
       </select></label><button type="submit" disabled={!enabled || !destination}>Move clip to track</button>
     </form>}
     <p className="panel-help">{edit
-      ? "Start follows the tempo map. Source trims and fades use samples and never stretch or rewrite the WAV. You can undo every edit."
+      ? "Beat starts follow tempo; absolute samples stay fixed in time. Neither mode stretches or rewrites the source WAV."
       : clip ? "Open the original project in the desktop app to edit this take." : "Removing a clip leaves its original WAV untouched."}</p>
   </section>;
 }

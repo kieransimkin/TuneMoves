@@ -8,7 +8,10 @@ export interface EditableNoteItem extends NoteItem {
   velocity: number; release_velocity: number; channel: number;
 }
 export interface TempoChange { tick: number; microseconds_per_beat: number }
+export interface SampleAnchor { sample: number; sample_rate: number }
 export interface ClipEditData {
+  sample_anchor?: SampleAnchor;
+  project_sample?: number;
   start_tick: number; source_start: number; source_end: number; source_frames: number;
   sample_rate: number; fade_in: number; fade_out: number; gain_db: number;
 }
@@ -28,7 +31,7 @@ export interface ProjectSection {
 }
 export interface ProjectSnapshot {
   schema_version: 1; project_id: string; revision: number; title: string; session_id?: string;
-  duration_seconds: number; ticks_per_beat: number; tempo_changes: TempoChange[];
+  duration_seconds: number; ticks_per_beat: number; tempo_changes: TempoChange[]; sample_rate?: number;
   editing: { enabled: boolean; can_undo: boolean; can_redo: boolean };
   lanes: ProjectLane[];
   sections: ProjectSection[];
@@ -134,7 +137,16 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
         const fadeOut = integer(clip.fade_out, "fade out", 0, last - first - fadeIn);
         const gain = clip.gain_db;
         if (typeof gain !== "number" || !Number.isFinite(gain) || gain < -96 || gain > 12) throw new Error("Invalid clip gain.");
+        let anchor: SampleAnchor | undefined;
+        if (clip.sample_anchor !== undefined) {
+          const raw = record(clip.sample_anchor);
+          const rate = integer(raw.sample_rate, "anchor sample rate", 8000, 384000);
+          anchor = { sample: integer(raw.sample, "anchor sample", 0, 604800 * rate), sample_rate: rate };
+          if (Math.abs(anchor.sample / rate - start) > 1e-7) throw new Error("Audio clip anchor does not match its display time.");
+        }
         edit = { start_tick: integer(clip.start_tick, "clip start tick"), source_frames: length,
+          ...(anchor ? { sample_anchor: anchor } : {}),
+          ...(clip.project_sample === undefined ? {} : { project_sample: integer(clip.project_sample, "project start sample") }),
           sample_rate: integer(clip.sample_rate, "clip sample rate", 8000, 384000), source_start: first,
           source_end: last, fade_in: fadeIn, fade_out: fadeOut, gain_db: gain };
       }
@@ -178,7 +190,8 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
   });
   return { schema_version: 1, project_id: projectId, revision, title: text(data.title, "title"), duration_seconds: duration,
     ...(sessionId === undefined ? {} : { session_id: sessionId }),
-    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections };
+    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections,
+    ...(data.sample_rate === undefined ? {} : { sample_rate: integer(data.sample_rate, "project sample rate", 8000, 384000) }) };
 }
 function demoLane(id: string, title: string, pitches: number[], spacing: number): ProjectLane {
   return { id, title, kind: "midi", instrument: null, mixer: { gain_db: 0, mute: false, solo: false }, content: { type: "notes", items: pitches.map((value, index) => ({ id: `note:${index * 2}:${index * 2 + 1}`, start: index * spacing,
