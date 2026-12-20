@@ -23,7 +23,7 @@ class BeatGridDialog(QDialog):
         self.resize(650, 320)
         layout = QFormLayout(self)
         notice = QLabel("Estimated beats, not verified downbeats. Match the first selected event to a "
-                        "project quarter note. Applying replaces the project tempo map, not the meter. "
+                        "project quarter note or score bar. Meter changes only if you explicitly replace it. "
                         "Sample-locked audio stays put; beat-timed material follows the new map.")
         notice.setWordWrap(True)
         layout.addRow(notice)
@@ -43,11 +43,18 @@ class BeatGridDialog(QDialog):
         self.downbeat = QComboBox()
         self.bar = QSpinBox(minimum=1, maximum=MAX_BAR)
         self.notated_beats = QCheckBox("Fit the score’s notated beat units instead of quarters")
+        self.suggest_meter = QCheckBox("Suggest a constant time signature from downbeats")
+        self.detector_unit = QComboBox()
+        self.detector_unit.addItem("Choose the detector beat unit", None)
+        for label, unit in (("Half note", 2), ("Quarter note", 4), ("Eighth note", 8), ("Sixteenth note", 16)):
+            self.detector_unit.addItem(label, unit)
         self.layout_form = layout
         layout.addRow(self.bar_mode)
         layout.addRow("Estimated downbeat", self.downbeat)
         layout.addRow("Score bar (1-based)", self.bar)
         layout.addRow(self.notated_beats)
+        layout.addRow(self.suggest_meter)
+        layout.addRow("Detector beat unit", self.detector_unit)
         self.meter_label = QLabel()
         layout.addRow("Score position", self.meter_label)
         self.summary = QLabel()
@@ -70,6 +77,8 @@ class BeatGridDialog(QDialog):
         self.downbeat.currentIndexChanged.connect(self.refresh)
         self.bar.valueChanged.connect(self.refresh)
         self.notated_beats.toggled.connect(self.change_beat_unit)
+        self.suggest_meter.toggled.connect(self.change_meter_suggestion)
+        self.detector_unit.currentIndexChanged.connect(self.refresh)
         self.select_candidate()
 
     def select_candidate(self):
@@ -101,7 +110,10 @@ class BeatGridDialog(QDialog):
         self.layout_form.setRowVisible(self.downbeat, active)
         self.layout_form.setRowVisible(self.bar, active)
         self.layout_form.setRowVisible(self.notated_beats, active)
-        if active and self.notated_beats.isChecked():
+        self.layout_form.setRowVisible(self.suggest_meter, active)
+        self.layout_form.setRowVisible(self.detector_unit, active and self.suggest_meter.isChecked())
+        self.notated_beats.setEnabled(not (active and self.suggest_meter.isChecked()))
+        if active and (self.notated_beats.isChecked() or self.suggest_meter.isChecked()):
             self.audition.meter_clicks.setChecked(True)
         if active and self.downbeat.currentData() is not None:
             samples = self.evidence.candidates[self.candidate.currentIndex()].samples
@@ -117,8 +129,18 @@ class BeatGridDialog(QDialog):
             self.audition.meter_clicks.setChecked(True)
         self.refresh()
 
+    def change_meter_suggestion(self, enabled):
+        active = self.bar_mode.isChecked() and enabled
+        self.layout_form.setRowVisible(self.detector_unit, active)
+        self.notated_beats.setEnabled(not active)
+        if active:
+            self.audition.meter_clicks.setChecked(True)
+        self.refresh()
+
     def refresh(self):
         active = self.bar_mode.isChecked()
+        suggesting = active and self.suggest_meter.isChecked()
+        self.apply_button.setText("Apply tempo and replace meter" if suggesting else "Apply tempo map")
         tick = self.meter.bar_start(self.bar.value()) if active else self.quarter.value() * self.project.ticks_per_beat
         position = self.meter.position(tick)
         extra = f" + {position.beat_fraction}" if position.beat_fraction else ""
@@ -129,12 +151,18 @@ class BeatGridDialog(QDialog):
         try:
             if source_index is None:
                 raise ValueError("Select a downbeat estimate first.")
+            unit = self.detector_unit.currentData() if suggesting else None
+            if suggesting and unit is None:
+                raise ValueError("Choose which written note each detector beat represents.")
             preview, self.command = preview_grid(self.project, self.track_id, self.clip_id, self.evidence,
                                                  self.candidate.currentIndex(), source_index,
                                                  None if active else self.quarter.value(), fingerprint=False,
                                                  project_bar=self.bar.value() if active else None,
-                                                 notated_beats=active and self.notated_beats.isChecked())
+                                                 notated_beats=active and self.notated_beats.isChecked(),
+                                                 suggest_meter_unit=unit)
         except ValueError as error:
+            if suggesting:
+                self.meter_label.setText("No reviewed meter suggestion yet")
             self.summary.setText(str(error))
         else:
             lead = preview["lead_in_bpm"]
@@ -147,7 +175,15 @@ class BeatGridDialog(QDialog):
                                f'{downbeats["unmatched_estimates"]} unmatched, '
                                f'{downbeats["authored_bar_starts_without_match"]} bar starts without a match.')
             unit = "notated beats" if preview.get("beat_unit") == "notated" else "beats"
+            suggestion = preview.get("meter_suggestion")
+            meter_text = ""
+            if suggestion:
+                signature = f'{suggestion["numerator"]}/{suggestion["denominator"]}'
+                self.meter_label.setText(f"Bar {self.bar.value()}, beat 1 (suggested {signature})")
+                meter_text = (f'Suggested {signature} from {suggestion["complete_groups"]} complete groups. '
+                              'Applying replaces the entire current meter map. ')
             self.summary.setText(
+                meter_text +
                 f'{preview["beats"]} {unit} from {preview["first_project_seconds"]:.3f} s to '
                 f'{preview["last_project_seconds"]:.3f} s, {preview["minimum_bpm"]:g} to '
                 f'{preview["maximum_bpm"]:g} BPM.{lead_text} After the last event, the last tempo holds.{review_text}'

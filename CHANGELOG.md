@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - reviewed time-signature suggestions
+
+- Suggest a constant signature from recurring source-bound downbeat groups,
+  compare the existing and proposed bar clicks, and apply tempo and meter
+  together only after explicit review.
+
 ## Unreleased - mixed-meter beat fitting
 
 - Fit reviewed StemLab events to authored beat units across time-signature

@@ -1172,7 +1172,8 @@ def main(argv: list[str] | None = None) -> int:
                 dialog = BeatGridDialog(self, self.controller.project, track_id, clip_id, evidence)
                 if dialog.exec() and dialog.command is not None and identity == self.active_identity():
                     if self.edit(dialog.command, expected_revision=identity[1]):
-                        self.status("Reviewed tempo map applied. Reference audio is unchanged. Undo is available.")
+                        maps = "tempo and meter maps" if "suggest_meter_unit" in dialog.command else "tempo map"
+                        self.status(f"Reviewed {maps} applied. Reference audio is unchanged. Undo is available.")
                 return
             if kind == "render-check":
                 if self.cancelled.is_set() or identity != self.active_identity():

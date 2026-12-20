@@ -30,8 +30,9 @@ The stepped map fits the chosen timestamps on the WAV sample clock, rounded to
 MIDI's microsecond resolution rather than fitted from the report's scalar BPM.
 A nonzero quarter index distributes the required time across the lead-in
 quarters; after the final event, the previous interval's tempo continues.
-Applying replaces the previous tempo map. Meter, MIDI event ticks and
-sample-locked positions stay unchanged. Beat-locked material retimes.
+Applying replaces the previous tempo map. MIDI event ticks and sample-locked
+positions stay unchanged. Beat-locked material retimes. Meter changes only
+when you explicitly apply a meter suggestion.
 Candidates need at least three consecutive events in the trim; implausible
 intervals (outside 20–360 BPM) are rejected rather than snapped or filled in.
 
@@ -58,9 +59,9 @@ quarters. The earlier lead-in is not fitted to earlier detections.
 
 The preview counts agreeing, off-bar and unmatched estimates, and authored
 bar starts in the fitted interval lacking a reported match. Compare the two
-auditions and listen for phrasing before committing. TuneMoves neither infers
-nor changes meter. Applied review counts are historical if you edit the meter
-afterward.
+auditions and listen for phrasing before committing. Normal downbeat placement
+does not change meter. Applied review counts are historical if you edit the
+meter afterward.
 
 ## Fit changing beat units
 
@@ -79,6 +80,22 @@ fail review. TuneMoves does not infer compound grouping: in 6/8, this mode
 fits written eighth notes, not dotted quarters. Use the manual mode or adjust
 the authored meter if that is not how the detector counted.
 
+## Suggest a constant time signature
+
+In bar placement mode, turn on **Suggest a constant time signature from
+downbeats** and explicitly choose what written note one detector beat represents.
+Six reported beats per bar could mean 6/8 or 6/4; their timestamps alone do
+not tell TuneMoves what to write. The preview needs at least four matched
+downbeats, giving three complete and equal groups of 2–16 beats. Unmatched,
+duplicated or irregular groups block the suggestion; author a time-signature
+map yourself for mixed or ambiguous material.
+
+The suggested denominator and inferred beat count define one signature from
+the start of the score. Current audition still uses the current meter;
+proposed audition accents the suggested bars. Applying explicitly replaces
+the entire meter map and refits tempo in the same undoable edit, without
+moving the reference WAV. **Cancel** leaves both maps alone.
+
 ## CLI
 
 Use a project with an already sample-locked clip. Substitute the track and clip
@@ -93,7 +110,10 @@ tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --c
 For reported-downbeat placement, pick an `event_index` from the candidate's
 `downbeat_anchors` and pass it as `--start-index`. Replace `--project-beat`
 with `--project-bar BAR` in both review and apply. Add `--notated-beats` to
-both commands for authored beat-unit fitting.
+both commands for authored beat-unit fitting. Alternatively, give both commands
+`--suggest-meter-unit 8` to review a constant signature where each detector
+beat is interpreted as an eighth note. Supported denominators are 2, 4, 8 and
+16; no meter is applied unless the exact suggestion is reviewed first.
 
 Use the returned `preview_sha256` as `SHA`. A changed project, report, candidate
 or phase requires a new preview. Apply writes only a new project file.

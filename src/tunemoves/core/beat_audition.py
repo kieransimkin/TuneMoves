@@ -76,14 +76,17 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
     positions = accents = ()
     if mode != "source":
         tempo = project.tempo_map
+        meters = project.meter_changes
         if mode == "proposed":
             if (not command or command.get("track_id") != track_id or command.get("clip_id") != clip_id
                     or not command.get("source_samples") or command["source_samples"][0] != event_sample):
                 raise ValueError("Review a valid proposal for this clip and event first.")
-            changes, _ = plan_review(project, command)
+            changes, _, proposed_meters = plan_review(project, command)
             tempo = TempoMap(changes, project.ticks_per_beat)
+            if proposed_meters is not None:
+                meters = proposed_meters
         if meter_clicks:
-            meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+            meter = MeterMap(meters, project.ticks_per_beat)
             positions, accents = _meter_click_positions(tempo, meter, start, rate, frames, check)
         else:
             positions = _click_positions(tempo, project.ticks_per_beat, start, rate, frames, check)

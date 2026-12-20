@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Time-signature suggestions
+
+- Infer a beat count only from three or more complete, equal downbeat groups
+  matched to one source-bound candidate. The written beat unit is explicit.
+- The opt-in proposal replaces the whole meter and tempo map in one edit.
+  Current and proposed audition must use their respective meter maps.
+
 ## 2026-12-20 - Mixed beat-unit fitting
 
 - Keep quarter fitting unchanged by default. When explicitly chosen, walk the

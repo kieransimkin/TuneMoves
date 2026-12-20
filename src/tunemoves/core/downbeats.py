@@ -30,11 +30,35 @@ def anchor_choices(beats, downbeats, source_start, source_end, rate):
     return {index: values[0] for index, values in hits.items() if len(values) == 1}
 
 
-def review_downbeats(project, clip, asset, samples, quarter, bar, estimates, *, ticks=None):
+
+def suggest_constant_meter(clip, asset, samples, estimates, denominator):
+    """Require recurring, unambiguous model downbeat groups; never guess the beat unit."""
+    from .beat_grid import MAX_EVENTS
+    from .timing import MeterChange
+
+    if type(denominator) is not int or denominator not in (2, 4, 8, 16):
+        raise ValueError("Choose the detector beat unit explicitly: half, quarter, eighth or sixteenth.")
+    if not isinstance(estimates, list) or not 4 <= len(estimates) <= MAX_EVENTS:
+        raise ValueError("A meter suggestion needs at least four reported downbeats after the chosen anchor.")
+    for sample in estimates:
+        require_int(sample, "reported downbeat sample", clip.source_start, clip.source_end - 1)
+    if any(a >= b for a, b in zip(estimates, estimates[1:])):
+        raise ValueError("Reported downbeats must increase strictly.")
+    positions = [matched_beat(samples, sample, asset.sample_rate) for sample in estimates]
+    if positions[0] != 0 or any(pos is None for pos in positions):
+        raise ValueError("Cannot suggest a meter: one or more downbeats do not match the candidate grid.")
+    spans = [b - a for a, b in zip(positions, positions[1:])]
+    if len(set(spans)) != 1 or not 2 <= spans[0] <= 16:
+        raise ValueError("Cannot suggest a constant meter: reported downbeats do not form equal groups "
+                         "of 2 to 16 beats. Keep or author a meter map instead.")
+    return MeterChange(0, spans[0], denominator), len(spans)
+
+
+def review_downbeats(project, clip, asset, samples, quarter, bar, estimates, *, ticks=None, meter=None):
     from .beat_grid import MAX_EVENTS
 
     require_int(bar, "score bar", 1, MAX_BAR)
-    meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+    meter = meter or MeterMap(project.meter_changes, project.ticks_per_beat)
     ppq = project.ticks_per_beat
     if ticks is None:
         if meter.quarter_at_bar(bar, ppq) != quarter:

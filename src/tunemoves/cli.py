@@ -55,6 +55,8 @@ def _parser() -> argparse.ArgumentParser:
             phase.add_argument("--project-bar", type=int, help="One-based authored bar for a reported downbeat")
             grid.add_argument("--notated-beats", action="store_true",
                               help="Fit authored beat units instead of quarters; requires --project-bar")
+            grid.add_argument("--suggest-meter-unit", type=int, choices=(2, 4, 8, 16),
+                              help="Review a constant meter using this beat denominator; requires --project-bar")
         if name == "beat-grid-apply":
             grid.add_argument("--expected-preview", required=True)
             grid.add_argument("--output", type=Path, required=True)
@@ -353,7 +355,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 result, command = preview_grid(project, args.track, args.clip, evidence,
                                                args.candidate, args.start_index, args.project_beat,
-                                               project_bar=args.project_bar, notated_beats=args.notated_beats)
+                                               project_bar=args.project_bar, notated_beats=args.notated_beats,
+                                               suggest_meter_unit=args.suggest_meter_unit)
                 if args.command == "beat-grid-review":
                     _output(result)
                 else:

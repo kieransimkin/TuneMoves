@@ -73,7 +73,7 @@ def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project
     }
 
 
-def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples, bar):
+def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples, bar, *, meters=None):
     """Fit consecutive report events to authored beat starts, in MIDI clock units."""
     from itertools import islice
 
@@ -83,7 +83,7 @@ def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples,
     require_int(bar, "score bar", 1, MAX_BAR)
     times = _source_times(project, track_id, clip_id, source_sha256, source_samples)
     ppq = project.ticks_per_beat
-    meter = MeterMap(project.meter_changes, ppq)
+    meter = MeterMap(project.meter_changes if meters is None else meters, ppq)
     start = meter.bar_start(bar)
     # A notated beat is never wider than four quarters. The list stays
     # bounded even for dense meter changes or very long projects.
@@ -139,17 +139,29 @@ def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples,
 
 
 def plan_review(project, command):
-    from .downbeats import review_downbeats
+    from .downbeats import review_downbeats, suggest_constant_meter
+    from .meter import MeterMap
 
     if ("anchor_bar" in command) != ("downbeat_source_samples" in command):
         raise ValueError("A reviewed downbeat requires both a score bar and source estimates.")
     args = (project, command["track_id"], command["clip_id"],
             command["source_sha256"], command["source_samples"])
     notated = "beat_unit" in command
+    meters = suggestion = None
+    if "suggest_meter_unit" in command:
+        if not notated or "anchor_bar" not in command:
+            raise ValueError("A meter suggestion requires a reported downbeat, a score bar and notated fitting.")
+        _source_times(*args)
+        clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
+        proposed, groups = suggest_constant_meter(clip, asset, command["source_samples"],
+                                                  command["downbeat_source_samples"], command["suggest_meter_unit"])
+        meters = [proposed]
+        suggestion = {"numerator": proposed.numerator, "denominator": proposed.denominator,
+                      "complete_groups": groups, "replaces_entire_meter_map": True}
     if notated:
         if command["beat_unit"] != "notated" or "anchor_bar" not in command or "project_beat" in command:
             raise ValueError("Notated beat fitting requires a score bar instead of a quarter index.")
-        changes, summary, ticks = plan_notated_grid(*args, command["anchor_bar"])
+        changes, summary, ticks = plan_notated_grid(*args, command["anchor_bar"], meters=meters)
     else:
         changes, summary = plan_grid(*args, command["project_beat"])
         ticks = None
@@ -157,8 +169,11 @@ def plan_review(project, command):
         clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
         summary["downbeat_review"] = review_downbeats(
             project, clip, asset, command["source_samples"], command.get("project_beat"),
-            command["anchor_bar"], command["downbeat_source_samples"], ticks=ticks)
-    return changes, summary
+            command["anchor_bar"], command["downbeat_source_samples"], ticks=ticks,
+            meter=MeterMap(meters, project.ticks_per_beat) if meters is not None else None)
+    if suggestion is not None:
+        summary["meter_suggestion"] = suggestion
+    return changes, summary, meters
 
 
 def apply_grid(project, command):
@@ -168,8 +183,10 @@ def apply_grid(project, command):
         raise ValueError("Invalid StemLab report digest.")
     if not isinstance(detector, str) or not detector.strip() or len(detector) > 256:
         raise ValueError("Invalid beat detector label.")
-    changes, summary = plan_review(project, command)
+    changes, summary, meters = plan_review(project, command)
     project.tempo_changes = changes
+    if meters is not None:
+        project.meter_changes = meters
     project.metadata["reviewed_beat_grid"] = {
         "origin": "StemLab estimated grid reviewed by user",
         "detector": detector,
