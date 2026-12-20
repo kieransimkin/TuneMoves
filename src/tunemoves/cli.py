@@ -50,7 +50,9 @@ def _parser() -> argparse.ArgumentParser:
         if name != "beat-grid-candidates":
             grid.add_argument("--candidate", type=int, required=True, help="Zero-based candidate index")
             grid.add_argument("--start-index", type=int, required=True, help="Zero-based source event index")
-            grid.add_argument("--project-beat", type=int, required=True, help="Zero-based project quarter index")
+            phase = grid.add_mutually_exclusive_group(required=True)
+            phase.add_argument("--project-beat", type=int, help="Zero-based project quarter index")
+            phase.add_argument("--project-bar", type=int, help="One-based authored bar for a reported downbeat")
         if name == "beat-grid-apply":
             grid.add_argument("--expected-preview", required=True)
             grid.add_argument("--output", type=Path, required=True)
@@ -333,18 +335,23 @@ def main(argv: list[str] | None = None) -> int:
                      "ticks_per_beat": project.ticks_per_beat, "tracks": lanes})
         elif args.command in {"beat-grid-candidates", "beat-grid-review", "beat-grid-apply"}:
             from .core.commands import ProjectSession
-            from .integrations.stemlab_beat_grid import preview_grid, read_evidence
+            from .core.beat_grid import locked_clip
+            from .integrations.stemlab_beat_grid import candidate_anchors, preview_grid, read_evidence
 
             project = load_project(args.project)
             evidence = read_evidence(project, args.track, args.clip, args.report)
             if args.command == "beat-grid-candidates":
+                clip, asset = locked_clip(project, args.track, args.clip)
                 _output({"estimated": True, "candidates": [
-                    {"index": index, "label": candidate.label, "source_samples": candidate.samples}
+                    {"index": index, "label": candidate.label, "source_samples": candidate.samples,
+                     "downbeat_anchors": [{"event_index": beat, "downbeat_source_sample": estimate}
+                                           for beat, estimate in candidate_anchors(clip, asset, candidate).items()]}
                     for index, candidate in enumerate(evidence.candidates)
                 ]})
             else:
                 result, command = preview_grid(project, args.track, args.clip, evidence,
-                                               args.candidate, args.start_index, args.project_beat)
+                                               args.candidate, args.start_index, args.project_beat,
+                                               project_bar=args.project_bar)
                 if args.command == "beat-grid-review":
                     _output(result)
                 else:

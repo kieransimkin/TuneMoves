@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Reviewed downbeat placement
+
+- Use source-bound candidate estimates only. Pair an accepted downbeat with
+  a nearby candidate beat and anchor it to an authored quarter-aligned bar.
+- Show disagreement and retain review provenance; do not auto-edit meter or
+  treat detector output as ground truth. Mark counts historical after meter edits.
+
 ## 2026-12-20 - Authored meter
 
 - Start a new bar at each explicit time-signature change, counting any

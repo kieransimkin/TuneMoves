@@ -577,12 +577,19 @@ def _execute(project: Project, command: dict) -> None:
     elif kind == "apply_reviewed_beat_grid":
         from .beat_grid import apply_grid
         _shape(command, {"type", "track_id", "clip_id", "source_sha256", "source_samples",
-                         "project_beat", "detector", "report_sha256"})
+                         "project_beat", "detector", "report_sha256"},
+               {"anchor_bar", "downbeat_source_samples"})
         apply_grid(project, command)
     elif kind == "set_meter_map":
         from .meter import authored_changes
         _shape(command, {"type", "changes"})
-        project.meter_changes = authored_changes(command["changes"], project.ticks_per_beat)
+        meters = authored_changes(command["changes"], project.ticks_per_beat)
+        provenance = project.metadata.get("reviewed_beat_grid")
+        if meters != project.meter_changes and isinstance(provenance, dict):
+            review = provenance.get("downbeat_review")
+            if isinstance(review, dict):
+                review["meter_changed_after_review"] = True
+        project.meter_changes = meters
     elif kind == "set_tempo":
         _shape(command, {"type", "tick"}, {"bpm", "microseconds_per_beat"})
         tick = require_int(command["tick"], "tempo tick", 0)

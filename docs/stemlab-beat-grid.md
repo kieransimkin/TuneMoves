@@ -39,8 +39,28 @@ The supported formats are StemLab schema 1 rhythm evidence and comparison JSON.
 Raw model outputs are not imported. A saved-model entry in a comparison needs
 a source digest declared by the detector; this is a match to the retained WAV,
 not an independent guarantee that the detector output is correct. Cross-source
-comparison shifts and downbeat claims are ignored. No report-supplied path is
-opened.
+comparison shifts are ignored. No report-supplied path is opened.
+
+## Review a reported downbeat
+
+If your saved StemLab BeatResult is already bound to the reference WAV by its
+detector, include it in the comparison with
+`stemlab compare-beats --model-result "model=beat-result.json" --output rhythm.json`.
+A classical audio-only report normally has no downbeat estimates and retains
+the manual quarter workflow.
+
+Choose that candidate and enable **Place a reported downbeat at a score bar**.
+Choose the reported event and an existing one-based score bar. An anchor
+must match a unique candidate beat within 60 ms (the beat timestamp, not the
+separate downbeat timestamp, is fitted). The target bar must start at a whole
+quarter, because this workflow interprets the candidate beat spacing as
+quarters. The earlier lead-in is not fitted to earlier detections.
+
+The preview counts agreeing, off-bar and unmatched estimates, and authored
+bar starts in the fitted interval lacking a reported match. Compare the two
+auditions and listen for phrasing before committing. TuneMoves neither infers
+nor changes meter. Applied review counts are historical if you edit the meter
+afterward.
 
 ## CLI
 
@@ -52,6 +72,10 @@ tunemoves beat-grid-candidates project.json rhythm.json --track TRACK --clip CLI
 tunemoves beat-grid-review project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1
 tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1 --expected-preview SHA --output reviewed.json
 ```
+
+For reported-downbeat placement, pick an `event_index` from the candidate's
+`downbeat_anchors` and pass it as `--start-index`. Replace `--project-beat`
+with `--project-bar BAR` in both review and apply.
 
 Use the returned `preview_sha256` as `SHA`. A changed project, report, candidate
 or phase requires a new preview. Apply writes only a new project file.

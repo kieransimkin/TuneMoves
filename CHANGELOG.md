@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - reviewed downbeat placement
+
+- Align a source-bound StemLab downbeat estimate to a chosen authored bar,
+  surface disagreements before applying, and keep the existing meter intact.
+
 ## Unreleased - authored time signatures
 
 - Stage and apply a mixed-meter map as one undoable desktop or CLI edit.

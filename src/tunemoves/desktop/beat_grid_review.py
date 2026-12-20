@@ -2,12 +2,13 @@
 from fractions import Fraction
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
 
 from tunemoves.core.beat_grid import locked_clip
+from tunemoves.core.downbeats import MAX_BAR
 from tunemoves.core.meter import MeterMap
 from tunemoves.desktop.beat_audition import BeatAuditionControls
-from tunemoves.integrations.stemlab_beat_grid import preview_grid
+from tunemoves.integrations.stemlab_beat_grid import candidate_anchors, preview_grid
 
 
 class BeatGridDialog(QDialog):
@@ -38,6 +39,13 @@ class BeatGridDialog(QDialog):
         self.quarter.setRange(0, 1_000_000)
         layout.addRow("First source event (0-based)", self.event)
         layout.addRow("Project quarter index (0 is time zero)", self.quarter)
+        self.bar_mode = QCheckBox("Place a reported downbeat at a score bar")
+        self.downbeat = QComboBox()
+        self.bar = QSpinBox(minimum=1, maximum=MAX_BAR)
+        self.layout_form = layout
+        layout.addRow(self.bar_mode)
+        layout.addRow("Estimated downbeat", self.downbeat)
+        layout.addRow("Score bar (1-based)", self.bar)
         self.meter_label = QLabel()
         layout.addRow("Score position", self.meter_label)
         self.summary = QLabel()
@@ -56,10 +64,24 @@ class BeatGridDialog(QDialog):
         self.candidate.currentIndexChanged.connect(self.select_candidate)
         self.event.valueChanged.connect(self.refresh)
         self.quarter.valueChanged.connect(self.refresh)
+        self.bar_mode.toggled.connect(self.switch_anchor_mode)
+        self.downbeat.currentIndexChanged.connect(self.refresh)
+        self.bar.valueChanged.connect(self.refresh)
         self.select_candidate()
 
     def select_candidate(self):
-        samples = self.evidence.candidates[self.candidate.currentIndex()].samples
+        candidate = self.evidence.candidates[self.candidate.currentIndex()]
+        samples = candidate.samples
+        self.downbeat.blockSignals(True)
+        self.downbeat.clear()
+        anchors = candidate_anchors(self.clip, self.asset, candidate)
+        for index, sample in anchors.items():
+            self.downbeat.addItem(f"Source event {index} at {sample / self.asset.sample_rate:.3f} s", index)
+        self.downbeat.blockSignals(False)
+        self.bar_mode.setEnabled(bool(anchors))
+        self.bar_mode.setToolTip("" if anchors else "This grid has no usable source-bound downbeat estimates.")
+        if not anchors:
+            self.bar_mode.setChecked(False)
         first = next((i for i, sample in enumerate(samples) if sample >= self.clip.source_start), 0)
         self.event.setRange(0, len(samples) - 1)
         self.event.setValue(first)
@@ -67,31 +89,59 @@ class BeatGridDialog(QDialog):
                                                              self.asset.sample_rate)
         suggested = round(self.project.tempo_map.to_tick(max(seconds, 0)) / self.project.ticks_per_beat)
         self.quarter.setValue(max(int(seconds > 0), suggested))
+        self.switch_anchor_mode()
+
+    def switch_anchor_mode(self):
+        active = self.bar_mode.isChecked()
+        self.event.setEnabled(not active)
+        self.quarter.setEnabled(not active)
+        self.layout_form.setRowVisible(self.downbeat, active)
+        self.layout_form.setRowVisible(self.bar, active)
+        if active and self.downbeat.currentData() is not None:
+            samples = self.evidence.candidates[self.candidate.currentIndex()].samples
+            seconds = self.clip.sample_anchor.seconds + Fraction(
+                samples[self.downbeat.currentData()] - self.clip.source_start, self.asset.sample_rate)
+            tick = self.project.tempo_map.tick_fraction(seconds)
+            guess = self.meter.position(tick).bar
+            self.bar.setValue(max(2 if seconds > 0 else 1, guess))
         self.refresh()
 
     def refresh(self):
-        position = self.meter.position(self.quarter.value() * self.project.ticks_per_beat)
+        active = self.bar_mode.isChecked()
+        tick = self.meter.bar_start(self.bar.value()) if active else self.quarter.value() * self.project.ticks_per_beat
+        position = self.meter.position(tick)
         extra = f" + {position.beat_fraction}" if position.beat_fraction else ""
         self.meter_label.setText(f"Bar {position.bar}, beat {position.beat}{extra} "
                                  f"({position.numerator}/{position.denominator})")
         self.command = None
+        source_index = self.downbeat.currentData() if active else self.event.value()
         try:
+            if source_index is None:
+                raise ValueError("Select a downbeat estimate first.")
             preview, self.command = preview_grid(self.project, self.track_id, self.clip_id, self.evidence,
-                                                 self.candidate.currentIndex(), self.event.value(),
-                                                 self.quarter.value(), fingerprint=False)
+                                                 self.candidate.currentIndex(), source_index,
+                                                 None if active else self.quarter.value(), fingerprint=False,
+                                                 project_bar=self.bar.value() if active else None)
         except ValueError as error:
             self.summary.setText(str(error))
         else:
             lead = preview["lead_in_bpm"]
             lead_text = f" Lead-in: {lead:g} BPM." if lead is not None else ""
+            downbeats = preview.get("downbeat_review")
+            review_text = ""
+            if downbeats:
+                review_text = (f' {downbeats["aligned_bar_starts"]}/{downbeats["reported_downbeats"]} reported '
+                               f'downbeats align; {downbeats["off_bar_estimates"]} off-bar, '
+                               f'{downbeats["unmatched_estimates"]} unmatched, '
+                               f'{downbeats["authored_bar_starts_without_match"]} bar starts without a match.')
             self.summary.setText(
                 f'{preview["beats"]} beats from {preview["first_project_seconds"]:.3f} s to '
                 f'{preview["last_project_seconds"]:.3f} s, {preview["minimum_bpm"]:g} to '
-                f'{preview["maximum_bpm"]:g} BPM.{lead_text} After the last event, the last tempo holds.'
+                f'{preview["maximum_bpm"]:g} BPM.{lead_text} After the last event, the last tempo holds.{review_text}'
             )
         self.apply_button.setEnabled(self.command is not None)
         samples = self.evidence.candidates[self.candidate.currentIndex()].samples
-        sample = samples[self.event.value()] if self.event.value() < len(samples) else None
+        sample = samples[source_index] if source_index is not None and source_index < len(samples) else None
         if sample is not None and not self.clip.source_start <= sample < self.clip.source_end:
             sample = None
         self.audition.bind_selection(sample, self.command)

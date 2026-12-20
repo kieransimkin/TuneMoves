@@ -50,6 +50,19 @@ class MeterMap:
         beats, fraction = divmod(remainder, 1)
         return BarPosition(self.bars[index] + bars, beats + 1, fraction, meter.numerator, meter.denominator)
 
+    def bar_start(self, bar):
+        """Resolve a one-based authored bar number on the exact tick grid."""
+        require_int(bar, "score bar", 1)
+        index = bisect_right(self.bars, bar) - 1
+        return self.starts[index] + (bar - self.bars[index]) * self.units[index] * self.changes[index].numerator
+
+    def quarter_at_bar(self, bar, ppq):
+        quarter, remainder = divmod(self.bar_start(bar), ppq)
+        if remainder:
+            raise ValueError("That bar starts between quarter notes. Choose a quarter-aligned bar "
+                             "or use the manual quarter-note workflow.")
+        return quarter
+
     def beats(self, start, end):
         """Yield (exact PPQ tick, is_bar_start) within a half-open tick window."""
         start = _fraction(start, "meter window start")

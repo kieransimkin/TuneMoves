@@ -79,6 +79,14 @@ def apply_grid(project, command):
     changes, summary = plan_grid(project, command["track_id"], command["clip_id"],
                                  command["source_sha256"], command["source_samples"],
                                  command["project_beat"])
+    if ("anchor_bar" in command) != ("downbeat_source_samples" in command):
+        raise ValueError("A reviewed downbeat requires both a score bar and source estimates.")
+    if "anchor_bar" in command:
+        from .downbeats import review_downbeats
+        clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
+        summary["downbeat_review"] = review_downbeats(
+            project, clip, asset, command["source_samples"], command["project_beat"],
+            command["anchor_bar"], command["downbeat_source_samples"])
     project.tempo_changes = changes
     project.metadata["reviewed_beat_grid"] = {
         "origin": "StemLab estimated grid reviewed by user",

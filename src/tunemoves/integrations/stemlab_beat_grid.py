@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 
 from tunemoves.core.beat_grid import MAX_EVENTS, locked_clip, plan_grid
+from tunemoves.core.downbeats import MAX_BAR, anchor_choices, estimates_for_span, review_downbeats
+from tunemoves.core.meter import MeterMap
 from tunemoves.core.timing import require_int
 
 MAX_REPORT_BYTES = 16 * 1024 * 1024
@@ -29,6 +31,7 @@ class Candidate:
     detector: str
     label: str
     samples: tuple[int, ...]
+    downbeats: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,22 @@ class Evidence:
     digest: str
     source_sha256: str
     candidates: tuple[Candidate, ...]
+
+
+def _samples(values, asset, minimum):
+    if (not isinstance(values, list) or not minimum <= len(values) <= MAX_EVENTS
+            or any(type(t) not in (int, float) for t in values)):
+        return ()
+    try:
+        positions = tuple(Fraction(str(t)) * asset.sample_rate for t in values)
+        if positions[0] < 0 or positions[-1] >= asset.frames:
+            return ()
+        samples = tuple(round(position) for position in positions)
+    except (ValueError, OverflowError):
+        return ()
+    if samples[-1] >= asset.frames or any(a >= b for a, b in zip(samples, samples[1:])):
+        return ()
+    return samples
 
 
 def read_evidence(project, track_id, clip_id, report, *, check=None):
@@ -85,23 +104,15 @@ def read_evidence(project, track_id, clip_id, report, *, check=None):
                 continue
             detector = hypothesis.get("detector")
             grid = hypothesis.get("grid_seconds")
-            if (not isinstance(detector, str) or not detector.strip() or len(detector) > 256
-                    or not isinstance(grid, list) or not 3 <= len(grid) <= MAX_EVENTS):
+            if not isinstance(detector, str) or not detector.strip() or len(detector) > 256:
                 continue
-            try:
-                if any(type(t) not in (int, float) for t in grid):
-                    continue
-                positions = tuple(Fraction(str(t)) * asset.sample_rate for t in grid)
-                if positions[0] < 0 or positions[-1] >= asset.frames:
-                    continue
-                samples = tuple(round(position) for position in positions)
-            except (ValueError, OverflowError):
+            samples = _samples(grid, asset, 3)
+            if not samples:
                 continue
-            if samples[0] < 0 or samples[-1] >= asset.frames or any(a >= b for a, b in zip(samples, samples[1:])):
-                continue
+            downbeats = _samples(hypothesis.get("downbeats"), asset, 1)
             feature = str(hypothesis.get("feature", ""))[:120]
             label = f"{str(source.get('name', 'Source'))[:100]} / {detector} / {feature}"
-            candidates.append(Candidate(detector, label, samples))
+            candidates.append(Candidate(detector, label, samples, downbeats))
             if len(candidates) > 256:
                 raise ValueError("Too many matching beat grid candidates (limit 256).")
     if not candidates:
@@ -110,7 +121,13 @@ def read_evidence(project, track_id, clip_id, report, *, check=None):
     return Evidence(hashlib.sha256(data).hexdigest(), asset.sha256, tuple(candidates))
 
 
-def preview_grid(project, track_id, clip_id, evidence, index, start_index, project_beat, *, fingerprint=True):
+def candidate_anchors(clip, asset, candidate):
+    return anchor_choices(candidate.samples, candidate.downbeats, clip.source_start,
+                          clip.source_end, asset.sample_rate)
+
+
+def preview_grid(project, track_id, clip_id, evidence, index, start_index, project_beat, *,
+                 fingerprint=True, project_bar=None):
     clip, asset = locked_clip(project, track_id, clip_id)
     if evidence.source_sha256 != asset.sha256:
         raise ValueError("The verified report is bound to a different WAV.")
@@ -120,6 +137,14 @@ def preview_grid(project, track_id, clip_id, evidence, index, start_index, proje
     if not clip.source_start <= candidate.samples[start_index] < clip.source_end:
         raise ValueError("The first reviewed event must lie inside the selected clip trim.")
     samples = [sample for sample in candidate.samples[start_index:] if sample < clip.source_end]
+    if project_bar is not None:
+        if project_beat is not None:
+            raise ValueError("Choose a score bar or a manual quarter, not both.")
+        require_int(project_bar, "score bar", 1, MAX_BAR)
+        if start_index not in candidate_anchors(clip, asset, candidate):
+            raise ValueError("Choose a source event that uniquely matches a reported downbeat within 60 ms.")
+        meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+        project_beat = meter.quarter_at_bar(project_bar, project.ticks_per_beat)
     command = {"type": "apply_reviewed_beat_grid", "track_id": track_id, "clip_id": clip_id,
                "source_sha256": asset.sha256, "source_samples": samples, "project_beat": project_beat,
                "report_sha256": evidence.digest, "detector": candidate.detector}
@@ -127,6 +152,11 @@ def preview_grid(project, track_id, clip_id, evidence, index, start_index, proje
     result = {**summary, "candidate": index, "detector": candidate.label, "first_event_index": start_index,
               "first_source_sample": samples[0], "project_quarter_index": project_beat,
               "tempo_changes": len(changes), "report_sha256": evidence.digest}
+    if project_bar is not None:
+        estimates = estimates_for_span(candidate.downbeats, samples, clip, asset.sample_rate)
+        result["downbeat_review"] = review_downbeats(project, clip, asset, samples, project_beat,
+                                                      project_bar, estimates)
+        command.update(anchor_bar=project_bar, downbeat_source_samples=estimates)
     if fingerprint:
         body = json.dumps([project.to_dict(), command, result], sort_keys=True, separators=(",", ":"),
                           allow_nan=False).encode("utf-8")
