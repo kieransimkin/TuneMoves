@@ -124,6 +124,7 @@ class AudioClip:
     fade_out: int = 0
     gain_db: float = 0.0
     label: str = "Audio"
+    generated_take: dict | None = None
 
     @property
     def frames(self):
@@ -145,8 +146,17 @@ class AudioClip:
         if not isinstance(self.label, str) or not self.label.strip() or len(self.label) > 512:
             raise ValueError("Clip label must be nonempty text of at most 512 characters.")
 
+        if self.generated_take is not None:
+            from .takes import normalize_origin
+
+            if normalize_origin(self.generated_take)["audio_sha256"] != asset.sha256:
+                raise ValueError("Generated clip origin does not match its source.")
+
     def to_dict(self):
-        return asdict(self)
+        result = asdict(self)
+        if self.generated_take is None:
+            result.pop("generated_take")
+        return result
 
     @classmethod
     def from_dict(cls, data):
@@ -240,6 +250,33 @@ def apply_arrangement(project, command):
     if track is None:
         raise ValueError("Unknown audio track ID.")
     clips = track_clips(track)
+    if kind == "move_audio_clip":
+        _exact(command, {"type", "track_id", "clip_id", "target_track_id"}, {"start_tick"})
+        target = next((t for t in project.tracks if t.id == command["target_track_id"]), None)
+        if target is None or CLIPS not in target.metadata or target is track:
+            raise ValueError("Choose a different audio track for this clip.")
+        index = next((i for i, c in enumerate(clips) if c.id == command["clip_id"]), None)
+        if index is None:
+            raise ValueError("Unknown audio clip ID.")
+        clip = clips[index]
+        start = require_int(command.get("start_tick", clip.start_tick), "clip start tick", 0, 2**53 - 1)
+        moved = replace(clip, start_tick=start)
+        asset = audio_assets(project)[clip.asset_id]
+        # Legacy takes recorded origin on their initial track. Copy it only
+        # when it describes this exact audio; never ascribe it to another clip.
+        if moved.generated_take is None:
+            from .takes import ORIGIN, normalize_origin
+
+            old = track.metadata.get(ORIGIN)
+            if isinstance(old, dict) and old.get("audio_sha256") == asset.sha256:
+                moved = replace(moved, generated_take=normalize_origin(old))
+        moved.validate(asset)
+        if moved.end_seconds(project.tempo_map, asset) > 604800:
+            raise ValueError("The moved clip must end within seven days.")
+        clips.pop(index)
+        track.metadata[CLIPS] = [item.to_dict() for item in clips]
+        target.metadata[CLIPS] = [item.to_dict() for item in track_clips(target)] + [moved.to_dict()]
+        return
     if kind == "add_audio_clip":
         _exact(command, {"type", "track_id", "clip"}, {"asset"})
         if "asset" in command:

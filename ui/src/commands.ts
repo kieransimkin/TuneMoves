@@ -4,7 +4,7 @@ export type NoteReference = { track_id: string; note_id: string };
 export type NoteChanges = Partial<Pick<EditableNoteItem, "start_tick" | "end_tick" | "pitch" | "velocity" | "release_velocity" | "channel">>;
 export type ProjectCommand =
   | { type: "undo" | "redo" }
-  | { type: "add_track"; name: string }
+  | { type: "add_track" | "add_audio_track"; name: string }
   | { type: "rename_track"; track_id: string; name: string }
   | { type: "remove_track"; track_id: string }
   | { type: "split_track_channels"; track_id: string }
@@ -15,6 +15,7 @@ export type ProjectCommand =
   | { type: "quantize"; selection: NoteReference[]; grid_ticks: number; mode: "start" | "both" }
   | { type: "set_tempo"; tick: number; bpm: number }
   | { type: "update_audio_clip"; track_id: string; clip_id: string; changes: Partial<Omit<ClipEditData, "sample_rate" | "source_frames"> & { label: string }> }
+  | { type: "move_audio_clip"; track_id: string; clip_id: string; target_track_id: string; start_tick?: number }
   | { type: "remove_audio_clip"; track_id: string; clip_id: string }
   | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean };
 export interface CommandEnvelope { request_id: string; project_id: string; session_id: string; expected_revision: number; command: ProjectCommand }

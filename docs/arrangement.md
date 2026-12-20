@@ -45,7 +45,13 @@ the start so the far edge stays in place to within score-tick precision.
 Trims that would overlap the fades shorten them proportionally. Use arrow keys
 on a focused body or edge for small moves (Shift for fine moves), or press
 Escape while dragging to discard the preview. A drag commits one undo step
-on release and never moves the clip to a different lane.
+on release. Use **Add audio track** to make a destination, then drag the clip
+body onto the highlighted audio lane. Dragging horizontally in the same gesture
+also updates the start. MIDI lanes are not valid destinations. To move without
+changing start time, use **Destination audio track** and **Move clip to track**
+in the inspector. The original clip identity, source WAV and generated-take
+provenance travel with the clip. Track-level mixer settings belong to the
+destination; clip gain, trim and fades stay with the clip.
 
 ### Non-destructive CLI edits
 
@@ -123,7 +129,7 @@ rendering; the arrangement duration still includes the authored clip ends.
 
 ## Remaining gates
 
-Cross-track clip moves and dedicated audio track menus,
+Additional audio track menus,
 waveform display from Stemlab, recording, sample-anchored clips,
 production resampling, insert effects, buses, automation, pan, freeze, persistent
 history and native Windows/macOS interactive qualification remain open. Native

@@ -8,8 +8,9 @@ interface Drag {
   pointer: number; revision: number; kind: ClipGesture; clip: AudioClipBlock; initialX: number; target: HTMLButtonElement;
 }
 
-export function AudioClipLane({ lane, project, duration, enabled, interactive, selected, select, send }: {
+export function AudioClipLane({ lane, project, duration, enabled, interactive, selected, select, send, dropTrack, setDropTrack }: {
   lane: ProjectLane; project: ProjectSnapshot; duration: number; enabled: boolean; interactive: boolean;
+  dropTrack: string | null; setDropTrack: (id: string | null) => void;
   selected?: string; select: (id: string) => void; send: (command: ProjectCommand) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
@@ -21,6 +22,7 @@ export function AudioClipLane({ lane, project, duration, enabled, interactive, s
     const current = drag.current;
     drag.current = null;
     setPreview(null);
+    setDropTrack(null);
     if (current?.target.hasPointerCapture(current.pointer)) current.target.releasePointerCapture(current.pointer);
   }
 
@@ -42,9 +44,17 @@ export function AudioClipLane({ lane, project, duration, enabled, interactive, s
     return Math.abs(offset) < 2 ? 0 : offset * axis / geometry.width;
   }
 
+  function dropTarget(event: PointerEvent<HTMLButtonElement>): string | null {
+    const id = document.elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-tm-audio-track]")?.dataset.tmAudioTrack;
+    return id && project.lanes.some(other => other.id === id && other.audio_track) ? id : null;
+  }
+
   function move(event: PointerEvent<HTMLButtonElement>) {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
+    const target = current.kind === "move" && enabled && current.revision === project.revision ? dropTarget(event) : null;
+    setDropTrack(target && target !== lane.id ? target : null);
     const value = current.revision === project.revision && enabled && clipGesture(project, current.clip, current.kind, delta(event, current));
     setPreview(value ? { id: current.clip.id, revision: project.revision, value } : null);
   }
@@ -52,9 +62,15 @@ export function AudioClipLane({ lane, project, duration, enabled, interactive, s
   function finish(event: PointerEvent<HTMLButtonElement>, cancelled = false) {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
-    const value = !cancelled && current.revision === project.revision && enabled && clipGesture(project, current.clip, current.kind, delta(event, current));
+    const valid = !cancelled && current.revision === project.revision && enabled;
+    const target = valid && current.kind === "move" ? dropTarget(event) : lane.id;
+    const value = valid && target && clipGesture(project, current.clip, current.kind, delta(event, current));
     stop();
-    if (value) send(gestureCommand(lane.id, current.clip.id, value));
+    if (valid && target && target !== lane.id) {
+      const tick = value ? value.changes.start_tick : undefined;
+      send({ type: "move_audio_clip", track_id: lane.id, clip_id: current.clip.id,
+        target_track_id: target, ...(tick === undefined ? {} : { start_tick: tick }) });
+    } else if (value) send(gestureCommand(lane.id, current.clip.id, value));
   }
 
   function key(event: KeyboardEvent<HTMLButtonElement>, clip: AudioClipBlock, kind: ClipGesture) {
@@ -81,7 +97,7 @@ export function AudioClipLane({ lane, project, duration, enabled, interactive, s
     };
   }
 
-  return <div ref={track} className="tm-audio-lane">
+  return <div ref={track} data-tm-audio-track={lane.id} className={`tm-audio-lane${dropTrack === lane.id ? " tm-drop-track" : ""}`}>
     {lane.audio_clips?.map(clip => {
       const shown = preview?.id === clip.id && preview.revision === project.revision ? preview.value : clip;
       const editable = interactive && !!clip.edit;

@@ -131,3 +131,48 @@ def test_native_import_action_uses_single_revision(take, tmp_path, monkeypatch):
 
     monkeypatch.setattr(QApplication, "exec", exercise)
     assert desktop_main([str(original)]) == 0
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cross_track_preserves_clip_identity_and_generated_origin(take, legacy):
+    from tunemoves.core.arrangement import CLIPS
+    from tunemoves.core.commands import CommandError
+
+    receipt, audio, _ = take
+    wav_before = audio.read_bytes()
+    verified = inspect_take(receipt)
+    session = ProjectSession(new_project("Transfer take"))
+    source = session.apply(verified.import_command(480), expected_revision=0)
+    if legacy:
+        data = source.to_dict()
+        data["tracks"][0]["metadata"][CLIPS][0].pop("generated_take")
+        source = type(source).from_dict(data)
+        session = ProjectSession(source)
+    current = session.apply({"type": "add_track", "name": "MIDI"}, expected_revision=source.revision)
+    current = session.apply({"type": "add_audio_track", "name": "Alternate"},
+                            expected_revision=current.revision)
+    left, midi, right = current.tracks
+    clip, = track_clips(left)
+    cmd = {"type": "move_audio_clip", "track_id": left.id, "clip_id": clip.id,
+           "target_track_id": right.id, "start_tick": 1530}
+    schema = Path(__file__).resolve().parents[1] / "schemas/command.schema.json"
+    Draft202012Validator(json.loads(schema.read_text(encoding="utf-8"))).validate(cmd)
+    for wrong in ({"target_track_id": midi.id}, {"target_track_id": left.id},
+                  {"start_tick": 2**53 - 1}, {"start_tick": -1}):
+        with pytest.raises((CommandError, ValueError)):
+            session.apply({**cmd, **wrong}, expected_revision=current.revision)
+        assert session.project.to_dict() == current.to_dict()
+    with pytest.raises(RevisionConflictError):
+        session.apply(cmd, expected_revision=current.revision - 1)
+    moved = session.apply(cmd, expected_revision=current.revision)
+    assert moved.revision == current.revision + 1
+    assert moved.assets == current.assets and track_clips(moved.tracks[0]) == []
+    assert CLIPS in moved.tracks[0].metadata
+    moved_clip, = track_clips(moved.tracks[2])
+    assert moved_clip.to_dict() == {**clip.to_dict(), "start_tick": 1530,
+                                   "generated_take": verified.origin}
+    assert "generated_take" not in project_snapshot(moved)["lanes"][2]["audio_clips"][0]
+    undone = session.undo(expected_revision=moved.revision)
+    assert track_clips(undone.tracks[0]) == [clip] and not track_clips(undone.tracks[2])
+    assert track_clips(session.redo(expected_revision=undone.revision).tracks[2]) == [moved_clip]
+    assert audio.read_bytes() == wav_before

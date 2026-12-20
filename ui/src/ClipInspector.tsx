@@ -7,6 +7,8 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
   select: (id: string) => void; send: (command: ProjectCommand) => void; error: (message: string) => void;
 }) {
   const edit = clip?.edit;
+  const destinations = project.lanes.filter(other => other.audio_track && other.id !== lane.id);
+  const [destination, setDestination] = useState("");
   const [beat, setBeat] = useState(String(edit ? edit.start_tick / project.ticks_per_beat : 0));
   const [first, setFirst] = useState(String(edit?.source_start ?? 0));
   const [last, setLast] = useState(String(edit?.source_end ?? 0));
@@ -52,6 +54,17 @@ export function ClipInspector({ project, lane, clip, enabled, select, send, erro
             type: "remove_audio_clip", track_id: lane.id, clip_id: clip.id,
           })}>Remove clip</button></div>
       </fieldset>
+    </form>}
+    {clip && edit && destinations.length > 0 && <form className="inline-form clip-form" onSubmit={event => {
+      event.preventDefault();
+      if (enabled && destinations.some(other => other.id === destination)) send({
+        type: "move_audio_clip", track_id: lane.id, clip_id: clip.id, target_track_id: destination,
+      });
+    }}>
+      <label>Destination audio track <select value={destination} onChange={event => setDestination(event.target.value)} disabled={!enabled}>
+        <option value="">Choose a track</option>
+        {destinations.map(other => <option key={other.id} value={other.id}>{other.title}</option>)}
+      </select></label><button type="submit" disabled={!enabled || !destination}>Move clip to track</button>
     </form>}
     <p className="panel-help">{edit
       ? "Start follows the tempo map. Source trims and fades use samples and never stretch or rewrite the WAV. You can undo every edit."

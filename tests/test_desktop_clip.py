@@ -76,6 +76,8 @@ def test_packaged_clip_editor_moves_trims_removes_and_undoes(take, tmp_path, mon
             wait_for(lambda: window.controller.session.revision == project.revision + 2)
             assert not track_clips(window.controller.project.tracks[0])
             wait_for(lambda: js("document.querySelector('#clip-heading')?.textContent") == "No clips on this track")
+            wait_for(lambda: js("""[...document.querySelectorAll('button')]
+                .some(b=>b.textContent==='Undo' && !b.disabled)"""))
             assert js("""[...document.querySelectorAll('button')].find(b=>b.textContent==='Undo').click();true""")
             wait_for(lambda: window.controller.session.revision == project.revision + 3)
             assert track_clips(window.controller.project.tracks[0]) == [edited]
@@ -109,7 +111,7 @@ def test_packaged_clip_drag_and_trim_with_qt_pointer(tmp_path, monkeypatch):
     original = audio.read_bytes()
     project = new_project("Real pointer gestures")
     track = Track("Take")
-    project.tracks.append(track)
+    project.tracks.extend((track, Track("MIDI lane")))
     session = ProjectSession(project)
     project = session.apply(import_command(audio, track.id, 480), expected_revision=0)
     path = save_project(project, tmp_path / "gestures.tunemoves.json")
@@ -175,9 +177,57 @@ def test_packaged_clip_drag_and_trim_with_qt_pointer(tmp_path, monkeypatch):
             assert both.start_tick == round(trimmed.start_tick + left * 960)
             assert both.source_start == round((both.start_tick - trimmed.start_tick) * 8000 / 960)
             assert both.source_end == trimmed.source_end
+            wait_for(lambda: js("""[...document.querySelectorAll('button')]
+                .some(b=>b.textContent==='Undo' && !b.disabled)"""))
             assert js("""[...document.querySelectorAll('button')].find(b=>b.textContent==='Undo').click();true""")
             wait_for(lambda: window.controller.session.revision == project.revision + 4)
             assert track_clips(window.controller.project.tracks[0]) == [trimmed]
+
+            def drop_on(selector):
+                boxes = json.loads(js("""(() => {
+                  const body = document.querySelector('.tm-clip-body');
+                  const target = document.querySelector(%s);
+                  const a = body.getBoundingClientRect(), b = target.getBoundingClientRect();
+                  const x = a.x+a.width/2, y = b.y+b.height/2;
+                  const hit = document.elementFromPoint(x,y);
+                  return JSON.stringify([x,a.y+a.height/2,y,hit?.className,innerHeight]);
+                })()""" % json.dumps(selector)))
+                proxy = window.view.focusProxy()
+                start = proxy.mapFrom(window.view, QPoint(round(boxes[0]), round(boxes[1])))
+                end = proxy.mapFrom(window.view, QPoint(round(boxes[0]), round(boxes[2])))
+                base = window.controller.session.revision
+                QTest.mousePress(proxy, Qt.MouseButton.LeftButton, pos=start)
+                QTest.mouseMove(proxy, end, delay=70)
+                QTest.qWait(60)
+                highlighted = js("!!document.querySelector('.tm-drop-track')")
+                if selector.startswith("[data-") and not highlighted:
+                    pytest.fail(str(boxes))
+                assert window.controller.session.revision == base
+                QTest.mouseRelease(proxy, Qt.MouseButton.LeftButton, pos=end)
+                return highlighted
+
+            # A MIDI lane is not a drop target and must not move the clip in time either.
+            assert not drop_on(".rts-lane:has(.rts-title) .rts-track:not(:has(.tm-audio-lane))")
+            QTest.qWait(100)
+            assert window.controller.session.revision == project.revision + 4
+            assert js("""[...document.querySelectorAll('button')]
+              .find(b=>b.textContent==='Add audio track').click();true""")
+            wait_for(lambda: window.controller.session.revision == project.revision + 5)
+            dest = window.controller.project.tracks[-1].id
+            selector = f'[data-tm-audio-track="{dest}"]'
+            wait_for(lambda: js("!!document.querySelector(" + json.dumps(selector) + ")"))
+            assert js("document.querySelector('.timeline-viewport').style.height='620px'; window.scrollBy(0,200); true")
+            assert drop_on(selector)
+            wait_for(lambda: window.controller.session.revision == project.revision + 6)
+            assert not track_clips(window.controller.project.tracks[0])
+            assert track_clips(window.controller.project.tracks[-1]) == [trimmed]
+            wait_for(lambda: js("document.querySelector('.edit-toolbar select').value") == dest)
+            wait_for(lambda: js("""[...document.querySelectorAll('button')]
+                .some(b=>b.textContent==='Undo' && !b.disabled)"""))
+            assert js("""[...document.querySelectorAll('button')].find(b=>b.textContent==='Undo').click();true""")
+            wait_for(lambda: window.controller.session.revision == project.revision + 7)
+            assert track_clips(window.controller.project.tracks[0]) == [trimmed]
+            assert not track_clips(window.controller.project.tracks[-1])
             assert audio.read_bytes() == original and path.read_bytes() == before
         finally:
             window.controller.open(path)

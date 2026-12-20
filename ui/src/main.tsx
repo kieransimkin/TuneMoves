@@ -81,6 +81,9 @@ function App() {
   const pendingRef = useRef<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [clipId, setClipId] = useState("");
+  const selectedClip = useRef("");
+  const chooseClip = (id: string) => { selectedClip.current = id; setClipId(id); };
+  const [dropTrack, setDropTrack] = useState<string | null>(null);
   const [trackId, setTrackId] = useState(demo.lanes[0]?.id ?? "");
   const [audio, setAudio] = useState<AudioSource | null>(null);
   const [mediaLength, setMediaLength] = useState<{ url: string; seconds: number }>();
@@ -105,8 +108,10 @@ function App() {
         const previous = projectRef.current;
         projectRef.current = snapshot; setProject(snapshot);
         if (previous.project_id !== snapshot.project_id || previous.revision !== snapshot.revision || previous.session_id !== snapshot.session_id) { setAudio(null); setSelection(null); }
-        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) { pendingRef.current = null; setPending(null); setClipId(""); }
-        setTrackId(current => snapshot.lanes.some(lane => lane.id === current) ? current : snapshot.lanes[0]?.id ?? "");
+        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) { pendingRef.current = null; setPending(null); chooseClip(""); }
+        setDropTrack(null);
+        const clipTrack = selectedClip.current && snapshot.lanes.find(lane => lane.audio_clips?.some(clip => clip.id === selectedClip.current));
+        setTrackId(current => clipTrack ? clipTrack.id : snapshot.lanes.some(lane => lane.id === current) ? current : snapshot.lanes[0]?.id ?? "");
         setError("");
         setNotice(snapshot.editing.enabled && window.tunemovesNative ? "Project ready. Edits use the desktop project history; save from the File menu." : "Read-only snapshot. Open a project in the desktop app to edit and render.");
         return true;
@@ -179,13 +184,13 @@ function App() {
     meta: `${track.audio_clips?.length ?? 0} audio ${track.audio_clips?.length === 1 ? "clip" : "clips"}${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
     content: { type: "custom", node: <AudioClipLane key={`${project.session_id}:${axis}`}
       lane={track} project={project} enabled={enabled} interactive={native && project.editing.enabled}
-      duration={axis} selected={track.id === lane?.id ? clip?.id : undefined}
-      select={id => { setTrackId(track.id); setClipId(id); setSelection(null); }} send={send} /> },
+      duration={axis} dropTrack={dropTrack} setDropTrack={setDropTrack} selected={track.id === lane?.id ? clip?.id : undefined}
+      select={id => { setTrackId(track.id); chooseClip(id); setSelection(null); }} send={send} /> },
   } : ({ ...track,
     meta: `${track.content.items.length} notes${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
     content: { ...track.content, valueScale: "midi", editable: enabled,
       selectedId: selection?.trackId === track.id ? selection.noteId : null,
-      onSelect: id => { setTrackId(track.id); setSelection({ trackId: track.id, noteId: id }); },
+      onSelect: id => { setTrackId(track.id); chooseClip(""); setSelection({ trackId: track.id, noteId: id }); },
       onEdit: (item, kind) => editFromTimeline(track, item, kind),
     },
   }));
@@ -201,8 +206,8 @@ function App() {
       {error && <div role="alert" className="error">{error}</div>}
       <section className="edit-toolbar" aria-label="Composition actions">
         <div className="toolbar"><button disabled={!enabled || !project.editing.can_undo} onClick={() => send({ type: "undo" })}>Undo</button><button disabled={!enabled || !project.editing.can_redo} onClick={() => send({ type: "redo" })}>Redo</button></div>
-        <label>Active track <select value={trackId} onChange={event => { setTrackId(event.target.value); setSelection(null); setClipId(""); }}>{!project.lanes.length && <option value="">No tracks</option>}{project.lanes.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}</select></label>
-        <form className="inline-form" onSubmit={event => { event.preventDefault(); if (newTrackName.trim()) send({ type: "add_track", name: newTrackName.trim() }); }}><input aria-label="New track name" maxLength={512} value={newTrackName} onChange={event => setNewTrackName(event.target.value)} disabled={!enabled}/><button disabled={!enabled} type="submit">Add track</button></form>
+        <label>Active track <select value={trackId} onChange={event => { setTrackId(event.target.value); setSelection(null); chooseClip(""); }}>{!project.lanes.length && <option value="">No tracks</option>}{project.lanes.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}</select></label>
+        <form className="inline-form" onSubmit={event => { event.preventDefault(); if (newTrackName.trim()) send({ type: "add_track", name: newTrackName.trim() }); }}><input aria-label="New track name" maxLength={512} value={newTrackName} onChange={event => setNewTrackName(event.target.value)} disabled={!enabled}/><button disabled={!enabled} type="submit">Add MIDI track</button><button type="button" disabled={!enabled} onClick={() => send({ type: "add_audio_track", name: newTrackName.trim() || "New audio track" })}>Add audio track</button></form>
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
         <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
@@ -213,7 +218,7 @@ function App() {
         {!lane?.audio_track && <div className="transform-toolbar"><span>{note ? "Selected note" : "Active track notes"}</span><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: -1 })}>−1 semitone</button><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: 1 })}>+1 semitone</button><label>Grid <select value={gridBeats} onChange={event => setGridBeats(event.target.value)}><option value="1">Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.3333333333333333">Eighth triplet</option></select></label><button disabled={!enabled || !affected.length} onClick={() => send({ type: "quantize", selection: affected, grid_ticks: Math.max(1, Math.round(Number(gridBeats) * project.ticks_per_beat)), mode: "both" })}>Quantize</button>{note && <button onClick={() => setSelection(null)}>Clear selection</button>}</div>}
       </section>
       <p className="notice" role="status">{notice}</p>
-      <div className="inspector-grid">{lane?.audio_track ? <ClipInspector key={`clip:${project.session_id}:${project.revision}:${trackId}:${clip?.id}`} project={project} lane={lane} clip={clip} enabled={enabled} select={setClipId} send={send} error={setError}/> : <NoteInspector key={`note:${project.project_id}:${project.revision}:${trackId}:${note?.id ?? "new"}`} project={project} lane={lane} note={note} enabled={enabled} send={send} error={setError}/>}<TrackInspector key={`track:${project.project_id}:${project.revision}:${trackId}`} lane={lane} enabled={enabled} send={send}/></div>
+      <div className="inspector-grid">{lane?.audio_track ? <ClipInspector key={`clip:${project.session_id}:${project.revision}:${trackId}:${clip?.id}`} project={project} lane={lane} clip={clip} enabled={enabled} select={chooseClip} send={send} error={setError}/> : <NoteInspector key={`note:${project.project_id}:${project.revision}:${trackId}:${note?.id ?? "new"}`} project={project} lane={lane} note={note} enabled={enabled} send={send} error={setError}/>}<TrackInspector key={`track:${project.project_id}:${project.revision}:${trackId}`} lane={lane} enabled={enabled} send={send}/></div>
       <section className="tempo-panel inspector"><div><p className="eyebrow">TEMPO MAP</p><h2>{project.tempo_changes.length} tempo {project.tempo_changes.length === 1 ? "point" : "points"}</h2><p className="panel-help">Insert or replace a tempo at a quarter-note beat. The score keeps its tick positions.</p></div><form className="inline-form" onSubmit={event => { event.preventDefault(); const bpm = Number(tempo), beat = Number(tempoBeat); if (!tempo.trim() || !tempoBeat.trim() || !Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(beat) || beat < 0) { setError("Enter a positive tempo and a nonnegative beat."); return; } send({ type: "set_tempo", tick: Math.round(beat * project.ticks_per_beat), bpm }); }}><label>At beat <input type="number" min="0" step="any" value={tempoBeat} onChange={event => setTempoBeat(event.target.value)} disabled={!enabled}/></label><label>BPM <input type="number" min="1" step="any" value={tempo} onChange={event => setTempo(event.target.value)} disabled={!enabled}/></label><button disabled={!enabled}>Set tempo</button></form></section>
       <p className="panel-help">Arrow keys on a focused note move time or pitch; Shift makes horizontal steps finer. Saves, MIDI import/export, instruments and offline rendering use the desktop menus. Playback auditions an audio file; it is not a live instrument engine.</p>
     </main><footer className="app-footer"><span>TuneMoves · 0.2 composition milestone</span><span>Local files stay on this device</span></footer>

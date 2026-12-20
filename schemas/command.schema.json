@@ -8,6 +8,14 @@
       "type": {"const": "add_track"}, "name": {"$ref": "#/$defs/name"},
       "track_id": {"$ref": "#/$defs/track_id"}, "index": {"$ref": "#/$defs/tick"}
     }},
+    {"type": "object", "additionalProperties": false, "required": ["type", "name"], "properties": {
+      "type": {"const": "add_audio_track"}, "name": {"$ref": "#/$defs/name"}, "track_id": {"$ref": "#/$defs/track_id"}
+    }},
+    {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "clip_id", "target_track_id"], "properties": {
+      "type": {"const": "move_audio_clip"}, "track_id": {"$ref": "#/$defs/track_id"},
+      "clip_id": {"$ref": "#/$defs/track_id"}, "target_track_id": {"$ref": "#/$defs/track_id"},
+      "start_tick": {"$ref": "#/$defs/tick"}
+    }},
     {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "name"], "properties": {
       "type": {"const": "rename_track"}, "track_id": {"$ref": "#/$defs/track_id"}, "name": {"$ref": "#/$defs/name"}
     }},
@@ -114,7 +122,8 @@
         "id": {"$ref": "#/$defs/track_id"}, "asset_id": {"$ref": "#/$defs/track_id"},
         "start_tick": {"$ref": "#/$defs/tick"}, "source_start": {"$ref": "#/$defs/tick"},
         "source_end": {"type": "integer", "minimum": 1}, "fade_in": {"$ref": "#/$defs/tick"}, "fade_out": {"$ref": "#/$defs/tick"},
-        "gain_db": {"type": "number", "minimum": -96, "maximum": 12}, "label": {"type": "string", "minLength": 1, "maxLength": 512}
+        "gain_db": {"type": "number", "minimum": -96, "maximum": 12}, "label": {"type": "string", "minLength": 1, "maxLength": 512},
+        "generated_take": {"$ref": "#/$defs/take_origin"}
       }},
     "audio_changes": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
         "start_tick": {"$ref": "#/$defs/tick"}, "source_start": {"$ref": "#/$defs/tick"},

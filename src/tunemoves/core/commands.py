@@ -17,6 +17,7 @@ import json
 import math
 from threading import RLock
 from typing import Any
+from uuid import uuid4
 
 from .project import MAX_PROJECT_BYTES, MidiEvent, Project, Track, _validate_id, _validate_text
 from .timing import TempoChange, require_int
@@ -322,7 +323,7 @@ def _execute(project: Project, command: dict) -> None:
     kind = command.get("type")
     if not isinstance(kind, str):
         raise CommandError("A command requires a string type discriminator.")
-    if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "relink_audio"}:
+    if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
     elif kind == "import_generated_take":
@@ -342,13 +343,21 @@ def _execute(project: Project, command: dict) -> None:
             raise CommandError("Generated take origin and full-length source do not match.")
         _execute(project, {"type": "add_track", "name": command["name"], "track_id": command["track_id"]})
         apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],
-                                    "asset": command["asset"], "clip": command["clip"]})
+                                    "asset": command["asset"],
+                                    "clip": {**clip.to_dict(), "generated_take": origin}})
         _track(project, command["track_id"]).metadata[ORIGIN] = origin
     elif kind == "set_spatial":
         from .spatial import SPATIAL, SpatialSettings
         _shape(command, {"type", "track_id", "spatial"})
         track = _track(project, command["track_id"])
         track.metadata[SPATIAL] = SpatialSettings.from_dict(command["spatial"]).to_dict()
+    elif kind == "add_audio_track":
+        from .arrangement import CLIPS
+
+        _shape(command, {"type", "name"}, {"track_id"})
+        track_id = command.get("track_id", str(uuid4()))
+        _execute(project, {"type": "add_track", "name": command["name"], "track_id": track_id})
+        _track(project, track_id).metadata[CLIPS] = []
     elif kind == "add_track":
         _shape(command, {"type", "name"}, {"track_id", "index"})
         track = Track(name=command["name"])

@@ -32,7 +32,8 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         clips = track_clips(track)
         # Additive projection: existing note-only consumers ignore this field.
         # Do not expose native source paths or let a browser load media directly.
-        clip_blocks = [{**clip.to_dict(), "start": clock.to_seconds(clip.start_tick),
+        clip_blocks = [{**{key: value for key, value in clip.to_dict().items()
+                           if key != "generated_take"}, "start": clock.to_seconds(clip.start_tick),
                         "end": float(clip.end_seconds(clock, assets[clip.asset_id])),
                         "sample_rate": assets[clip.asset_id].sample_rate,
                         "source_frames": assets[clip.asset_id].frames}
