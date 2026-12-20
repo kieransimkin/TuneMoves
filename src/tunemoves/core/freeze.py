@@ -18,7 +18,9 @@ def performance_signature(project, track) -> str:
     record = {"track_id": track.id, "sample_rate": project.sample_rate,
               "ticks_per_beat": project.ticks_per_beat,
               "tempo": [item.to_dict() for item in project.tempo_changes],
-              "meter": [item.to_dict() for item in project.meter_changes],
+              # Beat groups affect review clicks, not instrument performance.
+              "meter": [{k: v for k, v in item.to_dict().items() if k != "groups"}
+                        for item in project.meter_changes],
               "instrument": track.instrument,
               "events": [event.to_dict() for event in track.events]}
     return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":"),

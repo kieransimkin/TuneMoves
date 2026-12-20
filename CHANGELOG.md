@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - authored compound and additive meter
+
+- Save per-signature beat groups, audition compound and additive pulses,
+  and review a source-bound tempo fit against authored group starts.
+  Preserve written-unit and quarter-note workflows and MIDI timing.
+
 ## Unreleased - offline neural downbeat analysis
 
 - Run installed Beat This! within the supervised StemLab beat-analysis job.

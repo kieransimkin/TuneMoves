@@ -41,6 +41,11 @@ class BeatAuditionControls(QWidget):
         self.meter_clicks = QCheckBox("Follow time signatures and accent bar starts")
         self.meter_clicks.toggled.connect(lambda _enabled: self.stop(self.idle_note))
         layout.addWidget(self.meter_clicks)
+        self.grouped_clicks = QCheckBox("Click authored groups instead of every written unit")
+        self.grouped_clicks.setEnabled(False)
+        self.meter_clicks.toggled.connect(self.grouped_clicks.setEnabled)
+        self.grouped_clicks.toggled.connect(lambda _enabled: self.stop(self.idle_note))
+        layout.addWidget(self.grouped_clicks)
         layout.addWidget(self.note)
         self.idle_note = "Listen up to 2 s before and 6 s after the selected event."
         self.note.setText(self.idle_note)
@@ -78,7 +83,9 @@ class BeatAuditionControls(QWidget):
 
         self.mode = mode
         self.future = self.pool.submit(render_audition, *self.context, self.sample, mode, self.command,
-                                       meter_clicks=self.meter_clicks.isChecked(), check=check)
+                                       meter_clicks=self.meter_clicks.isChecked(),
+                                       grouped_clicks=self.meter_clicks.isChecked() and self.grouped_clicks.isChecked(),
+                                       check=check)
         self.timer.start()
         self.update_buttons()
 
@@ -95,7 +102,8 @@ class BeatAuditionControls(QWidget):
             if self.mode == "source":
                 suffix = ""
             elif self.meter_clicks.isChecked():
-                suffix = f"; {count} meter clicks, {len(rendered.accented_samples)} bar starts"
+                unit = "group" if self.grouped_clicks.isChecked() else "meter"
+                suffix = f"; {count} {unit} clicks, {len(rendered.accented_samples)} bar starts"
             else:
                 suffix = f"; {count} quarter clicks"
             self.note.setText(f"Playing {label.lower()} ({duration:.2f} s{suffix}).")

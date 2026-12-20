@@ -73,7 +73,7 @@ def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project
     }
 
 
-def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples, bar, *, meters=None):
+def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples, bar, *, meters=None, grouped=False):
     """Fit consecutive report events to authored beat starts, in MIDI clock units."""
     from itertools import islice
 
@@ -85,9 +85,13 @@ def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples,
     ppq = project.ticks_per_beat
     meter = MeterMap(project.meter_changes if meters is None else meters, ppq)
     start = meter.bar_start(bar)
-    # A notated beat is never wider than four quarters. The list stays
-    # bounded even for dense meter changes or very long projects.
-    entries = islice(meter.beats(start, start + (4 * len(times) + 1) * ppq), len(times))
+    if grouped and not meter.uses_groups(start):
+        raise ValueError("Author beat groups for the anchor bar before fitting to grouped beats.")
+    # Numerators are bounded at 255 and a written unit is at most four
+    # quarters. The generator seeks directly to start and stops at the event count.
+    beat_starts = meter.group_beats if grouped else meter.beats
+    span_quarters = 1020 if grouped else 4
+    entries = islice(beat_starts(start, start + (span_quarters * len(times) + 1) * ppq), len(times))
     ticks = []
     for tick, _ in entries:
         if tick.denominator != 1:
@@ -125,7 +129,7 @@ def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples,
         actual += span * tempo
         residual = max(residual, abs(actual - target))
     return changes, {
-        "beat_unit": "notated",
+        "beat_unit": "grouped" if grouped else "notated",
         "first_project_tick": ticks[0],
         "last_project_tick": ticks[-1],
         "beats": len(times),
@@ -152,7 +156,7 @@ def plan_review(project, command):
     if type(allow_meter_changes) is not bool or ("allow_meter_changes" in command and "suggest_meter_unit" not in command):
         raise ValueError("Allowing meter changes requires an explicit meter suggestion.")
     if "suggest_meter_unit" in command:
-        if not notated or "anchor_bar" not in command:
+        if command.get("beat_unit") != "notated" or "anchor_bar" not in command:
             raise ValueError("A meter suggestion requires a reported downbeat, a score bar and notated fitting.")
         _source_times(*args)
         clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
@@ -166,9 +170,11 @@ def plan_review(project, command):
             suggestion = {"numerator": proposed.numerator, "denominator": proposed.denominator,
                           "complete_groups": groups, "replaces_entire_meter_map": True}
     if notated:
-        if command["beat_unit"] != "notated" or "anchor_bar" not in command or "project_beat" in command:
-            raise ValueError("Notated beat fitting requires a score bar instead of a quarter index.")
-        changes, summary, ticks = plan_notated_grid(*args, command["anchor_bar"], meters=meters)
+        if command["beat_unit"] not in ("notated", "grouped") or "anchor_bar" not in command or "project_beat" in command:
+            raise ValueError("Meter beat fitting requires a score bar instead of a quarter index.")
+        changes, summary, ticks = plan_notated_grid(
+            *args, command["anchor_bar"], meters=meters, grouped=command["beat_unit"] == "grouped"
+        )
     else:
         changes, summary = plan_grid(*args, command["project_beat"])
         ticks = None

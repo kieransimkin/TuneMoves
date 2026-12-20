@@ -311,7 +311,9 @@ class Project:
 
     def to_dict(self) -> dict:
         self.validate()
-        return asdict(self)
+        data = asdict(self)
+        data["meter_changes"] = [meter.to_dict() for meter in self.meter_changes]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> Project:

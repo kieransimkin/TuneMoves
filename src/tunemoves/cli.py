@@ -66,8 +66,11 @@ def _parser() -> argparse.ArgumentParser:
             phase = grid.add_mutually_exclusive_group(required=True)
             phase.add_argument("--project-beat", type=int, help="Zero-based project quarter index")
             phase.add_argument("--project-bar", type=int, help="One-based authored bar for a reported downbeat")
-            grid.add_argument("--notated-beats", action="store_true",
-                              help="Fit authored beat units instead of quarters; requires --project-bar")
+            beat_unit = grid.add_mutually_exclusive_group()
+            beat_unit.add_argument("--notated-beats", action="store_true",
+                                   help="Fit authored beat units instead of quarters; requires --project-bar")
+            beat_unit.add_argument("--grouped-beats", action="store_true",
+                                   help="Fit authored beat group starts; requires --project-bar")
             grid.add_argument("--suggest-meter-unit", type=int, choices=(2, 4, 8, 16),
                               help="Review meter using this beat denominator; requires --project-bar")
             grid.add_argument("--allow-meter-changes", action="store_true",
@@ -379,6 +382,7 @@ def main(argv: list[str] | None = None) -> int:
                 result, command = preview_grid(project, args.track, args.clip, evidence,
                                                args.candidate, args.start_index, args.project_beat,
                                                project_bar=args.project_bar, notated_beats=args.notated_beats,
+                                               grouped_beats=args.grouped_beats,
                                                suggest_meter_unit=args.suggest_meter_unit,
                                                allow_meter_changes=args.allow_meter_changes)
                 if args.command == "beat-grid-review":

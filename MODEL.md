@@ -26,7 +26,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   as one transaction and are reflected in the review's bar readout and optional
   metric click. A source-bound downbeat estimate can be mapped to an authored
   bar after review. Beat fitting can follow authored note units across meter
-  changes. Regular source-bound downbeat groups can suggest constant or
+  changes, or explicitly authored compound/additive group starts. Regular
+  source-bound downbeat groups can suggest constant or
   sustained mixed meter with an explicit beat unit. TuneMoves never applies
   the suggestion without review.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth

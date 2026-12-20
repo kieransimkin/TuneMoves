@@ -2,12 +2,13 @@
 from bisect import bisect_right
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import accumulate
 from math import ceil
 
 from .timing import MeterChange, _fraction, require_int
 
 MAX_CHANGES = 4096
-FIELDS = {"tick", "numerator", "denominator", "clocks_per_click", "notated_32nd_notes_per_beat"}
+FIELDS = {"tick", "numerator", "denominator", "clocks_per_click", "notated_32nd_notes_per_beat", "groups"}
 REQUIRED = {"tick", "numerator", "denominator"}
 
 
@@ -62,6 +63,37 @@ class MeterMap:
             raise ValueError("That bar starts between quarter notes. Choose a quarter-aligned bar "
                              "or use the manual quarter-note workflow.")
         return quarter
+
+    def uses_groups(self, tick):
+        """Whether the active signature at this tick has authored grouping."""
+        index = bisect_right(self.starts, _fraction(tick, "meter position")) - 1
+        return self.changes[index].groups is not None
+
+    def group_beats(self, start, end):
+        """Yield exact group starts; blank signatures use their written beat units."""
+        start = _fraction(start, "meter window start")
+        end = _fraction(end, "meter window end")
+        index = bisect_right(self.starts, start) - 1
+        while index < len(self.starts) and self.starts[index] < end:
+            change = self.changes[index]
+            anchor = change.tick
+            unit = self.units[index]
+            limit = min(end, self.starts[index + 1]) if index + 1 < len(self.starts) else end
+            if change.groups is None:
+                offsets = range(change.numerator)
+            else:
+                offsets = tuple(accumulate((0, *change.groups[:-1])))
+            bar_span = change.numerator * unit
+            bar_start = anchor + max(0, (start - anchor) // bar_span) * bar_span
+            while bar_start < limit:
+                for offset in offsets:
+                    tick = bar_start + offset * unit
+                    if tick >= limit:
+                        break
+                    if tick >= start:
+                        yield tick, offset == 0
+                bar_start += bar_span
+            index += 1
 
     def beats(self, start, end):
         """Yield (exact PPQ tick, is_bar_start) within a half-open tick window."""

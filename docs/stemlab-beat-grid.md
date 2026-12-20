@@ -147,7 +147,10 @@ tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --c
 For reported-downbeat placement, pick an `event_index` from the candidate's
 `downbeat_anchors` and pass it as `--start-index`. Replace `--project-beat`
 with `--project-bar BAR` in both review and apply. Add `--notated-beats` to
-both commands for authored beat-unit fitting. Alternatively, give both commands
+both commands for written-unit fitting, or `--grouped-beats` to fit the
+[authored group starts](time-signatures.md#compound-and-additive-grouping).
+Group fitting requires explicit groups on the anchor bar and does not infer or
+replace meter. Alternatively, give both commands
 `--suggest-meter-unit 8` to review a constant signature where each detector
 beat is interpreted as an eighth note. Supported denominators are 2, 4, 8 and
 16; no meter is applied unless the exact suggestion is reviewed first. Add

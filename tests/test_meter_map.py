@@ -101,7 +101,8 @@ def test_meter_audition_accents_actual_mixed_meter_and_leaves_quarter_default(re
     assert meter.frames == changed.frames == normal.frames
 
 
-def test_native_menu_stages_then_applies_meter_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("grouped", [False, True])
+def test_native_menu_stages_then_applies_meter_once(tmp_path, monkeypatch, grouped):
     pytest.importorskip("PySide6.QtWebEngineWidgets")
     from PySide6.QtWidgets import QApplication, QMainWindow
 
@@ -118,9 +119,15 @@ def test_native_menu_stages_then_applies_meter_once(tmp_path, monkeypatch):
         dialog.tick.setText("720")
         dialog.num.setValue(7)
         dialog.den.setCurrentIndex(dialog.den.findData(8))
+        if grouped:
+            dialog.groups.setText("2+3")
+            dialog.stage()
+            assert not dialog.apply_button.isEnabled()
+            dialog.groups.setText("2 + 2 + 3")
         dialog.stage()
         assert dialog.command is None and dialog.apply_button.isEnabled()
-        assert dialog.rows_view.item(1).text() == "Bar 2  |  7/8  |  Tick 720"
+        feel = " (2+2+3)" if grouped else ""
+        assert dialog.rows_view.item(1).text() == f"Bar 2  |  7/8{feel}  |  Tick 720"
         dialog.apply_button.click()
         return dialog.result()
 
@@ -132,7 +139,7 @@ def test_native_menu_stages_then_applies_meter_once(tmp_path, monkeypatch):
             window.meter_action.trigger()
             changed = window.controller.project
             assert changed.revision == project.revision + 1
-            assert changed.meter_changes[-1] == MeterChange(720, 7, 8)
+            assert changed.meter_changes[-1] == MeterChange(720, 7, 8, groups=[2, 2, 3] if grouped else None)
             assert changed.tracks == project.tracks
             assert load_project(saved).meter_changes == project.meter_changes
             window.edit({"type": "undo"})

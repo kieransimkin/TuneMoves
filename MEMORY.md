@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Authored beat groups
+
+- Store grouping on the meter row and keep numeric meter and MIDI click
+  metadata independent. No automatic compound/additive inference.
+- Review grouped-pulse fits separately from written-unit fits. Grouping alone
+  changes neither note timing nor the validity of an existing instrument freeze.
+
 ## 2026-12-20 - Offline neural downbeat analysis
 
 - Delegate Beat This! to StemLab’s native comparison command. Require local

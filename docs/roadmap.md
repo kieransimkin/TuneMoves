@@ -124,8 +124,9 @@ and does not qualify device drivers or native instruments by itself.
    repeated report groups and an explicit beat unit. The opt-in mixed suggestion
    requires sustained and unambiguous groups. Supervised in-app classical
    analysis supplies verified beat candidates, with opt-in local Beat This!
-   downbeat estimates on a compatible StemLab runtime. Short meter changes and
-   inferred compound grouping remain open.
+   downbeat estimates on a compatible StemLab runtime. Authored compound and
+   additive groups can drive audition and source-bound beat fitting. Automatic
+   grouping inference and short meter suggestions remain open.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe

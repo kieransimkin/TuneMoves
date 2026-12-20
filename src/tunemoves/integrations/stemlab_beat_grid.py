@@ -135,7 +135,7 @@ def candidate_anchors(clip, asset, candidate):
 
 def preview_grid(project, track_id, clip_id, evidence, index, start_index, project_beat, *,
                  fingerprint=True, project_bar=None, notated_beats=False, suggest_meter_unit=None,
-                 allow_meter_changes=False):
+                 allow_meter_changes=False, grouped_beats=False):
     clip, asset = locked_clip(project, track_id, clip_id)
     if evidence.source_sha256 != asset.sha256:
         raise ValueError("The verified report is bound to a different WAV.")
@@ -145,8 +145,9 @@ def preview_grid(project, track_id, clip_id, evidence, index, start_index, proje
     if not clip.source_start <= candidate.samples[start_index] < clip.source_end:
         raise ValueError("The first reviewed event must lie inside the selected clip trim.")
     samples = [sample for sample in candidate.samples[start_index:] if sample < clip.source_end]
-    if suggest_meter_unit is not None:
-        notated_beats = True
+    if grouped_beats and (notated_beats or suggest_meter_unit is not None):
+        raise ValueError("Choose grouped beats separately from written beats or meter suggestions.")
+    notated_beats = notated_beats or grouped_beats or suggest_meter_unit is not None
     if notated_beats and project_bar is None:
         raise ValueError("Notated beat fitting requires a reported downbeat and a score bar.")
     if project_bar is not None:
@@ -162,7 +163,7 @@ def preview_grid(project, track_id, clip_id, evidence, index, start_index, proje
                "source_sha256": asset.sha256, "source_samples": samples,
                "report_sha256": evidence.digest, "detector": candidate.detector}
     if notated_beats:
-        command["beat_unit"] = "notated"
+        command["beat_unit"] = "grouped" if grouped_beats else "notated"
     else:
         command["project_beat"] = project_beat
     if project_bar is not None:

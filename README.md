@@ -252,7 +252,7 @@ locked WAV and open review directly, without preparing a JSON report by hand.
 With a compatible StemLab runtime and an installed Beat This! checkpoint, the
 same action can also estimate downbeats locally. CUDA and CPU are explicit
 choices for the neural route; it does not silently fall back.
-Use **Edit > Time signatures** to author mixed meter without moving notes or
+Use **Edit > Time signatures** to author mixed meter and beat groups without moving notes or
 audio. See [Time signatures](docs/time-signatures.md).
 
 ### Existing timeline UI

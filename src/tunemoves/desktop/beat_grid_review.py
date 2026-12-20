@@ -43,6 +43,7 @@ class BeatGridDialog(QDialog):
         self.downbeat = QComboBox()
         self.bar = QSpinBox(minimum=1, maximum=MAX_BAR)
         self.notated_beats = QCheckBox("Fit the score’s notated beat units instead of quarters")
+        self.grouped_beats = QCheckBox("Use authored beat groups")
         self.suggest_meter = QCheckBox("Suggest time signatures from downbeats")
         self.allow_meter_changes = QCheckBox("Allow sustained time-signature changes")
         self.meter_segments = QPlainTextEdit(readOnly=True)
@@ -56,6 +57,7 @@ class BeatGridDialog(QDialog):
         layout.addRow("Estimated downbeat", self.downbeat)
         layout.addRow("Score bar (1-based)", self.bar)
         layout.addRow(self.notated_beats)
+        layout.addRow(self.grouped_beats)
         layout.addRow(self.suggest_meter)
         layout.addRow("Detector beat unit", self.detector_unit)
         layout.addRow(self.allow_meter_changes)
@@ -82,6 +84,7 @@ class BeatGridDialog(QDialog):
         self.downbeat.currentIndexChanged.connect(self.refresh)
         self.bar.valueChanged.connect(self.refresh)
         self.notated_beats.toggled.connect(self.change_beat_unit)
+        self.grouped_beats.toggled.connect(self.change_beat_unit)
         self.suggest_meter.toggled.connect(self.change_meter_suggestion)
         self.detector_unit.currentIndexChanged.connect(self.refresh)
         self.allow_meter_changes.toggled.connect(self.refresh)
@@ -128,11 +131,14 @@ class BeatGridDialog(QDialog):
             tick = self.project.tempo_map.tick_fraction(seconds)
             guess = self.meter.position(tick).bar
             self.bar.setValue(max(2 if seconds > 0 else 1, guess))
-        self.refresh()
+        self.change_beat_unit(False)
 
-    def change_beat_unit(self, enabled):
-        if enabled and self.bar_mode.isChecked():
+    def change_beat_unit(self, _enabled):
+        if self.bar_mode.isChecked() and self.notated_beats.isChecked() and not self.suggest_meter.isChecked():
             self.audition.meter_clicks.setChecked(True)
+            self.audition.grouped_clicks.setChecked(self.grouped_beats.isChecked())
+        else:
+            self.audition.grouped_clicks.setChecked(False)
         self.refresh()
 
     def change_meter_suggestion(self, enabled):
@@ -141,12 +147,15 @@ class BeatGridDialog(QDialog):
         self.notated_beats.setEnabled(not active)
         if active:
             self.audition.meter_clicks.setChecked(True)
-        self.refresh()
+        self.change_beat_unit(False)
 
     def refresh(self):
         active = self.bar_mode.isChecked()
         suggesting = active and self.suggest_meter.isChecked()
         self.apply_button.setText("Apply tempo and replace meter" if suggesting else "Apply tempo map")
+        using_meter = active and not suggesting and self.notated_beats.isChecked()
+        grouped = using_meter and self.grouped_beats.isChecked()
+        self.layout_form.setRowVisible(self.grouped_beats, using_meter)
         self.layout_form.setRowVisible(self.allow_meter_changes, suggesting)
         self.layout_form.setRowVisible(self.meter_segments, False)
         tick = self.meter.bar_start(self.bar.value()) if active else self.quarter.value() * self.project.ticks_per_beat
@@ -166,7 +175,8 @@ class BeatGridDialog(QDialog):
                                                  self.candidate.currentIndex(), source_index,
                                                  None if active else self.quarter.value(), fingerprint=False,
                                                  project_bar=self.bar.value() if active else None,
-                                                 notated_beats=active and self.notated_beats.isChecked(),
+                                                 notated_beats=using_meter and not grouped,
+                                                 grouped_beats=grouped,
                                                  suggest_meter_unit=unit,
                                                  allow_meter_changes=suggesting and self.allow_meter_changes.isChecked())
         except ValueError as error:
@@ -183,7 +193,7 @@ class BeatGridDialog(QDialog):
                                f'downbeats align; {downbeats["off_bar_estimates"]} off-bar, '
                                f'{downbeats["unmatched_estimates"]} unmatched, '
                                f'{downbeats["authored_bar_starts_without_match"]} bar starts without a match.')
-            unit = "notated beats" if preview.get("beat_unit") == "notated" else "beats"
+            unit = {"notated": "notated beats", "grouped": "beat groups"}.get(preview.get("beat_unit"), "beats")
             suggestion = preview.get("meter_suggestion")
             meter_text = ""
             if suggestion:

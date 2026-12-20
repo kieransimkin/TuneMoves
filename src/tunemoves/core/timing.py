@@ -54,6 +54,7 @@ class MeterChange:
     denominator: int = 4
     clocks_per_click: int = 24
     notated_32nd_notes_per_beat: int = 8
+    groups: list[int] | None = None
 
     def validate(self) -> None:
         require_int(self.tick, "meter tick", 0)
@@ -63,9 +64,19 @@ class MeterChange:
             raise ValueError("Meter denominator must be a power of two.")
         require_int(self.clocks_per_click, "clocks_per_click", 0, 255)
         require_int(self.notated_32nd_notes_per_beat, "notated_32nd_notes_per_beat", 0, 255)
+        if self.groups is not None:
+            if not isinstance(self.groups, list) or not 1 <= len(self.groups) <= self.numerator:
+                raise ValueError("Beat grouping must be a non-empty list of written-note counts.")
+            for count in self.groups:
+                require_int(count, "beat group size", 1, self.numerator)
+            if sum(self.groups) != self.numerator:
+                raise ValueError(f"Beat groups must add up to {self.numerator}.")
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        row = asdict(self)
+        if self.groups is None:
+            row.pop("groups")
+        return row
 
 
 class TempoMap:

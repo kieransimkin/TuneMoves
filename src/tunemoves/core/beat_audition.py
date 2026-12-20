@@ -46,12 +46,13 @@ def _click_positions(tempo, ppq, start, rate, frames, check):
     return tuple(positions)
 
 
-def _meter_click_positions(tempo, meter, start, rate, frames, check):
+def _meter_click_positions(tempo, meter, start, rate, frames, check, *, grouped=False):
     half_sample = Fraction(1, 2 * rate)
     left = tempo.tick_fraction(max(0, start - half_sample))
     right = tempo.tick_fraction(start + Fraction(frames, rate))
     positions = {}
-    for index, (tick, accent) in enumerate(meter.beats(left, right)):
+    beats = meter.group_beats if grouped else meter.beats
+    for index, (tick, accent) in enumerate(beats(left, right)):
         check()
         if index >= MAX_CLICKS:
             raise ValueError("The meter grid is too dense to audition in this window.")
@@ -62,7 +63,7 @@ def _meter_click_positions(tempo, meter, start, rate, frames, check):
 
 
 def render_audition(project, track_id, clip_id, event_sample, mode, command=None, *,
-                    meter_clicks=False, check=lambda: None):
+                    meter_clicks=False, grouped_clicks=False, check=lambda: None):
     """Render one bounded window; no playback, edits or files are created."""
     if mode not in MODES:
         raise ValueError("Choose source, current or proposed beat-grid audition.")
@@ -85,9 +86,11 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
             tempo = TempoMap(changes, project.ticks_per_beat)
             if proposed_meters is not None:
                 meters = proposed_meters
-        if meter_clicks:
+        if meter_clicks or grouped_clicks:
             meter = MeterMap(meters, project.ticks_per_beat)
-            positions, accents = _meter_click_positions(tempo, meter, start, rate, frames, check)
+            positions, accents = _meter_click_positions(
+                tempo, meter, start, rate, frames, check, grouped=grouped_clicks
+            )
         else:
             positions = _click_positions(tempo, project.ticks_per_beat, start, rate, frames, check)
 

@@ -29,8 +29,12 @@ class MeterDialog(QDialog):
         for denominator in (1, 2, 4, 8, 16, 32, 64, 128):
             self.den.addItem(str(denominator), denominator)
         form.addRow("Start tick", self.tick)
-        form.addRow("Beats per bar", self.num)
+        self.groups = QLineEdit()
+        self.groups.setMaxLength(1024)
+        self.groups.setPlaceholderText("Optional, e.g. 2+2+3 for 7/8")
+        form.addRow("Written units per bar", self.num)
         form.addRow("Beat unit (denominator)", self.den)
+        form.addRow("Beat grouping", self.groups)
         outer.addLayout(form)
         actions = QHBoxLayout()
         for title, action in (("New change", self.clear_selection), ("Stage change", self.stage),
@@ -60,7 +64,9 @@ class MeterDialog(QDialog):
         self.rows_view.blockSignals(True)
         self.rows_view.clear()
         for bar, row in zip(meter.bars, self.rows):
-            self.rows_view.addItem(f"Bar {bar}  |  {row['numerator']}/{row['denominator']}  |  Tick {row['tick']}")
+            groups = row.get("groups")
+            feel = f" ({'+'.join(map(str, groups))})" if groups else ""
+            self.rows_view.addItem(f"Bar {bar}  |  {row['numerator']}/{row['denominator']}{feel}  |  Tick {row['tick']}")
         self.rows_view.setCurrentRow(selection)
         self.rows_view.blockSignals(False)
         self.select(selection)
@@ -73,6 +79,7 @@ class MeterDialog(QDialog):
         self.tick.setText(str(row["tick"]) if row else "")
         self.num.setValue(row["numerator"] if row else 4)
         self.den.setCurrentIndex(self.den.findData(row["denominator"] if row else 4))
+        self.groups.setText("+".join(map(str, row.get("groups", []))) if row else "")
         self.remove_button.setEnabled(index > 0)
 
     def clear_selection(self):
@@ -92,6 +99,14 @@ class MeterDialog(QDialog):
             self.notice.setText("Keep the first meter at tick 0 and use a unique tick for each change.")
             return
         row.update(tick=tick, numerator=self.num.value(), denominator=self.den.currentData())
+        group_text = self.groups.text().strip()
+        row.pop("groups", None)
+        if group_text:
+            parts = [part.strip() for part in group_text.split("+")]
+            if any(not part.isascii() or not part.isdecimal() or len(part) > 3 for part in parts):
+                self.notice.setText("Enter positive written-note counts joined by +, or leave grouping blank.")
+                return
+            row["groups"] = [int(part) for part in parts]
         rows.append(row)
         rows.sort(key=lambda item: item["tick"])
         try:
