@@ -195,9 +195,17 @@ published accelerator results do not qualify Dragon automatically.
 
 ## VibeFlow
 
-[VibeFlow](https://github.com/kieransimkin/VibeFlow) remains the tray integration.
-When this adapter is implemented, use its existing discovery and event protocol
-for progress, completion and artifact/project links. Reuse the running tray and
-its shared writable connection directory. A headless TuneMoves process may still
-publish supported events. Creating a second notification application is outside
-this project.
+[VibeFlow](https://github.com/kieransimkin/VibeFlow) remains the tray integration. Install TuneMoves with
+`uv sync --extra desktop --extra vibeflow` for desktop or `uv sync --extra vibeflow`
+for CLI jobs. Both use the existing local discovery registry and a TuneMoves
+producer socket. Desktop generation and explicit WAV exports supervise the
+shared tray; CLI rendering and generation never start it.
+
+Only validated final WAVs are sent to an already subscribed local receiver.
+TuneMoves checks the entire PCM stream before offering it to VibeFlow.
+Generation receipts, project files, prompts, lyrics and provisional audio are
+not sent. In-app audition renders do not create archived copies. Failed and
+cancelled jobs do not announce a final file. VibeFlow may keep an archived
+copy of delivered audio; if unavailable, the ordinary job still works and the
+output is not queued for later replay. This integration does not yet send
+inference progress or project links.

@@ -31,6 +31,7 @@ dependencies = ["mido>=1.3.3,<2", "platformdirs>=4.3,<5"]
 
 [project.optional-dependencies]
 desktop = ["PySide6>=6.8,<7"]
+vibeflow = ["danceflow-vibeflow>=0.3.3,<0.4"]
 hosted = ["flowproviders>=0.2,<0.3"]
 midi-devices = ["python-rtmidi>=1.5,<2"]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1", "build>=1.2,<2", "twine>=6,<7", "jsonschema>=4.23,<5"]

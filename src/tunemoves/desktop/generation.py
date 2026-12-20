@@ -8,6 +8,7 @@ from tunemoves.core.takes import VerifiedTake, inspect_take
 from tunemoves.core.timing import require_int
 from tunemoves.integrations.local_music import MusicRequest, generate_local_music
 from tunemoves.integrations.stable_music import StableAudioRequest, generate_stable_audio
+from tunemoves.integrations.vibeflow import producer, publish_take
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,13 @@ class GenerationJob:
             require_int(self.start_tick, "take start tick", 0, 2**53 - 1)
 
     def run(self, *, cancelled=None) -> GeneratedDesktopTake:
+        with producer(desktop=True) as service:
+            result = self._generate(cancelled=cancelled)
+            publish_take(service, result.take, result.receipt.with_name("take.wav"),
+                         cancelled=cancelled)
+            return result
+
+    def _generate(self, *, cancelled=None) -> GeneratedDesktopTake:
         if isinstance(self.request, MusicRequest):
             result = generate_local_music(
                 self.request, self.output, python=self.python, ace_root=self.model_root,

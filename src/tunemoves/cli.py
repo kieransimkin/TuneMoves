@@ -289,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise FileExistsError(args.output)
             print(write_json_atomic(args.output, project_snapshot(load_project(args.project))))
         elif args.command == "render":
+            from .integrations.vibeflow import run_render
+
             project = load_project(args.project)
             if args.soundfont is not None:
                 if any(track.metadata.get("audio_clips") for track in project.tracks):
@@ -300,12 +302,12 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Cache, explicit tail and VST interpreter settings require saved track assignments; omit --soundfont.")
                 request = RenderRequest(project, args.output, args.soundfont,
                                         args.sample_rate, args.timeout, args.force)
-                result = FluidSynthRenderer(args.fluidsynth).render(request)
+                result = run_render(FluidSynthRenderer(args.fluidsynth).render, request, desktop=False)
                 _output({"path": str(result.path), "sample_rate": result.sample_rate,
                          "frames": result.frames, "channels": result.channels, "backend": result.backend})
             else:
                 from .render import render_project
-                result = render_project(project, args.output, cache_dir=args.cache_dir,
+                result = run_render(render_project, project, args.output, desktop=False, cache_dir=args.cache_dir,
                                         executable=args.fluidsynth, sample_rate=args.sample_rate,
                                         tail_seconds=args.tail, timeout_seconds=args.timeout,
                                         overwrite=args.force, vst_python=args.vst_python,
@@ -321,12 +323,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "generate-stable":
             from .integrations.stable_music import StableAudioRequest, generate_stable_audio
 
+            from .integrations.vibeflow import run_take
+
             request = StableAudioRequest(args.prompt, args.model, args.seconds, args.steps,
                                          args.seed, args.device)
-            _output(generate_stable_audio(request, args.output, python=args.python,
+            _output(run_take(generate_stable_audio, request, args.output, python=args.python,
                                           model_cache=args.model_cache, timeout=args.timeout))
         elif args.command == "generate-local":
             from .integrations.local_music import MusicRequest, generate_local_music
+
+            from .integrations.vibeflow import run_take
 
             lyrics = ""
             if args.lyrics_file:
@@ -335,7 +341,8 @@ def main(argv: list[str] | None = None) -> int:
                 if len(data) > 48000:
                     raise ValueError("Lyrics file must be at most 48000 bytes.")
                 lyrics = data.decode("utf-8-sig")
-            take = generate_local_music(
+            take = run_take(
+                generate_local_music,
                 MusicRequest(args.caption, lyrics, args.seconds, args.seed, args.bpm,
                              args.device, not args.no_offload, args.offload_dit),
                 args.output, python=args.python, ace_root=args.ace_root, timeout=args.timeout,

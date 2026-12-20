@@ -399,7 +399,8 @@ def main(argv: list[str] | None = None) -> int:
                 self, "Export spatial audio", f"project-{layout}.wav", "Spatial PCM WAV (*.wav)"
             )
             if name:
-                self.start_render(Path(name), overwrite=True, spatial_format=layout, audition=False)
+                self.start_render(Path(name), overwrite=True, spatial_format=layout, audition=False,
+                                  announce=True)
 
         def render_preview(self, spatial_format=None):
             try:
@@ -416,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         def export_audio(self):
             name, _ = QFileDialog.getSaveFileName(self, "Render and export audio", "project.wav", "Stereo PCM WAV (*.wav)")
             if name:
-                self.start_render(Path(name), overwrite=True)
+                self.start_render(Path(name), overwrite=True, announce=True)
 
         def active_identity(self):
             project = self.controller.project
@@ -471,7 +472,8 @@ def main(argv: list[str] | None = None) -> int:
             if self.edit(result.take.import_command(self.place_tick), expected_revision=identity[1]):
                 self.status(f"Take placed on a new track. Undo is available. Receipt: {result.receipt}")
 
-        def start_render(self, destination, overwrite, *, spatial_format=None, audition=True):
+        def start_render(self, destination, overwrite, *, spatial_format=None, audition=True,
+                         announce=False):
             if self.job is not None:
                 self.status("An audio job is already running. Cancel it or wait for completion.", ok=False)
                 return
@@ -481,6 +483,12 @@ def main(argv: list[str] | None = None) -> int:
             self.job_identity = self.active_identity()
             self.job_kind = "render"
             self.job_audition = audition
+            if announce:
+                from functools import partial
+
+                from tunemoves.integrations.vibeflow import run_render
+
+                render_project = partial(run_render, render_project, desktop=True)
             self.job = self.pool.submit(render_project, project, destination,
                                         sample_rate=project.sample_rate, tail_seconds=2.0,
                                         overwrite=overwrite, cancelled=self.cancelled.is_set,
