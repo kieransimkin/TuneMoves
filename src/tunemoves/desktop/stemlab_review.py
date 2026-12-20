@@ -14,7 +14,7 @@ from tunemoves.integrations.stemlab_midi import report_candidates, review
 
 
 class StemlabReviewDialog(QDialog):
-    def __init__(self, parent: QWidget, project, report: Path, *, can_insert):
+    def __init__(self, parent: QWidget, project, report: Path, *, can_insert, source: Path | None = None):
         super().__init__(parent)
         self.setWindowTitle("Review StemLab transcription")
         self.resize(620, 470)
@@ -33,12 +33,15 @@ class StemlabReviewDialog(QDialog):
         self.choice.addItem("Choose a model candidate", None)
         for item in candidates:
             self.choice.addItem(f"{item.index}: {item.model} / {item.stem} ({item.notes:,} notes)", item.index)
-        self.choice.currentIndexChanged.connect(self.invalidate)
         form.addRow("Candidate", self.choice)
         self.audio = QPushButton("Choose the exact source audio...")
         self.audio.clicked.connect(self.select_audio)
         form.addRow("Source audio", self.audio)
-        self.source = None
+        self.source = source
+        if source is not None:
+            self.audio.setText(source.name)
+        if len(candidates) == 1:
+            self.choice.setCurrentIndex(1)
         self.start = QLineEdit("0")
         form.addRow("Place original audio time zero at project tick", self.start)
         self.verify = QPushButton("Verify source and review notes")
@@ -57,6 +60,7 @@ class StemlabReviewDialog(QDialog):
         close = QPushButton("Close without inserting")
         close.clicked.connect(self.reject)
         outer.addWidget(close)
+        self.choice.currentIndexChanged.connect(self.invalidate)
         self.actions()
 
     def actions(self):

@@ -1,10 +1,40 @@
 # Review a StemLab transcription
 
-StemLab performs the analysis; TuneMoves does not install or run a model during
-review. Record or select the exact source WAV (or another StemLab-supported
-audio file). Run the native StemLab MIDI worker in its compatible environment,
-targeting that file rather than a mix or a different stem. On Dragon, use the
-qualified project launcher to select the installed Basic Pitch worker:
+StemLab performs the analysis; TuneMoves supervises the local worker and
+doesn't install models or download weights. Record or select the actual
+source WAV (or another StemLab-supported audio file).
+
+## Start from TuneMoves
+
+Open **Audio > Transcribe audio with StemLab**, choose the audio file, one installed
+model and a results folder, then run. Basic Pitch runs on CPU; the piano models
+use their installed runtime. Choose a trusted local Python or, on Dragon, the
+existing `Z:\My Songs\Tools\StemLab.ps1` launcher. Set `STEMLAB_LAUNCHER` or
+`STEMLAB_PYTHON` to avoid choosing it each time. With neither set, TuneMoves looks
+for the installed `stemlab` command on PATH. Do not select a script you don't trust.
+
+A fresh job folder contains native evidence under `midi/` and a local
+`transcription-job.json` receipt. **Cancel audio job** stops the supervised
+worker. Failure, timeout, and cancellation preserve diagnostics and never
+modify the score. A successful note-free result is reported separately.
+For a valid candidate the desktop opens review, but never inserts it
+automatically. If the project changes meanwhile, reopen the saved report
+when ready rather than applying it to a different score.
+
+```sh
+tunemoves stemlab-transcribe recording.wav take-job --model basic_pitch --timeout 900
+```
+
+Use `--launcher` or `--python` for a trusted installed runtime, and
+`--backend-python` if the selected model is installed in a separate environment.
+The wrapper caps input files at 512 MiB and the worker deadline at 30 minutes.
+A forced app exit can leave a running-status receipt; partial jobs are not
+automatically resumed or applied.
+
+## Import an existing native report
+
+You can still run the native StemLab worker directly, targeting the exact file
+rather than a different stem. On Dragon, use the existing launcher:
 
 ```powershell
 & 'Z:\My Songs\Tools\StemLab.ps1' midi recording.wav --output take-analysis --model basic_pitch --device cpu --no-plots --strict
@@ -47,5 +77,5 @@ tunemoves stemlab-midi-review take-analysis/report.json
 tunemoves stemlab-midi-import song.tunemoves.json take-analysis/report.json --source recording.wav --candidate 0 --report-sha REPORT_SHA --start-tick 0 -o reviewed.tunemoves.json
 ```
 
-Native model execution is separate. This is not live conversion, audio/score
-alignment, confidence-based correction, or a guarantee of transcription accuracy.
+Review is distinct from model execution. This is not live conversion, automatic
+audio/score alignment, or a guarantee of transcription accuracy.

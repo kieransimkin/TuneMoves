@@ -168,6 +168,16 @@ def _parser() -> argparse.ArgumentParser:
     stemlab.add_argument("output", type=Path)
     stemlab.add_argument("--python", type=Path)
     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
+    transcribe = commands.add_parser("stemlab-transcribe", help="Run an installed local StemLab MIDI model")
+    transcribe.add_argument("source", type=Path)
+    transcribe.add_argument("job_dir", type=Path, help="New output folder for evidence and diagnostics")
+    runtime = transcribe.add_mutually_exclusive_group()
+    runtime.add_argument("--python", type=Path)
+    runtime.add_argument("--launcher", type=Path, help="Trusted local PowerShell StemLab launcher")
+    transcribe.add_argument("--backend-python", type=Path)
+    from .integrations.stemlab_job import MODELS
+    transcribe.add_argument("--model", choices=MODELS, default="basic_pitch")
+    transcribe.add_argument("--timeout", type=int, default=900)
     review = commands.add_parser("stemlab-midi-review", help="List completed candidates without changing a score")
     review.add_argument("report", type=Path)
     apply = commands.add_parser("stemlab-midi-import", help="Insert an explicitly reviewed MIDI candidate")
@@ -463,6 +473,12 @@ def main(argv: list[str] | None = None) -> int:
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
                 args.source, args.output, profile=args.profile), "executed": False})
+        elif args.command == "stemlab-transcribe":
+            from .integrations.stemlab_job import StemlabJob
+
+            job = StemlabJob(args.source, args.job_dir, model=args.model, timeout_seconds=args.timeout,
+                             python=args.python, launcher=args.launcher, backend_python=args.backend_python)
+            _output(job.run().to_dict())
         elif args.command == "stemlab-midi-review":
             from dataclasses import asdict
             from .integrations.stemlab_midi import report_candidates

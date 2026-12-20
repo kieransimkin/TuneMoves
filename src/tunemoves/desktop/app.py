@@ -166,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(render, "Record audio &take…", "", self.record_audio)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
+            self.stemlab_runtime = None
+            self.last_stemlab = None
+            self.transcribe_action = self.menu_action(render, "Transcribe audio with StemLab...", "",
+                                                       self.transcribe_stemlab)
             self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
             self.freeze_action = self.menu_action(render, "Freeze &instrument track...", "", self.freeze_track)
             self.menu_action(render, "&Thaw instrument track...", "", self.thaw_track)
@@ -472,7 +476,8 @@ def main(argv: list[str] | None = None) -> int:
         def update_job_actions(self):
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
-                           self.spatial_export_action, self.generate_action, self.freeze_action):
+                           self.spatial_export_action, self.generate_action, self.freeze_action,
+                           self.transcribe_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -564,20 +569,43 @@ def main(argv: list[str] | None = None) -> int:
             if track and self.edit({"type": "thaw_track", "track_id": track.id}, revision):
                 self.status("Track thawed. The MIDI instrument is active; the print remains on disk.")
 
+        def transcribe_stemlab(self):
+            from tunemoves.desktop.stemlab_job import StemlabJobDialog
+
+            if self.job is not None:
+                return
+            path = self.controller.path
+            dialog = StemlabJobDialog(self, folder=path.parent if path else None, runtime=self.stemlab_runtime)
+            if dialog.exec() and dialog.job is not None:
+                self.stemlab_runtime = dialog.runtime
+                self.cancelled.clear()
+                self.job_identity = self.active_identity()
+                self.job_kind = "stemlab"
+                self.job = self.pool.submit(dialog.job.run, cancelled=self.cancelled.is_set)
+                self.update_job_actions()
+                self.status("StemLab is transcribing audio locally. Use Cancel audio job to stop.")
+                self.timer.start()
+
         def review_stemlab(self):
+            recent = str(self.last_stemlab.report.parent) if self.last_stemlab else ""
+            name, _ = QFileDialog.getOpenFileName(self, "Open StemLab MIDI report", recent,
+                                                   "StemLab report (report.json)")
+            if name:
+                report = Path(name)
+                source = (self.last_stemlab.source if self.last_stemlab
+                          and report.resolve() == self.last_stemlab.report else None)
+                self.open_stemlab_review(report, source)
+
+        def open_stemlab_review(self, report, source=None):
             from tunemoves.desktop.stemlab_review import StemlabReviewDialog
 
-            name, _ = QFileDialog.getOpenFileName(self, "Open StemLab MIDI report", "",
-                                                   "StemLab report (report.json)")
-            if not name:
-                return
             project, identity = self.controller.project, self.active_identity()
 
             def can_insert():
                 return identity == self.active_identity()
 
             try:
-                dialog = StemlabReviewDialog(self, project, Path(name), can_insert=can_insert)
+                dialog = StemlabReviewDialog(self, project, report, can_insert=can_insert, source=source)
                 if dialog.exec() and dialog.command is not None and can_insert():
                     self.edit(dialog.command, expected_revision=project.revision)
             except (OSError, ValueError, RuntimeError) as error:
@@ -669,6 +697,16 @@ def main(argv: list[str] | None = None) -> int:
                 return
             if kind == "generation":
                 self.finish_generation(result, identity)
+                return
+            if kind == "stemlab":
+                self.last_stemlab = result
+                if not result.notes:
+                    self.status(f"StemLab completed but detected no notes. Evidence: {result.report}")
+                elif self.cancelled.is_set() or identity != self.active_identity():
+                    self.status(f"Evidence saved for later review: {result.report}")
+                else:
+                    self.status(f"StemLab found {result.notes:,} estimated notes. Review before inserting.")
+                    self.open_stemlab_review(result.report, result.source)
                 return
             if kind == "freeze":
                 if self.cancelled.is_set() or identity != self.active_identity():

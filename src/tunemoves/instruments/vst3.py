@@ -131,8 +131,18 @@ def worker_request(request, folder, scratch, *, python=None, timeout=60, cancell
         if key.upper() in {"PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE"}:
             environment.pop(key)
     environment["PYTHONNOUSERSITE"] = "1"
-    response = run_process([interpreter, WORKER, job, result], cwd=folder,
-                           env=environment, timeout_seconds=timeout, cancelled=cancelled)
+    # Win32 CreateProcess can reject a deep working directory even when
+    # Python can open the same path. Keep absolute IPC and PCM paths in the
+    # existing destination-local staging area; only shorten the child cwd.
+    args = [interpreter, WORKER, job, result]
+    options = {"env": environment, "timeout_seconds": timeout, "cancelled": cancelled}
+    if os.name == "nt" and len(str(folder)) >= 248:
+        with TemporaryDirectory(prefix="tm-vst-cwd-") as launch_dir:
+            if len(str(launch_dir)) >= 248:
+                raise InstrumentError("The Windows VST host needs a shorter TUNEMOVES_TEMP_ROOT.")
+            response = run_process(args, cwd=launch_dir, **options)
+    else:
+        response = run_process(args, cwd=folder, **options)
     if response.returncode or not result.is_file():
         raise InstrumentError(f'VST3 worker failed ({response.returncode}).\n{response.output_tail}')
     if result.stat().st_size > MAX_STATE * 2 + 65536:

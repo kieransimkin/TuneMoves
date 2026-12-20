@@ -217,8 +217,9 @@ uv run --locked tunemoves stemlab-command recording.wav analysis/new-song --prof
 
 This command prints a reviewable argument vector and **does not run analysis**.
 It uses the inspected StemLab CLI and requests `--no-bootstrap`. For transcription,
-run native `stemlab midi` first, then use **Audio > Review StemLab transcription**
-to verify and bring one model candidate into the current score. See
+use **Audio > Transcribe audio with StemLab** to run an installed local model,
+then review and place the MIDI. Existing native reports still open through
+**Audio > Review StemLab transcription**. See
 [StemLab MIDI review](docs/stemlab-midi.md).
 
 ### Existing timeline UI

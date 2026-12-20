@@ -74,8 +74,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.
-7. [StemLab MIDI review and explicit score placement](stemlab-midi.md) now use native reports.
-   Supervised in-app analysis, audition comparisons and wider model qualification remain open.
+7. [Supervised local StemLab transcription, review and score placement](stemlab-midi.md) now
+   run through the desktop and CLI. Basic Pitch is qualified; model comparison, broader hardware
+   verification and audible evaluation of difficult recordings remain open.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe

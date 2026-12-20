@@ -305,3 +305,31 @@ def test_native_relink_menu_keeps_the_saved_state(tmp_path, monkeypatch):
     monkeypatch.setattr(VST3Dialog, "exec", dialog_exec)
     monkeypatch.setattr(QApplication, "exec", app_exec)
     assert main([str(path)]) == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Win32 subprocess cwd length")
+def test_deep_windows_worker_uses_short_owned_cwd(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tunemoves.instruments import vst3
+
+    parent = tmp_path / "short-worker-root"
+    monkeypatch.setenv("TUNEMOVES_TEMP_ROOT", str(parent))
+    deep = tmp_path
+    while len(str(deep)) < 255:
+        deep = deep / "deep-destination"
+    deep.mkdir(parents=True)
+    seen = []
+
+    def execute(argv, *, cwd, **options):
+        seen.append(Path(cwd))
+        assert Path(cwd).is_relative_to(parent)
+        assert len(str(cwd)) < 248 and cwd != deep
+        assert Path(argv[2]).parent == Path(argv[3]).parent == deep
+        Path(argv[3]).write_text('{"verified": true}', encoding="utf-8")
+        return SimpleNamespace(returncode=0, output_tail="")
+
+    monkeypatch.setattr(vst3, "run_process", execute)
+    result = vst3.worker_request({"operation": "fixture"}, deep, SimpleNamespace(environment=dict))
+    assert result == {"verified": True}
+    assert len(seen) == 1 and not seen[0].exists()
