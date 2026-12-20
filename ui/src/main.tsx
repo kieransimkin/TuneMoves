@@ -4,6 +4,7 @@ import { TimelineSequence, type TimelineLane, type TimelineNote, type TimelineNo
 import "react-timeline-sequence/styles.css";
 import { demo, editableNote, validateSnapshot, type EditableNoteItem, type ProjectLane, type ProjectSnapshot } from "./snapshot";
 import { commandPayload, nativeStatus, renderedAudio, timelineEditCommand, type CommandEnvelope, type ProjectCommand } from "./commands";
+import { AudioClipLane } from "./AudioClipLane";
 import { ClipInspector } from "./ClipInspector";
 import "./styles.css";
 
@@ -82,6 +83,7 @@ function App() {
   const [clipId, setClipId] = useState("");
   const [trackId, setTrackId] = useState(demo.lanes[0]?.id ?? "");
   const [audio, setAudio] = useState<AudioSource | null>(null);
+  const [mediaLength, setMediaLength] = useState<{ url: string; seconds: number }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("Original demo notes. The standalone browser is read-only; open the desktop app to compose.");
   const [gridBeats, setGridBeats] = useState("0.25");
@@ -170,11 +172,15 @@ function App() {
     if (enabled && original && editableNote(original)) send(timelineEditCommand(projectRef.current, track.id, original, edited, kind));
   }
   const clip = lane?.audio_clips?.find(item => item.id === clipId) ?? lane?.audio_clips?.[0];
+  const timelineLength = Math.max(project.duration_seconds + 2, 8);
+  const axis = audio && mediaLength?.url === audio.url ? mediaLength.seconds : timelineLength;
   const lanes: TimelineLane[] = project.lanes.map(track => track.audio_track ? {
     id: track.id, title: track.title, kind: "audio",
     meta: `${track.audio_clips?.length ?? 0} audio ${track.audio_clips?.length === 1 ? "clip" : "clips"}${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
-    content: { type: "blocks", items: track.audio_clips?.map(({ id, start, end, label }) => ({ start, end, label,
-      className: track.id === lane?.id && id === clip?.id ? "tm-clip-selected" : undefined })) ?? [] },
+    content: { type: "custom", node: <AudioClipLane key={`${project.session_id}:${axis}`}
+      lane={track} project={project} enabled={enabled} interactive={native && project.editing.enabled}
+      duration={axis} selected={track.id === lane?.id ? clip?.id : undefined}
+      select={id => { setTrackId(track.id); setClipId(id); setSelection(null); }} send={send} /> },
   } : ({ ...track,
     meta: `${track.content.items.length} notes${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
     content: { ...track.content, valueScale: "midi", editable: enabled,
@@ -199,8 +205,9 @@ function App() {
         <form className="inline-form" onSubmit={event => { event.preventDefault(); if (newTrackName.trim()) send({ type: "add_track", name: newTrackName.trim() }); }}><input aria-label="New track name" maxLength={512} value={newTrackName} onChange={event => setNewTrackName(event.target.value)} disabled={!enabled}/><button disabled={!enabled} type="submit">Add track</button></form>
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
-        <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only note view"}</span></div>
-        <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={Math.max(project.duration_seconds + 2, 8)} title={project.title}
+        <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
+        <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength}
+          onDurationChange={seconds => { if (audio) setMediaLength({ url: audio.url, seconds }); }} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}
           labelWidth={170} laneControls wheelNavigation followPlayheadByDefault={false} onPlaybackError={() => setError(audio ? "This audio could not be played. Try rendering or opening a PCM WAV file." : "Render the project from the desktop menu, or open a local audio file first.")} /></div>
         {!lane?.audio_track && <div className="transform-toolbar"><span>{note ? "Selected note" : "Active track notes"}</span><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: -1 })}>−1 semitone</button><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: 1 })}>+1 semitone</button><label>Grid <select value={gridBeats} onChange={event => setGridBeats(event.target.value)}><option value="1">Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.3333333333333333">Eighth triplet</option></select></label><button disabled={!enabled || !affected.length} onClick={() => send({ type: "quantize", selection: affected, grid_ticks: Math.max(1, Math.round(Number(gridBeats) * project.ticks_per_beat)), mode: "both" })}>Quantize</button>{note && <button onClick={() => setSelection(null)}>Clear selection</button>}</div>}

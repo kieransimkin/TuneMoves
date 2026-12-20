@@ -114,3 +114,25 @@ test("clip edits retain exact source bounds without letting a browser load a pat
     fadeIn:"0", fadeOut:"0", gain:"0", label:"Take" }), null);
   assert.equal(validateSnapshot({ ...base, lanes: [{ ...lane, audio_clips: [] }] }).lanes[0].audio_track, true);
 });
+
+
+import { clipGesture, gestureCommand } from "../src/clipGestures.ts";
+test("clip gestures move ticks, not source duration, across a tempo change", () => {
+  const state = { ticks_per_beat: 480, tempo_changes: [{tick:0,microseconds_per_beat:500000},{tick:960,microseconds_per_beat:1000000}] };
+  const clip = { id:"id", label:"Take", start:0.5, end:1.5, edit:{start_tick:480, sample_rate:8000,
+    source_frames:24000, source_start:8000, source_end:16000, fade_in:3000, fade_out:3000, gain_db:0} };
+  const moved = clipGesture(state,clip,"move",1)!;
+  assert.deepEqual(moved,{start:1.5,end:2.5,changes:{start_tick:1200}});
+  assert.deepEqual(gestureCommand("track","id",moved), {type:"update_audio_clip",track_id:"track",clip_id:"id",changes:{start_tick:1200}});
+  assert.equal(clipGesture(state,clip,"move",-100)?.start,0);
+  assert.equal(clipGesture(state,clip,"move",0),null);
+  const left = clipGesture(state,clip,"start",0.75)!;
+  assert.equal(left.start,1.25); assert.equal(left.end,1.5);
+  assert.deepEqual(left.changes,{start_tick:1080,source_start:14000,fade_in:1000,fade_out:1000});
+  const right = clipGesture(state,clip,"end",100)!;
+  assert.equal(right.start,0.5); assert.equal(right.end,2.5);
+  assert.deepEqual(right.changes,{source_end:24000});
+  assert.equal(clipGesture(state,clip,"start",-100)?.start,0);
+  assert.equal(clipGesture(state,clip,"end",-100)?.changes.source_end,8001);
+  assert.equal(clipGesture(state,{...clip,edit:undefined},"move",1),null);
+});

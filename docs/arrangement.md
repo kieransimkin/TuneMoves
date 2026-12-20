@@ -39,8 +39,13 @@ Set its start in quarter-note beats; the source in/out and fades use sample
 frames at the rate shown. The source-out position is exclusive. Changing the
 trim never moves the start or rewrites the WAV. **Apply clip** makes one
 undoable edit; **Remove clip** removes only the timeline reference. Render for
-playback again after editing. The current shared timeline draws audio blocks
-but does not support dragging or resizing audio blocks.
+playback again after editing. On the timeline, drag the clip body to move it or
+drag either edge to trim or restore source samples. The left edge also moves
+the start so the far edge stays in place to within score-tick precision.
+Trims that would overlap the fades shorten them proportionally. Use arrow keys
+on a focused body or edge for small moves (Shift for fine moves), or press
+Escape while dragging to discard the preview. A drag commits one undo step
+on release and never moves the clip to a different lane.
 
 ### Non-destructive CLI edits
 
@@ -118,7 +123,7 @@ rendering; the arrangement duration still includes the authored clip ends.
 
 ## Remaining gates
 
-Direct clip dragging/resizing on the shared timeline, audio track menus,
+Cross-track clip moves and dedicated audio track menus,
 waveform display from Stemlab, recording, sample-anchored clips,
 production resampling, insert effects, buses, automation, pan, freeze, persistent
 history and native Windows/macOS interactive qualification remain open. Native

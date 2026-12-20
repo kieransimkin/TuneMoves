@@ -82,4 +82,12 @@ button[aria-pressed="true"] { background:#77426c; border-color:#db89c1; }
 @media(max-width:540px) { .note-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } .timeline-viewport { height:430px; } .inspector { padding:15px; } }
 
 .clip-form { margin-top:13px; }
-.timeline-viewport .tm-clip-selected { outline:2px solid #e6a4d5; outline-offset:-2px; }
+
+.tm-audio-lane { position:absolute; inset:0; pointer-events:none; }
+.tm-audio-block { box-sizing:border-box; position:absolute; top:17px; height:42px; min-width:26px; display:flex; border:1px solid #a378ad; border-radius:5px; background:#392640; pointer-events:auto; }
+.tm-audio-block button { touch-action:none; border:0; border-radius:3px; color:#f2dbf0; padding:0; background:transparent; }
+.tm-audio-block button:hover { background:#603e63; }
+.tm-audio-block .tm-clip-body { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:0 4px; cursor:grab; text-align:left; font-size:.72rem; }
+.tm-audio-block .tm-trim { flex:0 0 7px; background:#b77cb456; cursor:ew-resize; }
+.tm-audio-block button:focus-visible { position:relative; z-index:2; outline-offset:-2px; }
+.tm-audio-block.tm-clip-selected { z-index:1; border-color:#e6a4d5; background:#59315b; }

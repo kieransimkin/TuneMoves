@@ -14,7 +14,7 @@ export type ProjectCommand =
   | { type: "transpose"; selection: NoteReference[]; semitones: number }
   | { type: "quantize"; selection: NoteReference[]; grid_ticks: number; mode: "start" | "both" }
   | { type: "set_tempo"; tick: number; bpm: number }
-  | { type: "update_audio_clip"; track_id: string; clip_id: string; changes: Omit<ClipEditData, "sample_rate" | "source_frames"> & { label: string } }
+  | { type: "update_audio_clip"; track_id: string; clip_id: string; changes: Partial<Omit<ClipEditData, "sample_rate" | "source_frames"> & { label: string }> }
   | { type: "remove_audio_clip"; track_id: string; clip_id: string }
   | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean };
 export interface CommandEnvelope { request_id: string; project_id: string; session_id: string; expected_revision: number; command: ProjectCommand }
