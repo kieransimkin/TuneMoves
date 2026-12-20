@@ -162,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
                 render, "Export spatial &WAV…", "", self.export_spatial
             )
 
+            self.menu_action(render, "Play to MIDI &device…", "", self.play_midi)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
             generation = self.menuBar().addMenu("&Generate")
@@ -466,6 +467,11 @@ def main(argv: list[str] | None = None) -> int:
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
+
+        def play_midi(self):
+            from tunemoves.desktop.midi_playback import MidiPlaybackDialog
+
+            MidiPlaybackDialog(self, self.controller.project).exec()
 
         def record_midi(self):
             from tunemoves.desktop.midi_record import MidiRecordDialog

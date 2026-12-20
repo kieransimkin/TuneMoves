@@ -35,7 +35,7 @@ project. Replace the port name with an exact input from `midi-ports`.
 uv run --no-sync tunemoves record-midi .\song.tunemoves.json --input "My MIDI input" --seconds 20 --start-tick 480 --output .\song-with-take.tunemoves.json
 ```
 
-This is MIDI input capture, not audio recording, a realtime instrument, MIDI
-thru, or a playback transport. The recorder doesn't open input ports until you
+This recorder is MIDI input capture, not audio recording or MIDI thru.
+For playback to an external device, see [MIDI playback](midi-playback.md). The recorder doesn't open input ports until you
 start it explicitly. Physical device compatibility and round-trip latency still
 need to be qualified on each supported host.

@@ -156,6 +156,12 @@ def _parser() -> argparse.ArgumentParser:
     stemlab.add_argument("output", type=Path)
     stemlab.add_argument("--python", type=Path)
     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
+    play = commands.add_parser("play-midi", help="Send project MIDI to an explicitly selected output")
+    play.add_argument("project", type=Path)
+    play.add_argument("--output", required=True, help="Exact MIDI port name")
+    play.add_argument("--start-tick", type=int, default=0)
+    play.add_argument("--end-tick", type=int, help="Exclusive end; omit to play through the score end")
+    play.add_argument("--no-chase", action="store_true")
     record = commands.add_parser("record-midi", help="Record one selected MIDI input into a new project copy")
     record.add_argument("project", type=Path)
     record.add_argument("--input", required=True)
@@ -401,6 +407,14 @@ def main(argv: list[str] | None = None) -> int:
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
                 args.source, args.output, profile=args.profile), "executed": False})
+        elif args.command == "play-midi":
+            from dataclasses import asdict
+            from .midi.playback import plan_playback, play_live
+
+            plan = plan_playback(load_project(args.project), start_tick=args.start_tick,
+                                 end_tick=args.end_tick, chase=not args.no_chase)
+            _output({**asdict(play_live(args.output, plan)), "duration_ns": plan.duration_ns,
+                     "shared_channels": [item + 1 for item in plan.shared_channels]})
         elif args.command == "record-midi":
             from .core.arrangement import protect_audio_source
             from .core.commands import ProjectSession
