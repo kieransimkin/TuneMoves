@@ -345,6 +345,31 @@ def _execute(project: Project, command: dict) -> None:
         _track(project, command["track_id"]).metadata["recorded_audio"] = {
             "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
         }
+    elif kind in {"freeze_track", "thaw_track", "relink_frozen"}:
+        from .freeze import FROZEN, FrozenTrack, eligible, performance_signature
+
+        _shape(command, {"type", "track_id"} | ({"record"} if kind != "thaw_track" else set()))
+        track = _track(project, command["track_id"])
+        original = FrozenTrack.from_track(track)
+        if kind == "thaw_track":
+            if original is None:
+                raise CommandError("This track is not frozen.")
+            del track.metadata[FROZEN]
+        else:
+            record = FrozenTrack.from_dict(command["record"])
+            if kind == "freeze_track":
+                eligible(track)
+                if (record.signature != performance_signature(project, track)
+                        or record.asset.sample_rate != project.sample_rate):
+                    raise CommandError("The instrument print no longer matches this score revision.")
+            else:
+                from dataclasses import replace
+
+                if original is None or replace(record, asset=replace(
+                    record.asset, path=original.asset.path
+                )) != original:
+                    raise CommandError("A frozen print can only relink to identical audio.")
+            track.metadata[FROZEN] = record.to_dict()
     elif kind == "import_stemlab_midi":
         from tunemoves.integrations.stemlab_midi import CHANNEL, MAX_EVENTS, ORIGIN, validate_origin
 

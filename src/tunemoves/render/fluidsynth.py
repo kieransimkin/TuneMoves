@@ -66,6 +66,10 @@ class FluidSynthRenderer:
         return Path(resolved).resolve()
 
     def render(self, request: RenderRequest) -> RenderResult:
+        from tunemoves.core.freeze import FROZEN
+
+        if any(FROZEN in track.metadata for track in request.project.tracks):
+            raise ValueError("Use the assigned-track renderer for projects with frozen instruments.")
         require_int(request.sample_rate, "sample_rate", 8_000, 96_000)
         if (isinstance(request.timeout_seconds, bool)
                 or not isinstance(request.timeout_seconds, (int, float))

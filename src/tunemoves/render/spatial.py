@@ -233,6 +233,16 @@ def render_spatial(project, receipts, clips, destination: Path, rate, frames, la
             t = track_map[track_id]
             mixer = AudioMixer([p for p in clips if p.track_id == track_id], rate, stack, master_gain_db, cancel)
             sources.append(Source(t.name, t.id, SpatialSettings.from_track(t).sample_curve(project.tempo_map, rate), mixer=mixer))
+        from tunemoves.core.freeze import FROZEN
+
+        if any(FROZEN in track_map[source.track_id].metadata for source in sources):
+            # A printed instrument keeps its original order (including ADM object IDs).
+            instrument_ids = {item.track_id for item in receipts}
+            order = {track.id: i for i, track in enumerate(project.tracks)}
+            sources.sort(key=lambda source: (
+                source.track_id not in instrument_ids and FROZEN not in track_map[source.track_id].metadata,
+                order[source.track_id],
+            ))
         channels = len(sources) * 2 if layout in ADM_FORMATS else 4 if layout == 'ambix' else len(LAYOUTS[layout])
         if not 1 <= channels <= MAX_CHANNELS:
             raise ValueError('ADM output is limited to 128 mono object channels (64 stereo tracks).')

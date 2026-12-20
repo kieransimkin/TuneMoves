@@ -186,7 +186,10 @@ def audio_assets(project):
 
 def protect_audio_source(project, destination):
     target = Path(destination).resolve()
-    for asset in audio_assets(project).values():
+    from .freeze import FrozenTrack
+
+    frozen = [item.asset for track in project.tracks if (item := FrozenTrack.from_track(track))]
+    for asset in [*audio_assets(project).values(), *frozen]:
         source = Path(asset.path)
         if source.is_absolute() and source.resolve() == target:
             raise ValueError("Output must not replace an input audio source.")

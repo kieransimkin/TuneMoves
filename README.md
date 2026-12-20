@@ -162,6 +162,8 @@ recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
 Record MIDI take**. See [MIDI recording](docs/midi-recording.md). You can also [play the score to a MIDI output](docs/midi-playback.md).
 You can also [record an audio take](docs/audio-recording.md) in the desktop app.
 Live software monitoring and latency-compensated overdubbing are separate.
+[Freeze an instrument track](docs/track-freeze.md) to reuse its rendered PCM
+without loading the original instrument while preserving the editable MIDI.
 
 ## Local AI generation
 

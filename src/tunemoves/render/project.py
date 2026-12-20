@@ -25,8 +25,9 @@ import wave
 from tunemoves.core import MidiEvent, Project, Track
 from tunemoves.core.timing import require_int
 from tunemoves.core.mix_routing import StereoStrip, mix_buses
-from tunemoves.core.arrangement import CLIPS, protect_audio_source, track_clips
-from .arrangement import AudioMixer, placed_clips
+from tunemoves.core.arrangement import AudioClip, CLIPS, protect_audio_source, track_clips
+from tunemoves.core.freeze import FrozenTrack
+from .arrangement import AudioMixer, PlacedClip, placed_clips
 from tunemoves.instruments import InstrumentError, SoundFontInstrument
 from tunemoves.instruments.soundfont import file_sha256
 from tunemoves.instruments.vst3 import VST3Instrument
@@ -382,6 +383,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     any_solo = any(mix.solo for mix in mixes)
     selected = []
     selected_audio = []
+    selected_frozen = []
     skipped = []
     protect_audio_source(project, destination)
     for track, mix in zip(project.tracks, mixes, strict=True):
@@ -395,6 +397,16 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             else:
                 skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else
                                 "not soloed" if any_solo and not mix.solo else "no clips"})
+            continue
+        freeze = FrozenTrack.from_track(track)
+        if freeze is not None:
+            if not mix.mute and (not any_solo or mix.solo):
+                freeze.check_for_render(project, track, sample_rate)
+                asset = freeze.asset
+                clip = AudioClip(asset.id, asset.id, 0, 0, asset.frames, label="Frozen instrument")
+                selected_frozen.append((PlacedClip(track.id, asset, clip, 0, asset.frames, mix.gain_db), freeze))
+            else:
+                skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else "not soloed"})
             continue
         has_notes = any(not event.is_meta and event.message["type"] == "note_on"
                         and event.message.get("velocity", 64) > 0 for event in track.events)
@@ -414,10 +426,12 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                      or cache.resolve().is_relative_to(instrument.path.resolve()))):
             raise ValueError("Master output must not replace an input instrument.")
         selected.append((track, instrument, mix))
-    if not selected and not selected_audio:
+    if not selected and not selected_audio and not selected_frozen:
         raise ValueError("No audible note tracks or audio clips: check instruments, notes, mute and solo.")
     clips = placed_clips(project, selected_audio, sample_rate)
-    frames = project.duration_samples(sample_rate) + round(tail_seconds * sample_rate)
+    clips.extend(placed for placed, _ in selected_frozen)
+    frames = max(project.duration_samples(sample_rate) + round(tail_seconds * sample_rate),
+                 max((placed.end for placed, _ in selected_frozen), default=0))
     if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
         raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -486,6 +500,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,
+                **({"frozen_tracks": [{"track_id": placed.track_id, **freeze.to_dict()}
+                                      for placed, freeze in selected_frozen]} if selected_frozen else {}),
                 "project_sha256": _digest(project.to_dict()),
                 "publication_contract": "Verify output sha256; receipt is prepared before atomic WAV publication."})
             prepared_receipt = receipt_path

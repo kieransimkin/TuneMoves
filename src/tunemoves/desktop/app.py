@@ -167,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
             self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
+            self.freeze_action = self.menu_action(render, "Freeze &instrument track...", "", self.freeze_track)
+            self.menu_action(render, "&Thaw instrument track...", "", self.thaw_track)
 
             generation = self.menuBar().addMenu("&Generate")
             self.generate_action = self.menu_action(
@@ -340,12 +342,16 @@ def main(argv: list[str] | None = None) -> int:
                 except (OSError, ValueError, TypeError) as error:
                     self.fail(error)
 
-        def choose_track(self):
-            tracks = self.controller.project.tracks
+        def choose_track(self, tracks=None):
+            from tunemoves.core.freeze import FROZEN
+
+            if tracks is None:
+                tracks = self.controller.project.tracks
             if not tracks:
                 self.fail("Add a track in the workspace first.")
                 return None
-            names = [f"{index + 1}. {track.name or 'Untitled track'}" for index, track in enumerate(tracks)]
+            names = [f"{index + 1}. {track.name or 'Untitled track'}"
+                     + (" [frozen]" if FROZEN in track.metadata else "") for index, track in enumerate(tracks)]
             selected, accepted = QInputDialog.getItem(self, "Track", "Choose a track:", names, 0, False)
             return tracks[names.index(selected)] if accepted else None
 
@@ -466,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         def update_job_actions(self):
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
-                           self.spatial_export_action, self.generate_action):
+                           self.spatial_export_action, self.generate_action, self.freeze_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -507,6 +513,56 @@ def main(argv: list[str] | None = None) -> int:
                     self.fail("The project changed during recording. The take was not inserted.")
                     return
                 self.edit(dialog.command, expected_revision=project.revision)
+
+        def freeze_track(self):
+            from tunemoves.core.freeze import eligible
+            from tunemoves.render.freeze import print_instrument
+
+            if self.job is not None:
+                return
+            identity = self.active_identity()
+            project = self.controller.project
+            track = self.choose_track()
+            if track is None:
+                return
+            try:
+                eligible(track)
+            except ValueError as error:
+                self.fail(error)
+                return
+            tail, accepted = QInputDialog.getDouble(self, "Freeze instrument track", "Release tail (seconds):",
+                                                     2.0, 0.0, 120.0, 2)
+            if not accepted:
+                return
+            path = self.controller.path
+            suggested = (path.parent if path else Path.home()) / f"frozen-{track.id[:8]}.wav"
+            name, _ = QFileDialog.getSaveFileName(self, "Save a new instrument print", str(suggested),
+                                                  "Stereo PCM WAV (*.wav)")
+            if not name or identity != self.active_identity():
+                return
+            destination = Path(name)
+            if destination.suffix.lower() != ".wav":
+                destination = destination.with_name(destination.name + ".wav")
+            self.cancelled.clear()
+            self.job_kind = "freeze"
+            self.job_identity = identity
+            self.job = self.pool.submit(print_instrument, project, track.id, destination,
+                                        tail_seconds=tail, cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Printing the instrument before track mixing.")
+            self.timer.start()
+
+        def thaw_track(self):
+            from tunemoves.core.freeze import FROZEN
+
+            revision = self.controller.project.revision
+            tracks = [t for t in self.controller.project.tracks if FROZEN in t.metadata]
+            if not tracks:
+                self.status("There are no frozen tracks in this score.")
+                return
+            track = self.choose_track(tracks)
+            if track and self.edit({"type": "thaw_track", "track_id": track.id}, revision):
+                self.status("Track thawed. The MIDI instrument is active; the print remains on disk.")
 
         def review_stemlab(self):
             from tunemoves.desktop.stemlab_review import StemlabReviewDialog
@@ -613,6 +669,13 @@ def main(argv: list[str] | None = None) -> int:
                 return
             if kind == "generation":
                 self.finish_generation(result, identity)
+                return
+            if kind == "freeze":
+                if self.cancelled.is_set() or identity != self.active_identity():
+                    saved = result["record"]["asset"]["path"]
+                    self.status(f"Print saved but not attached after a score change or cancellation: {saved}")
+                elif self.edit(result, expected_revision=identity[1]):
+                    self.status("Track frozen. Its instrument won't load for offline export. Undo or Thaw to restore it.")
                 return
             project = self.controller.project
             if not self.job_audition:

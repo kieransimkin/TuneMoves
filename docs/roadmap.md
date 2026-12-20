@@ -45,8 +45,9 @@ Implemented source-hashed PCM16 WAV assets, clip placement, source trims,
 linear fades/overlap, gain, relinking, audio-only and mixed master rendering.
 The [arrangement guide](arrangement.md) describes the CLI and current scope.
 Desktop clip editing, drag/trim, and audio-track moves are implemented. Production
-resampling, realtime automation, insert effects, sends, freeze and
-native-device gates remain open. The offline stereo mixer now has one-level
+resampling, realtime automation, insert effects, sends and native-device gates
+remain open. [Instrument freeze/thaw](track-freeze.md) keeps a verified pre-fader
+print so an offline export can recover from a missing instrument. The offline stereo mixer now has one-level
 group buses, track balance and tick-anchored track/bus gain automation;
 this does not close the live/device or spatial routing gates.
 

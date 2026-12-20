@@ -117,6 +117,18 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
+    freeze = commands.add_parser("freeze-track", help="Render a reversible pre-fader instrument print")
+    thaw = commands.add_parser("thaw-track", help="Restore an instrument without deleting its print")
+    relocate = commands.add_parser("relink-frozen", help="Relink a byte-identical frozen WAV")
+    for operation in (freeze, thaw, relocate):
+        operation.add_argument("project", type=Path)
+        operation.add_argument("--track", required=True, help="Track UUID from show or timeline")
+        operation.add_argument("--output", "-o", type=Path, required=True, help="New project file")
+    freeze.add_argument("--wav", type=Path, required=True, help="New PCM WAV beside the project or in a media folder")
+    freeze.add_argument("--tail", type=float, default=2.0)
+    freeze.add_argument("--fluidsynth", type=Path)
+    freeze.add_argument("--vst-python", type=Path)
+    relocate.add_argument("--wav", type=Path, required=True)
     history = commands.add_parser("generation-history", help="List and recover local generation jobs")
     history.add_argument("--limit", type=int, default=50)
     history.add_argument("--offset", type=int, default=0)
@@ -349,7 +361,11 @@ def main(argv: list[str] | None = None) -> int:
 
             project = load_project(args.project)
             if args.soundfont is not None:
+                from .core.freeze import FROZEN
                 from .core.mix_routing import StereoStrip
+
+                if any(FROZEN in track.metadata for track in project.tracks):
+                    raise ValueError("Frozen tracks require assigned-track rendering; omit --soundfont.")
 
                 if any(StereoStrip.from_track(track).active for track in project.tracks):
                     raise ValueError("Stereo mixer routing needs assigned tracks; omit --soundfont.")
@@ -373,6 +389,36 @@ def main(argv: list[str] | None = None) -> int:
                                         overwrite=args.force, vst_python=args.vst_python,
                                         spatial_format=args.spatial, master_gain_db=args.master_gain_db)
                 _output(result.to_dict())
+        elif args.command in {"freeze-track", "thaw-track", "relink-frozen"}:
+            from .core.commands import ProjectSession
+            from .core.freeze import FrozenTrack
+
+            if args.output.exists() or args.output.is_symlink():
+                raise FileExistsError("Choose a new project file; the original is not overwritten.")
+            project = load_project(args.project)
+            if args.command == "freeze-track":
+                from .render.freeze import print_instrument
+
+                if args.output.resolve() == args.wav.resolve():
+                    raise ValueError("The WAV and project destinations must be different.")
+                command = print_instrument(project, args.track, args.wav, tail_seconds=args.tail,
+                                           executable=args.fluidsynth, vst_python=args.vst_python)
+            elif args.command == "relink-frozen":
+                from dataclasses import replace
+                from .core.arrangement import inspect_audio
+
+                track = next((row for row in project.tracks if row.id == args.track), None)
+                freeze = FrozenTrack.from_track(track) if track else None
+                if freeze is None:
+                    raise ValueError("Choose an existing frozen track.")
+                asset = inspect_audio(args.wav, asset_id=freeze.asset.id)
+                command = {"type": "relink_frozen", "track_id": args.track,
+                           "record": replace(freeze, asset=asset).to_dict()}
+            else:
+                command = {"type": "thaw_track", "track_id": args.track}
+            result = ProjectSession(project).apply(command, expected_revision=project.revision)
+            _output({"project": str(save_project(result, args.output)), "track_id": args.track,
+                     **({"wav": command["record"]["asset"]["path"]} if "record" in command else {})})
         elif args.command == "generation-history":
             from .integrations.generation_history import default_history
 

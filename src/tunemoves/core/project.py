@@ -302,6 +302,8 @@ class Project:
         validate_arrangement(self)
         from .mix_routing import validate_routing
         validate_routing(self)
+        from .freeze import validate_freezes
+        validate_freezes(self)
         if self.source_midi is not None:
             self.source_midi.validate()
 
