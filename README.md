@@ -167,7 +167,8 @@ Live software monitoring and latency-compensated overdubbing are separate.
 [Add offline track and bus inserts](docs/mixer-inserts.md) for filtering, gain
 and delay without changing source media.
 [Create parallel sends](docs/mixer-sends.md) from several tracks into a
-shared return bus.
+shared return bus. [Pack a portable project bundle](docs/project-bundles.md)
+to move the score, clip media and frozen prints together.
 [Name arrangement sections](docs/sections.md), loop them against a current
 project render, or export an exact stereo WAV range.
 [Freeze an instrument track](docs/track-freeze.md) to reuse its rendered PCM

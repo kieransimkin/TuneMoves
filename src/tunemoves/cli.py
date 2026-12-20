@@ -118,6 +118,15 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
+    bundle_pack = commands.add_parser("bundle-pack", help="Create a portable ZIP of the project and its media")
+    bundle_pack.add_argument("project", type=Path)
+    bundle_pack.add_argument("archive", type=Path)
+    bundle_pack.add_argument("--soundfonts", action="store_true", help="Include locally assigned SoundFont files")
+    bundle_check = commands.add_parser("bundle-verify", help="Verify a project bundle without extracting it")
+    bundle_check.add_argument("archive", type=Path)
+    bundle_restore = commands.add_parser("bundle-restore", help="Restore into a new project folder")
+    bundle_restore.add_argument("archive", type=Path)
+    bundle_restore.add_argument("destination", type=Path)
     section_list = commands.add_parser("section-list", help="List the named arrangement sections")
     section_list.add_argument("project", type=Path)
     section_set = commands.add_parser("section-set", help="Add or update a named arrangement section")
@@ -394,6 +403,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.output.exists() and not args.force:
                 raise FileExistsError(args.output)
             print(write_json_atomic(args.output, project_snapshot(load_project(args.project))))
+        elif args.command in {"bundle-pack", "bundle-verify", "bundle-restore"}:
+            from .core.bundle import pack_bundle, restore_bundle, verify_bundle
+
+            if args.command == "bundle-pack":
+                result = pack_bundle(load_project(args.project), args.archive, include_soundfonts=args.soundfonts)
+            elif args.command == "bundle-verify":
+                result = verify_bundle(args.archive)
+            else:
+                result = restore_bundle(args.archive, args.destination)
+            _output(result.to_dict())
         elif args.command in {"section-list", "section-set", "section-remove"}:
             from .core.commands import ProjectSession
             from .core.sections import sections

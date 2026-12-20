@@ -58,6 +58,13 @@ processing without baking effects into instrument freezes.
 [Auxiliary sends](mixer-sends.md) add pre/post taps with automatable levels
 and shared stereo return racks.
 
+## Portable project bundles
+
+[Pack and restore](project-bundles.md) copies the project's PCM sources and dry
+instrument freezes into a verified local ZIP. SoundFont banks are optional;
+VST3 assignments retain their state and identity for relinking. This is a
+portable project handoff, not plugin installation or public sharing.
+
 ## Spatial audio / Atmos extension
 
 The [spatial guide](spatial-audio.md) records the native offline spatial PCM

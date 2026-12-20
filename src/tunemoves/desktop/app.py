@@ -139,6 +139,11 @@ def main(argv: list[str] | None = None) -> int:
             ]:
                 self.menu_action(menu, title, shortcut, callback)
             menu.addSeparator()
+            self.pack_action = self.menu_action(menu, "Pack project &bundle...", "", self.pack_project)
+            self.restore_action = self.menu_action(menu, "&Restore project bundle...", "", self.restore_project)
+            self.cancel_bundle_action = self.menu_action(menu, "Cancel bundle job", "", self.cancel_render)
+            self.cancel_bundle_action.setEnabled(False)
+            menu.addSeparator()
             self.menu_action(menu, "&Quit", "", self.close)
             edit = self.menuBar().addMenu("&Edit")
             self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
@@ -286,6 +291,63 @@ def main(argv: list[str] | None = None) -> int:
 
         def save(self):
             return self.write_project(self.controller.path) if self.controller.path else self.save_as()
+
+        def pack_project(self):
+            from tunemoves.core.bundle import pack_bundle
+
+            if self.job is not None:
+                return
+            name, _ = QFileDialog.getSaveFileName(self, "Pack a new project bundle", "TuneMoves-project.zip",
+                                                   "TuneMoves bundle ZIP (*.zip)")
+            if not name:
+                return
+            option = QMessageBox.question(
+                self, "Include SoundFonts?",
+                "The bundle will include referenced audio and frozen prints. "
+                "Include the assigned SoundFont files too? Only include banks you can copy.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.No,
+            )
+            if option == QMessageBox.StandardButton.Cancel:
+                return
+            target = Path(name)
+            if target.suffix.lower() != ".zip":
+                target = target.with_name(target.name + ".zip")
+            self.start_bundle("bundle-pack", pack_bundle, self.controller.project, target,
+                              include_soundfonts=option == QMessageBox.StandardButton.Yes)
+
+        def restore_project(self):
+            from tunemoves.core.bundle import restore_bundle
+
+            if self.job is not None:
+                return
+            name, _ = QFileDialog.getOpenFileName(self, "Choose a TuneMoves project bundle", "",
+                                                   "TuneMoves bundle ZIP (*.zip)")
+            if not name:
+                return
+            source = Path(name)
+            parent = QFileDialog.getExistingDirectory(self, "Choose the parent for a new restored project",
+                                                       str(source.parent))
+            if not parent:
+                return
+            folder, accepted = QInputDialog.getText(self, "Restore project bundle", "New folder name:",
+                                                      text=source.stem + "-restored")
+            if not accepted:
+                return
+            folder = folder.strip()
+            if not folder or Path(folder).name != folder or folder in {".", ".."} or ":" in folder:
+                self.fail("Enter a single new folder name.")
+                return
+            self.start_bundle("bundle-restore", restore_bundle, source, Path(parent) / folder)
+
+        def start_bundle(self, kind, function, *args, **kwargs):
+            self.cancelled.clear()
+            self.job_kind = kind
+            self.job_identity = self.active_identity()
+            self.job = self.pool.submit(function, *args, cancelled=self.cancelled.is_set, **kwargs)
+            self.update_job_actions()
+            self.status("Verifying and copying project bundle media.")
+            self.timer.start()
 
         def import_file(self):
             if not self.can_replace():
@@ -577,10 +639,12 @@ def main(argv: list[str] | None = None) -> int:
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
-                           self.transcribe_action, self.section_export_action):
+                           self.transcribe_action, self.section_export_action, self.pack_action,
+                           self.restore_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
+            self.cancel_bundle_action.setEnabled(busy and self.job_kind in {"bundle-pack", "bundle-restore"})
 
         def play_midi(self):
             from tunemoves.desktop.midi_playback import MidiPlaybackDialog
@@ -794,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         def cancel_render(self):
             if self.job is not None:
                 self.cancelled.set()
-                self.status("Cancelling the current audio job.")
+                self.status("Cancelling the current job.")
 
         def poll_render(self):
             if self.job is None or not self.job.done():
@@ -808,6 +872,16 @@ def main(argv: list[str] | None = None) -> int:
                 result = future.result()
             except Exception as error:
                 self.status(str(error), ok=False)
+                return
+            if kind in {"bundle-pack", "bundle-restore"}:
+                external = f" {len(result.external)} instrument assignments need relinking." if result.external else ""
+                if kind == "bundle-restore":
+                    if (not self.cancelled.is_set() and identity == self.active_identity()
+                            and not self.controller.dirty):
+                        self.read_project(result.project_path)
+                    self.status(f"Restored project: {result.project_path}.{external}")
+                else:
+                    self.status(f"Packed {result.files} media files: {result.path}.{external}")
                 return
             if kind == "generation":
                 self.finish_generation(result, identity)
