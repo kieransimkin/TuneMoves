@@ -70,7 +70,8 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.
 7. Integrate Stemlab's actual supported analysis interface and review/apply flow.
-8. Qualify ACE-Step and Stable Audio profiles on Dragon, then add VibeFlow real
+8. Qualify the first [ACE-Step local-take adapter](local-generation.md) with
+   actual installed CUDA weights on Dragon. Then add Stable Audio, VibeFlow
    completion events and controlled local editing.
 
 The detailed roadmap retains live MIDI as Phase 3, but independent adapter work

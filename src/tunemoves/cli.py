@@ -102,6 +102,18 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
+    local = commands.add_parser("generate-local", help="Generate one local ACE-Step music take")
+    local.add_argument("output", type=Path, help="New take directory")
+    local.add_argument("--python", type=Path, required=True, help="ACE-Step environment Python")
+    local.add_argument("--ace-root", type=Path, required=True, help="ACE-Step checkout and checkpoints")
+    local.add_argument("--caption", required=True)
+    local.add_argument("--lyrics-file", type=Path)
+    local.add_argument("--seconds", type=int, default=15)
+    local.add_argument("--seed", type=int, default=42)
+    local.add_argument("--bpm", type=int)
+    local.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    local.add_argument("--no-offload", action="store_true")
+    local.add_argument("--timeout", type=float, default=900)
     stemlab = commands.add_parser("stemlab-command", help="Print the reviewed argv for a separate Stemlab worker")
     stemlab.add_argument("source", type=Path)
     stemlab.add_argument("output", type=Path)
@@ -260,6 +272,22 @@ def main(argv: list[str] | None = None) -> int:
                                         overwrite=args.force, vst_python=args.vst_python,
                                         spatial_format=args.spatial, master_gain_db=args.master_gain_db)
                 _output(result.to_dict())
+        elif args.command == "generate-local":
+            from .integrations.local_music import MusicRequest, generate_local_music
+
+            lyrics = ""
+            if args.lyrics_file:
+                with args.lyrics_file.open("rb") as source:
+                    data = source.read(48001)
+                if len(data) > 48000:
+                    raise ValueError("Lyrics file must be at most 48000 bytes.")
+                lyrics = data.decode("utf-8-sig")
+            take = generate_local_music(
+                MusicRequest(args.caption, lyrics, args.seconds, args.seed, args.bpm,
+                             args.device, not args.no_offload),
+                args.output, python=args.python, ace_root=args.ace_root, timeout=args.timeout,
+            )
+            _output(take)
         elif args.command == "stemlab-command":
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
@@ -275,6 +303,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "gui":
             from .desktop.app import main as desktop_main
             return desktop_main([str(args.project)] if args.project else [])
+    except KeyboardInterrupt:
+        print("TuneMoves: cancelled.", file=sys.stderr)
+        return 130
     except (OSError, ValueError, RuntimeError, ImportError) as error:
         print(f"TuneMoves: {error}", file=sys.stderr)
         return 2

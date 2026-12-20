@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — local music generation and spatial motion
+
+- Scrub interpolated panner motion against the render clock without editing
+  keyframes.
+- Add supervised single-take ACE-Step 1.5 Turbo generation with a validated
+  PCM16 output and take receipt. The external model environment is opt-in.
+
 ## Unreleased — spatial audio
 
 - Add a native per-track panner and tick keyframe editing, with one undo step

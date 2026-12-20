@@ -117,3 +117,21 @@ def test_desktop_spatial_actions_render_real_wavs(qt, monkeypatch, tmp_path):
 
     monkeypatch.setattr(QApplication, "exec", exercise)
     assert main([str(project)]) == 0
+
+
+def test_motion_preview_uses_tempo_map_without_mutating_keyframes(qt):
+    from tunemoves.core.timing import TempoChange, TempoMap
+    from tunemoves.desktop.spatial_editor import SpatialEditor
+
+    tempo = TempoMap([TempoChange(0, 500000), TempoChange(480, 1000000)])
+    settings = SpatialSettings((Position(0, 170, 0), Position(960, -170, 60)))
+    dialog = SpatialEditor("Orbit", settings, 480, tempo_map=tempo)
+    dialog.motion.setValue(5000)
+    assert "0.750 s" in dialog.motion_label.text()
+    assert abs(dialog.map.position.azimuth) == pytest.approx(180)
+    assert dialog.map.position.elevation == pytest.approx(30)
+    assert dialog.map.preview_only
+    assert dialog.settings() == settings
+    dialog.show_frame(0)
+    assert not dialog.map.preview_only
+    assert dialog.map.position.azimuth == 170

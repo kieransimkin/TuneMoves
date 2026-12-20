@@ -8,11 +8,12 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QHBoxLayout, QInputDialog, QLabel, QListWidget, QMessageBox, QPushButton,
+    QHBoxLayout, QInputDialog, QLabel, QListWidget, QMessageBox, QPushButton, QSlider,
     QVBoxLayout, QWidget,
 )
 
 from tunemoves.core.spatial import SpatialSettings, object_position
+from tunemoves.core.timing import TempoMap
 
 
 class PositionMap(QWidget):
@@ -26,6 +27,7 @@ class PositionMap(QWidget):
         self.setAccessibleName("Top-down spatial position")
         self.position = None
         self.dragging = False
+        self.preview_only = False
 
     def geometry_values(self):
         return QPointF(self.width() / 2, self.height() / 2), min(self.width(), self.height()) / 2 - 25
@@ -61,7 +63,7 @@ class PositionMap(QWidget):
             self.changed.emit(round(math.degrees(math.atan2(offset.x(), -offset.y())), 1))
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+        if not self.preview_only and event.button() == Qt.MouseButton.LeftButton:
             self.dragging = True
             self.move_to(event.position())
 
@@ -77,11 +79,14 @@ class PositionMap(QWidget):
 
 
 class SpatialEditor(QDialog):
-    def __init__(self, track_name: str, settings: SpatialSettings, ticks_per_beat: int, parent=None):
+    def __init__(self, track_name: str, settings: SpatialSettings, ticks_per_beat: int,
+                 parent=None, *, tempo_map=None, sample_rate=48000):
         super().__init__(parent)
         self.setWindowTitle(f"Spatial position: {track_name}")
         self.frames = list(settings.keyframes)
         self.ticks_per_beat = ticks_per_beat
+        self.tempo_map = tempo_map or TempoMap(ticks_per_beat=ticks_per_beat)
+        self.sample_rate = sample_rate
         outer = QVBoxLayout(self)
         outer.addWidget(QLabel("Drag the orange point to pan. Blue points show stereo spread."))
         content = QHBoxLayout()
@@ -125,12 +130,22 @@ class SpatialEditor(QDialog):
         self.mode.setToolTip("Authoring intent only. This does not enable HRTF playback.")
         form.addRow("Binaural intent", self.mode)
 
+        self.motion = QSlider(Qt.Orientation.Horizontal)
+        self.motion.setAccessibleName("Preview authored motion without editing")
+        self.motion.setToolTip("Read-only preview across the existing keyframes")
+        self.motion.setRange(0, 10000)
+        self.motion_label = QLabel()
+        outer.addWidget(self.motion_label)
+        outer.addWidget(self.motion)
+        self.motion.valueChanged.connect(self.preview_motion)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
         self.map.changed.connect(self.controls["azimuth"].setValue)
         self.list.currentRowChanged.connect(self.show_frame)
+        self.list.itemClicked.connect(lambda _: self.show_frame(self.list.currentRow()))
         self.add_button.clicked.connect(self.add_frame)
         self.move_button.clicked.connect(self.move_frame)
         self.remove_button.clicked.connect(self.remove_frame)
@@ -153,19 +168,39 @@ class SpatialEditor(QDialog):
         self.add_button.setEnabled(len(self.frames) < 10000)
         if index < 0:
             return
+        self.map.preview_only = False
         self.map.position = self.frames[index]
         self.map.update()
+        end = self.tempo_map.to_samples(self.frames[-1].tick, self.sample_rate)
+        self.motion.setEnabled(end > 0)
+        with_position = self.tempo_map.to_samples(self.frames[index].tick, self.sample_rate)
+        previous = self.motion.blockSignals(True)
+        self.motion.setValue(round(10000 * with_position / end) if end else 0)
+        self.motion.blockSignals(previous)
+        self.motion_label.setText(f"Motion preview: {with_position / self.sample_rate:.3f} s")
         for field, control in self.controls.items():
             was_blocked = control.blockSignals(True)
             control.setValue(getattr(self.frames[index], field))
             control.blockSignals(was_blocked)
 
+    def preview_motion(self, step: int):
+        curve = self.settings().sample_curve(self.tempo_map, self.sample_rate)
+        sample = round(curve.samples[-1] * step / 10000)
+        position = curve.at(sample)
+        self.map.preview_only = True
+        self.map.position = position
+        self.map.update()
+        self.motion_label.setText(
+            f"Motion preview: {sample / self.sample_rate:.3f} s · "
+            f"{position.azimuth:.1f}° azimuth, {position.elevation:.1f}° elevation "
+            "(select a keyframe to edit)"
+        )
+
     def change_value(self, field: str, value: float):
         index = self.list.currentRow()
         if index >= 0:
             self.frames[index] = replace(self.frames[index], **{field: value})
-            self.map.position = self.frames[index]
-            self.map.update()
+            self.show_frame(index)
 
     def request_tick(self, title: str, suggested: int, original=None):
         text, accepted = QInputDialog.getText(self, title, "MIDI tick (first beat = 0):", text=str(suggested))

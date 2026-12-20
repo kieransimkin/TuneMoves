@@ -12,7 +12,9 @@ track. Drag the orange point around the top-down panner or type the azimuth;
 set elevation, stereo spread and gain alongside it. The blue points represent
 the two stereo channel positions. Add, move or remove motion keyframes by MIDI
 tick; the first keyframe stays at zero. **OK** applies one undoable edit;
-**Cancel** leaves the project unchanged. Save the project to retain your edits.
+**Cancel** leaves the project unchanged. Save the project to retain your edits. Scrub **Motion preview** to check the
+interpolated direction using the project tempo map without altering a keyframe.
+Click a keyframe to return to editing.
 
 Use **Audio → Render spatial stereo preview** to audition horizontal panning.
 It uses the normal render/cancellation path and does not use HRTFs. **Audio →

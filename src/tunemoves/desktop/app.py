@@ -322,7 +322,9 @@ def main(argv: list[str] | None = None) -> int:
                 return
             revision, generation = self.controller.session.revision, self.controller.generation
             initial = SpatialSettings.from_track(track)
-            dialog = SpatialEditor(track.name, initial, self.controller.project.ticks_per_beat, self)
+            project = self.controller.project
+            dialog = SpatialEditor(track.name, initial, project.ticks_per_beat, self,
+                                   tempo_map=project.tempo_map, sample_rate=project.sample_rate)
             if dialog.exec() and dialog.settings() != initial:
                 if generation != self.controller.generation:
                     self.fail("The project has been reopened. Open the spatial editor again.")

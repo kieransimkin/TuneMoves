@@ -33,7 +33,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   profile validation, licensed encoding, bed metadata, binaural monitoring and
   device output remain open. Native Qt controls author per-track positions and
   tick keyframes, audition spatial stereo and export offline spatial PCM.
-- Local AI backends: none loaded or bundled. Research capability is not runtime capability.
+- Local AI backends: CLI adapter for one ACE-Step 1.5 Turbo take in a separately
+  installed environment, with bounded execution, validated WAV and a take
+  receipt. Checkpoint-backed Dragon performance remains unqualified. No models
+  are bundled and no hosted fallback is provided.
 - Project license: GPL-3.0-only. Optional components retain their own licenses.
 
 The three research reports are archival and checksum-verified. Changes in current

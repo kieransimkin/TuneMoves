@@ -160,6 +160,13 @@ For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
 `uv run --locked --extra midi-devices tunemoves midi-ports`. Input/output helpers
 are in `tunemoves.midi.devices`; there is no realtime sequencer in this scaffold.
 
+## Local AI generation
+
+`tunemoves generate-local` runs a separately installed ACE-Step 1.5 runtime
+for a single text-to-music take. Exports can be imported as ordinary audio
+clips without changing the source project. See the
+[local generation guide](docs/local-generation.md) for setup and limits.
+
 ## Required DanceFlow integrations
 
 ### FlowProviders: every external hosted service
