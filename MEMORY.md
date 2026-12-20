@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-20 - Offline neural downbeat analysis
+
+- Delegate Beat This! to StemLab’s native comparison command. Require local
+  checkpoint and explicit device, and verify its reported device and source
+  clock. Detector outputs remain estimates subject to review.
+
 ## 2026-12-20 - Local beat analysis
 
 - Analyze the original sample-locked WAV through installed StemLab’s classical

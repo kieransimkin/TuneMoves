@@ -37,10 +37,16 @@ class StemlabJobDialog(QDialog):
         self.runtime_button.clicked.connect(self.pick_runtime)
         form.addRow("Trusted local runtime", self.runtime_button)
         if beat_reference:
+            self.detector = QComboBox()
+            self.detector.addItem("Classical beats (CPU)", ("classical", "cpu"))
+            self.detector.addItem("Beat This! beats and downbeats (CUDA)", ("beat_this", "cuda"))
+            self.detector.addItem("Beat This! beats and downbeats (explicit CPU)", ("beat_this", "cpu"))
+            form.addRow("Local detector", self.detector)
             self.min_bpm = QSpinBox(minimum=30, maximum=299, value=60)
             self.max_bpm = QSpinBox(minimum=31, maximum=300, value=200)
             form.addRow("Minimum candidate BPM", self.min_bpm)
             form.addRow("Maximum candidate BPM", self.max_bpm)
+            self.detector.currentIndexChanged.connect(self.update_detector)
         else:
             self.model = QComboBox()
             for slug, label in MODELS.items():
@@ -50,8 +56,8 @@ class StemlabJobDialog(QDialog):
         self.timeout.setSuffix(" s")
         form.addRow("Time limit", self.timeout)
         self.message = QLabel(
-            "Analysis uses the original WAV and saves estimated beat grids locally. It does not run a neural "
-            "model or change the project; the clip trim is respected when you review."
+            "Analysis uses the original WAV and saves estimates locally without changing the project. "
+            "Beat This! requires the installed detector and checkpoint; CUDA never falls back to CPU."
             if beat_reference else
             "Transcription stays local. The model must already be installed. "
             "TuneMoves won't download weights or change the score."
@@ -63,6 +69,11 @@ class StemlabJobDialog(QDialog):
         close = QPushButton("Cancel")
         close.clicked.connect(self.reject)
         form.addRow(start, close)
+
+    def update_detector(self):
+        classical = self.detector.currentData()[0] == "classical"
+        self.min_bpm.setEnabled(classical)
+        self.max_bpm.setEnabled(classical)
 
     def pick_source(self):
         name, _ = QFileDialog.getOpenFileName(self, "Select audio for transcription",
@@ -98,11 +109,13 @@ class StemlabJobDialog(QDialog):
             python = self.runtime if self.runtime and launcher is None else None
             stemlab_argv(python=python, launcher=launcher)
             if self.beat_reference:
-                if self.min_bpm.value() >= self.max_bpm.value():
+                detector, device = self.detector.currentData()
+                if detector == "classical" and self.min_bpm.value() >= self.max_bpm.value():
                     raise ValueError("The maximum BPM must exceed the minimum.")
                 self.job = StemlabBeatJob(*self.beat_reference, self.folder / f"stemlab-beats-{uuid4().hex[:12]}",
                                           python=python, launcher=launcher, min_bpm=self.min_bpm.value(),
-                                          max_bpm=self.max_bpm.value(), timeout_seconds=self.timeout.value())
+                                          max_bpm=self.max_bpm.value(), timeout_seconds=self.timeout.value(),
+                                          detector=detector, device=device)
             else:
                 self.job = StemlabJob(self.source, self.folder / f"stemlab-midi-{uuid4().hex[:12]}",
                                       model=self.model.currentData(), timeout_seconds=self.timeout.value(),

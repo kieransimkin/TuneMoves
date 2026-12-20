@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - offline neural downbeat analysis
+
+- Run installed Beat This! within the supervised StemLab beat-analysis job.
+  Verify source and device, and review estimated downbeats without changing the score.
+
 ## Unreleased - supervised local beat analysis
 
 - Analyze a sample-locked WAV with local StemLab, save its verified report

@@ -48,6 +48,8 @@ def _parser() -> argparse.ArgumentParser:
     beats.add_argument("--clip", required=True)
     beats.add_argument("--min-bpm", type=int, default=60)
     beats.add_argument("--max-bpm", type=int, default=200)
+    beats.add_argument("--detector", choices=("classical", "beat_this"), default="classical")
+    beats.add_argument("--device", choices=("cuda", "cpu"), default="cuda", help="Beat This! device; no fallback")
     beats.add_argument("--timeout", type=int, default=300)
     beat_runtime = beats.add_mutually_exclusive_group()
     beat_runtime.add_argument("--python", type=Path)
@@ -355,7 +357,8 @@ def main(argv: list[str] | None = None) -> int:
 
             job = StemlabBeatJob(load_project(args.project), args.track, args.clip, args.job_dir,
                                  python=args.python, launcher=args.launcher, min_bpm=args.min_bpm,
-                                 max_bpm=args.max_bpm, timeout_seconds=args.timeout)
+                                 max_bpm=args.max_bpm, timeout_seconds=args.timeout,
+                                 detector=args.detector, device=args.device)
             _output(job.run().to_dict())
         elif args.command in {"beat-grid-candidates", "beat-grid-review", "beat-grid-apply"}:
             from .core.commands import ProjectSession

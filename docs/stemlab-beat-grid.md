@@ -10,18 +10,25 @@ Import the reference WAV and set the clip’s timebase to **Absolute samples**.
 Choose **Audio > Analyze beats with StemLab**, select the locked clip, and
 choose where to save the report. Use your configured local StemLab launcher,
 an installed StemLab Python, or StemLab on PATH. The job uses StemLab’s
-classical `compare-beats` methods with a selectable BPM search range, not
-a neural model or downloadable weights. It analyzes the original 3–900 second
-WAV and opens review against the selected trim; it does not write a new WAV.
+classical `compare-beats` methods by default, with a selectable BPM search
+range. You can instead choose **Beat This!** for estimated beats and downbeats.
+That option requires a StemLab runtime exposing `compare-beats --beat-this`,
+plus an already-installed detector and its pinned checkpoint. CUDA is the
+neural default; choose the separate CPU option if desired. There is no
+automatic device fallback or checkpoint download. Both routes analyze the
+original 3–900 second WAV and open review against the selected trim without
+writing a new WAV.
 
 Use **Cancel audio job** to stop analysis. The job folder retains
 `rhythm-comparison.json` when available and `beat-analysis-job.json` for
 diagnostics. A completed result is verified against the WAV before review.
 If the project changed during analysis, reopen the saved comparison through
 **Review StemLab beat grid**. Analysis can return no usable grid; that does
-not alter tempo. This route gives classical beat candidates, not neural
-downbeat estimates. Bring a source-bound model comparison separately for
-downbeat or meter suggestions.
+not alter tempo. The Beat This! route verifies the source and reported
+device before review. The saved neural estimate can be reviewed for downbeat
+placement or tested for meter suggestions; it is not accepted as timing
+ground truth. Older StemLab runtimes can still run classical analysis and
+review previously saved source-bound comparisons.
 
 ## Review an existing comparison
 
@@ -127,7 +134,8 @@ moving the reference WAV. **Cancel** leaves both maps alone.
 Use a project with an already sample-locked clip. Substitute the track and clip
 IDs in each command. The first command uses your configured local StemLab and
 writes a new job folder. Add `--launcher` or `--python` to select a trusted
-local runtime explicitly.
+local runtime explicitly. Add `--detector beat_this --device cuda` (or
+explicit `--device cpu`) for locally installed neural downbeat analysis.
 
 ```text
 tunemoves beat-grid-analyze project.json new-beat-job --track TRACK --clip CLIP
