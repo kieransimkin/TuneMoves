@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - aligned mix stems
+
+- Export direct tracks and shared group/return buses as aligned stereo
+  32-bit float WAVs, with a reference master and checksummed manifest.
+- Support full mixes and exact arrangement sections from the desktop and CLI.
+
 ## Unreleased — desktop local generation
 
 - Run installed ACE-Step and Stable Audio workers from a native dialog with

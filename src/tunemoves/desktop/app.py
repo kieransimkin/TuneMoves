@@ -171,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
             self.section_export_action = self.menu_action(render, "Export &section WAV...", "", self.export_section)
+            self.stems_action = self.menu_action(render, "Export mix s&tems...", "", self.export_stems)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
@@ -678,6 +679,43 @@ def main(argv: list[str] | None = None) -> int:
                     path = path.with_name(path.name + ".wav")
                 self.start_render(path, overwrite=False, audition=False, announce=True, section_id=item.id)
 
+        def export_stems(self):
+            from tunemoves.core.sections import sections
+            from tunemoves.integrations.vibeflow import run_render
+            from tunemoves.render.stems import export_mix_stems
+
+            if self.job is not None:
+                return
+            identity = self.active_identity()
+            project = self.controller.project
+            options = {"Full mix (including tail)": None}
+            options.update({f"{i}. {item.name}  [{item.start_tick}, {item.end_tick})": item.id
+                            for i, item in enumerate(sections(project), 1)})
+            section, accepted = QInputDialog.getItem(
+                self, "Export mix stems", "Range for aligned tracks and buses:", list(options), 0, False)
+            if not accepted:
+                return
+            parent = QFileDialog.getExistingDirectory(self, "Choose where to create the mix stems folder")
+            if not parent:
+                return
+            name, accepted = QInputDialog.getText(
+                self, "Export mix stems", "New folder name:", text="mix-stems")
+            if not accepted or identity != self.active_identity() or self.job is not None:
+                return
+            name = name.strip()
+            if not name or Path(name).name != name or name in {".", ".."} or ":" in name:
+                self.fail("Enter a single new folder name.")
+                return
+            self.cancelled.clear()
+            self.job_kind = "mix-stems"
+            self.job_identity = identity
+            self.job = self.pool.submit(
+                run_render, export_mix_stems, project, Path(parent) / name, desktop=True,
+                section_id=options[section], sample_rate=project.sample_rate, cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Printing aligned mix stems in the background.")
+            self.timer.start()
+
         def render_spatial_preview(self):
             self.render_preview(spatial_format="spatial-stereo")
 
@@ -722,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
-                           self.transcribe_action, self.section_export_action, self.pack_action,
+                           self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
                            self.restore_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
@@ -965,6 +1003,10 @@ def main(argv: list[str] | None = None) -> int:
                     self.status(f"Restored project: {result.project_path}.{external}")
                 else:
                     self.status(f"Packed {result.files} media files: {result.path}.{external}")
+                return
+            if kind == "mix-stems":
+                warning = f" Reference clipped {result.clipped_samples:,} samples." if result.clipped_samples else ""
+                self.status(f"Exported {result.stem_count} aligned mix stems and master: {result.directory}.{warning}")
                 return
             if kind == "generation":
                 self.finish_generation(result, identity)

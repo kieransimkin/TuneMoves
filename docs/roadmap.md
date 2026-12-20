@@ -56,7 +56,9 @@ this does not close the live/device or spatial routing gates.
 [Native stereo inserts](mixer-inserts.md) add ordered track and group-bus
 processing without baking effects into instrument freezes.
 [Auxiliary sends](mixer-sends.md) add pre/post taps with automatable levels
-and shared stereo return racks.
+and shared stereo return racks. [Mix stem export](mix-stems.md) prints
+direct tracks and shared bus/return contributions from the same render clock
+as the reference master, for an offline DAW handoff.
 
 ## Portable project bundles
 

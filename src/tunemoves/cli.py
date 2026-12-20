@@ -118,6 +118,17 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
+    stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
+    stems.add_argument("project", type=Path)
+    stems.add_argument("directory", type=Path, help="New folder in an existing directory")
+    stems.add_argument("--section", help="Export just this arrangement section UUID")
+    stems.add_argument("--sample-rate", type=int, choices=(44100, 48000, 88200, 96000))
+    stems.add_argument("--tail", type=float, default=2.0)
+    stems.add_argument("--master-gain-db", type=float, default=0.0)
+    stems.add_argument("--cache-dir", type=Path)
+    stems.add_argument("--fluidsynth", type=Path)
+    stems.add_argument("--vst-python", type=Path)
+    stems.add_argument("--timeout", type=float, default=300)
     commands.add_parser("recovery-list", help="List local unsaved project checkpoints")
     recovered = commands.add_parser("recovery-restore", help="Save a checkpoint as a new project file")
     recovered.add_argument("session")
@@ -441,6 +452,18 @@ def main(argv: list[str] | None = None) -> int:
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))
             _output({**result, "sections": [item.to_dict() for item in sections(project)]})
+        elif args.command == "export-stems":
+            from .integrations.vibeflow import run_render
+            from .render.stems import export_mix_stems
+
+            project = load_project(args.project)
+            result = run_render(
+                export_mix_stems, project, args.directory, desktop=False,
+                sample_rate=args.sample_rate or project.sample_rate, section_id=args.section,
+                tail_seconds=args.tail, master_gain_db=args.master_gain_db, cache_dir=args.cache_dir,
+                executable=args.fluidsynth, vst_python=args.vst_python, timeout_seconds=args.timeout,
+            )
+            _output(result.to_dict())
         elif args.command == "render":
             from .integrations.vibeflow import run_render
 

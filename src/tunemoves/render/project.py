@@ -300,7 +300,7 @@ def _render_track(project, track, instrument, mix, *, cache, backend, executable
 
 
 def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
-             frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None) -> int:
+             frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None, stems=None) -> int:
     clipped = 0
     with ExitStack() as stack:
         readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
@@ -311,13 +311,14 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
         for reader in readers:
             if start:
                 reader.setpos(start)
+        audio_ids = tuple(dict.fromkeys(clip.track_id for clip in audio_clips)) if stems else ()
         gains = [10 ** ((item.gain_db + master_gain_db) / 20) for item in receipts]
         remaining = end - start
         while remaining:
             _cancel(cancelled)
             count = min(remaining, 8192)
             total = [0.0] * (count * 2)
-            for reader, gain in zip(readers, gains, strict=True):
+            for item, reader, gain in zip(receipts, readers, gains, strict=True):
                 values = array("h", reader.readframes(count))
                 if sys.byteorder != "little":
                     values.byteswap()
@@ -325,7 +326,13 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
                     raise RenderError("Cached PCM changed or truncated during mixdown.")
                 for index, value in enumerate(values):
                     total[index] += value * gain
-            audio.add_block(total, end - remaining, count)
+                if stems is not None:
+                    stems.write("track", item.track_id, values, gain=gain)
+            contributions = {tid: array("d", [0]) * (count * 2) for tid in audio_ids} if stems else None
+            audio.add_block(total, end - remaining, count, contributions=contributions)
+            if contributions is not None:
+                for tid, data in contributions.items():
+                    stems.write("track", tid, data)
             output = array("h")
             for value in total:
                 value = round(value)
@@ -347,7 +354,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    master_gain_db: float = 0.0,
                    vst_python: str | Path | None = None,
                    spatial_format: str | None = None,
-                   section_id: str | None = None) -> ProjectRenderResult:
+                   section_id: str | None = None, _stems=None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -368,6 +375,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             raise ValueError("Unsupported spatial output format.")
         if spatial_format in ADM_FORMATS and sample_rate != 48000:
             raise ValueError("ADM interchange requires 48 kHz.")
+    if _stems is not None and spatial_format is not None:
+        raise ValueError("Mix stems support stereo WAV only.")
     _cancel(cancelled)
     project = Project.from_dict(project.to_dict())
     if any(event.message["type"] == "sysex" for track in project.tracks for event in track.events):
@@ -456,6 +465,14 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                  max((placed.end for placed, _ in selected_frozen), default=0))
     if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
         raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
+    if _stems is not None:
+        active = {track.id for track, _, _ in selected} | {clip.track_id for clip in clips}
+        direct = [("track", t.id, t.name) for t in project.tracks if t.id in active and strips[t.id].bus_id is None]
+        bus_ids = {strips[tid].bus_id for tid in active}
+        bus_ids.update(send.bus_id for tid in active for send in strips[tid].sends if send.enabled)
+        returns = [("bus", bid, bus.name) for bid, bus in buses.items() if bid in bus_ids and not bus.mute]
+        first, last = window or (0, frames)
+        _stems.prepare((*direct, *returns), sample_rate, last - first)
     destination.parent.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     if cache.is_symlink():
@@ -498,10 +515,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                     from .mix_routing import mix_stereo
 
                     clipped = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
-                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window)
+                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window, stems=_stems)
                 else:
                     clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
-                                       clips, window=window)
+                                       clips, window=window, stems=_stems)
                 expected_frames = window[1] - window[0] if window else frames
                 if _validate_wave(master, sample_rate) != (expected_frames, 2):
                     raise RenderError("The rendered stereo WAV does not match the requested frame count.")

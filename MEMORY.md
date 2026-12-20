@@ -1,5 +1,13 @@
 # Dated decisions
 
+## 2026-12-20 - Mix stems increment
+
+- Capture contributors before the final PCM conversion, not by soloing and
+  re-rendering tracks. A shared bus or aux return is printed only once.
+- Give every stem and reference the same frame window. Preserve stateful
+  pre-roll on section export and keep float headroom independent of the
+  PCM16 reference. Publish the manifest last to identify a complete set.
+
 ## 2026-12-19 — Spatial audio increment
 
 Native offline spatial audio is integrated before the master stereo sum.

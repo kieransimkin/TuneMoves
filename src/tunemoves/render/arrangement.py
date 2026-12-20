@@ -59,12 +59,13 @@ class AudioMixer:
             path = asset.verify()
             self.readers[key] = stack.enter_context(wave.open(str(path), "rb"))
 
-    def add_block(self, total, start, count, *, placements=None, track_gain=True):
+    def add_block(self, total, start, count, *, placements=None, track_gain=True, contributions=None):
         for p in self.placements if placements is None else placements:
             first, last = max(start, p.start), min(start + count, p.end)
             if first >= last:
                 continue
             self.cancelled()
+            stem = contributions[p.track_id] if contributions is not None else None
             reader = self.readers[p.asset.id]
             clip, source_rate, channels = p.clip, p.asset.sample_rate, p.asset.channels
             # Integer arithmetic keeps interpolation phase stable at block boundaries.
@@ -96,7 +97,10 @@ class AudioMixer:
                     ch = min(channel, channels - 1)
                     left_value = data[(pos - base) * channels + ch]
                     right_value = data[(right - base) * channels + ch]
-                    total[out + channel] += (left_value + (right_value - left_value) * frac) * g
+                    value = (left_value + (right_value - left_value) * frac) * g
+                    total[out + channel] += value
+                    if stem is not None:
+                        stem[out + channel] += value
                 offset += source_rate
 
     def verify(self):

@@ -169,6 +169,7 @@ and delay without changing source media.
 [Create parallel sends](docs/mixer-sends.md) from several tracks into a
 shared return bus. [Pack a portable project bundle](docs/project-bundles.md)
 to move the score, clip media and frozen prints together.
+[Export sample-aligned mix stems and a reference master](docs/mix-stems.md).
 [Recover recent unsaved edits](docs/recovery.md) after an unexpected desktop exit.
 [Name arrangement sections](docs/sections.md), loop them against a current
 project render, or export an exact stereo WAV range.

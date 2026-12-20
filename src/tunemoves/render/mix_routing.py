@@ -36,15 +36,18 @@ class GainCurve:
             i += 1
 
 
-def _add(total, data, envelope, left=1.0, right=1.0):
+def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
     for i, gain in enumerate(envelope):
         j = i * 2
-        total[j] += data[j] * (gain * left)
-        total[j + 1] += data[j + 1] * (gain * right)
+        a, b = data[j] * (gain * left), data[j + 1] * (gain * right)
+        total[j] += a
+        total[j + 1] += b
+        if stem is not None:
+            stem[j], stem[j + 1] = a, b
 
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
-               master_gain_db, cancel, *, window=None):
+               master_gain_db, cancel, *, window=None, stems=None):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -88,6 +91,8 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
         for start in range(processing_start, end, 8192):
             cancel()
             count = min(8192, end - start)
+            offset = 2 * max(0, first - start)
+            capture = stems is not None and offset < 2 * count
             master = array("d", [0]) * (2 * count)
             group = {bid: array("d", [0]) * (2 * count) for bid in bus_curves}
             for tid in source_tracks:
@@ -111,7 +116,10 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                 left, right = 1 - max(0, balance), 1 + min(0, balance)
                 target = master if strip.bus_id is None else group.get(strip.bus_id)
                 if target is not None:
-                    _add(target, data, strip_curves[tid].block(start, count), left, right)
+                    stem = array("d", [0]) * (2 * count) if capture and strip.bus_id is None else None
+                    _add(target, data, strip_curves[tid].block(start, count), left, right, stem=stem)
+                    if stem is not None:
+                        stems.write("track", tid, stem[offset:], gain=scale)
                 post = None
                 for send, curve in active_sends[tid]:
                     if send.tap == "post" and post is None:
@@ -121,11 +129,13 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                     _add(group[send.bus_id], signal, curve.block(start, count))
             for bid, data in group.items():
                 bus_fx[bid].apply(data)
-                _add(master, data, bus_curves[bid].block(start, count))
+                stem = array("d", [0]) * (2 * count) if capture else None
+                _add(master, data, bus_curves[bid].block(start, count), stem=stem)
+                if stem is not None:
+                    stems.write("bus", bid, stem[offset:], gain=scale)
             output = array("h")
             # Process earlier samples to build effect state, but do not publish
             # them or count any clipping outside the requested section.
-            offset = 2 * max(0, first - start)
             if offset >= len(master):
                 continue
             for value in master[offset:] if offset else master:
