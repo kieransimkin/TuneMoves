@@ -8,19 +8,24 @@ from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QFormLayout, QLabel, QPushButton, QSpinBox,
 )
 
+from tunemoves.core.beat_grid import locked_clip
+from tunemoves.integrations.stemlab_beat_job import StemlabBeatJob
 from tunemoves.integrations.stemlab_job import MODELS, StemlabJob, stemlab_argv
 
 
 class StemlabJobDialog(QDialog):
-    def __init__(self, parent, *, folder: Path | None = None, runtime: Path | None = None):
+    def __init__(self, parent, *, folder: Path | None = None, runtime: Path | None = None,
+                 beat_reference=None):
         super().__init__(parent)
-        self.setWindowTitle("Transcribe audio with StemLab")
+        self.setWindowTitle("Analyze beats with StemLab" if beat_reference else "Transcribe audio with StemLab")
+        self.beat_reference = beat_reference
         self.job = None
-        self.source = None
-        self.folder = folder if folder and folder.is_dir() else None
+        self.source = Path(locked_clip(*beat_reference)[1].path) if beat_reference else None
+        self.folder = folder if folder and folder.is_dir() else self.source.parent if self.source else None
         self.runtime = runtime
         form = QFormLayout(self)
-        self.source_button = QPushButton("Choose source audio...")
+        self.source_button = QPushButton(self.source.name if self.source else "Choose source audio...")
+        self.source_button.setEnabled(beat_reference is None)
         self.source_button.clicked.connect(self.pick_source)
         form.addRow("Source", self.source_button)
         self.folder_button = QPushButton(str(self.folder) if self.folder else "Choose a folder for results...")
@@ -31,18 +36,29 @@ class StemlabJobDialog(QDialog):
         )
         self.runtime_button.clicked.connect(self.pick_runtime)
         form.addRow("Trusted local runtime", self.runtime_button)
-        self.model = QComboBox()
-        for slug, label in MODELS.items():
-            self.model.addItem(label, slug)
-        form.addRow("Installed model", self.model)
-        self.timeout = QSpinBox(minimum=15, maximum=1800, value=900)
+        if beat_reference:
+            self.min_bpm = QSpinBox(minimum=30, maximum=299, value=60)
+            self.max_bpm = QSpinBox(minimum=31, maximum=300, value=200)
+            form.addRow("Minimum candidate BPM", self.min_bpm)
+            form.addRow("Maximum candidate BPM", self.max_bpm)
+        else:
+            self.model = QComboBox()
+            for slug, label in MODELS.items():
+                self.model.addItem(label, slug)
+            form.addRow("Installed model", self.model)
+        self.timeout = QSpinBox(minimum=15, maximum=1800, value=300 if beat_reference else 900)
         self.timeout.setSuffix(" s")
         form.addRow("Time limit", self.timeout)
-        self.message = QLabel("Transcription stays local. The model must already be installed. "
-                              "TuneMoves won't download weights or change the score.")
+        self.message = QLabel(
+            "Analysis uses the original WAV and saves estimated beat grids locally. It does not run a neural "
+            "model or change the project; the clip trim is respected when you review."
+            if beat_reference else
+            "Transcription stays local. The model must already be installed. "
+            "TuneMoves won't download weights or change the score."
+        )
         self.message.setWordWrap(True)
         form.addRow(self.message)
-        start = QPushButton("Run transcription")
+        start = QPushButton("Analyze and review" if beat_reference else "Run transcription")
         start.clicked.connect(self.launch)
         close = QPushButton("Cancel")
         close.clicked.connect(self.reject)
@@ -81,9 +97,16 @@ class StemlabJobDialog(QDialog):
             launcher = self.runtime if self.runtime and self.runtime.suffix.lower() == ".ps1" else None
             python = self.runtime if self.runtime and launcher is None else None
             stemlab_argv(python=python, launcher=launcher)
-            self.job = StemlabJob(self.source, self.folder / f"stemlab-midi-{uuid4().hex[:12]}",
-                                  model=self.model.currentData(), timeout_seconds=self.timeout.value(),
-                                  python=python, launcher=launcher)
+            if self.beat_reference:
+                if self.min_bpm.value() >= self.max_bpm.value():
+                    raise ValueError("The maximum BPM must exceed the minimum.")
+                self.job = StemlabBeatJob(*self.beat_reference, self.folder / f"stemlab-beats-{uuid4().hex[:12]}",
+                                          python=python, launcher=launcher, min_bpm=self.min_bpm.value(),
+                                          max_bpm=self.max_bpm.value(), timeout_seconds=self.timeout.value())
+            else:
+                self.job = StemlabJob(self.source, self.folder / f"stemlab-midi-{uuid4().hex[:12]}",
+                                      model=self.model.currentData(), timeout_seconds=self.timeout.value(),
+                                      python=python, launcher=launcher)
         except (OSError, ValueError) as error:
             self.message.setText(str(error))
             return

@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Local beat analysis
+
+- Analyze the original sample-locked WAV through installed StemLab’s classical
+  comparison command. Keep its source clock and native candidate indexes.
+- Bound the job, bind the report to the exact WAV, and keep diagnostics.
+  Open review only for the unchanged project; never apply a grid automatically.
+
 ## 2026-12-20 - Sustained mixed-meter suggestions
 
 - Require three complete consecutive bar groups per proposed signature run.

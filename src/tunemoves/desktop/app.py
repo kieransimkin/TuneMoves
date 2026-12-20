@@ -197,9 +197,12 @@ def main(argv: list[str] | None = None) -> int:
 
             self.stemlab_runtime = None
             self.last_stemlab = None
+            self.last_beat_analysis = None
             self.transcribe_action = self.menu_action(render, "Transcribe audio with StemLab...", "",
                                                        self.transcribe_stemlab)
             self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
+            self.beat_analysis_action = self.menu_action(render, "Analyze beats with StemLab...", "",
+                                                         self.analyze_beat_grid)
             self.beat_grid_action = self.menu_action(render, "Review StemLab beat grid...", "",
                                                      self.review_beat_grid)
             self.freeze_action = self.menu_action(render, "Freeze &instrument track...", "", self.freeze_track)
@@ -844,7 +847,7 @@ def main(argv: list[str] | None = None) -> int:
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
                            self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
-                           self.beat_grid_action):
+                           self.beat_grid_action, self.beat_analysis_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -979,14 +982,9 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError, RuntimeError) as error:
                 self.fail(error)
 
-        def review_beat_grid(self):
+        def choose_beat_reference(self, project):
             from tunemoves.core.arrangement import track_clips
-            from tunemoves.integrations.stemlab_beat_grid import read_evidence
 
-            if self.job is not None:
-                return
-            project = self.controller.project
-            identity = self.active_identity()
             clips = [(track, clip) for track in project.tracks
                      for clip in track_clips(track) if clip.sample_anchor is not None]
             if not clips:
@@ -994,10 +992,48 @@ def main(argv: list[str] | None = None) -> int:
                 return
             labels = [f"{i + 1}. {track.name} / {clip.label}" for i, (track, clip) in enumerate(clips)]
             choice, ok = QInputDialog.getItem(self, "Reference audio", "Sample-locked clip", labels, 0, False)
-            if not ok:
+            if ok:
+                track, clip = clips[labels.index(choice)]
+                return track.id, clip.id
+            return None
+
+        def analyze_beat_grid(self):
+            from tunemoves.desktop.stemlab_job import StemlabJobDialog
+
+            if self.job is not None:
                 return
-            track, clip = clips[labels.index(choice)]
-            report, _ = QFileDialog.getOpenFileName(self, "Open StemLab rhythm evidence", "", "JSON files (*.json)")
+            project = self.controller.project
+            identity = self.active_identity()
+            reference = self.choose_beat_reference(project)
+            if reference is None or identity != self.active_identity():
+                return
+            path = self.controller.path
+            dialog = StemlabJobDialog(self, folder=path.parent if path else None, runtime=self.stemlab_runtime,
+                                      beat_reference=(project, *reference))
+            if not dialog.exec() or dialog.job is None or identity != self.active_identity() or self.job is not None:
+                return
+            self.stemlab_runtime = dialog.runtime
+            self.cancelled.clear()
+            self.job_identity = identity
+            self.job_kind = "beat-analysis"
+            self.job = self.pool.submit(dialog.job.run, cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("StemLab is analyzing beats locally. Use Cancel audio job to stop.")
+            self.timer.start()
+
+        def review_beat_grid(self):
+            from tunemoves.integrations.stemlab_beat_grid import read_evidence
+
+            if self.job is not None:
+                return
+            project = self.controller.project
+            identity = self.active_identity()
+            reference = self.choose_beat_reference(project)
+            if reference is None:
+                return
+            track_id, clip_id = reference
+            recent = str(self.last_beat_analysis.report.parent) if self.last_beat_analysis else ""
+            report, _ = QFileDialog.getOpenFileName(self, "Open StemLab rhythm evidence", recent, "JSON files (*.json)")
             if not report or self.job is not None or identity != self.active_identity():
                 return
             self.cancelled.clear()
@@ -1007,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError("Beat grid review cancelled.")
 
             def verify():
-                return track.id, clip.id, read_evidence(project, track.id, clip.id, report, check=check)
+                return track_id, clip_id, read_evidence(project, track_id, clip_id, report, check=check)
 
             self.job_identity = identity
             self.job_kind = "beat-grid"
@@ -1162,13 +1198,25 @@ def main(argv: list[str] | None = None) -> int:
                     format_name = {"pcm16": "16-bit PCM", "pcm24": "24-bit PCM", "float32": "32-bit float"}[encoding]
                     self.status(f"Added a {format_name} WAV on its own track. Source unchanged. Undo is available.")
                 return
-            if kind == "beat-grid":
+            if kind in {"beat-grid", "beat-analysis"}:
                 from tunemoves.desktop.beat_grid_review import BeatGridDialog
 
-                if self.cancelled.is_set() or identity != self.active_identity():
-                    self.status("Beat grid review cancelled or project changed. No tempo edit was made.")
-                    return
-                track_id, clip_id, evidence = result
+                if kind == "beat-analysis":
+                    self.last_beat_analysis = result
+                    if result.evidence is None:
+                        self.status(f"No usable beat grid in this clip trim. Evidence saved: {result.report}")
+                        return
+                    if self.cancelled.is_set() or identity != self.active_identity():
+                        self.status(f"Beat evidence saved for later review: {result.report}")
+                        return
+                    self.status(f"StemLab found {len(result.evidence.candidates)} estimated beat grids. "
+                                "Review before applying.")
+                    track_id, clip_id, evidence = result.track_id, result.clip_id, result.evidence
+                else:
+                    if self.cancelled.is_set() or identity != self.active_identity():
+                        self.status("Beat grid review cancelled or project changed. No tempo edit was made.")
+                        return
+                    track_id, clip_id, evidence = result
                 dialog = BeatGridDialog(self, self.controller.project, track_id, clip_id, evidence)
                 if dialog.exec() and dialog.command is not None and identity == self.active_identity():
                     if self.edit(dialog.command, expected_revision=identity[1]):

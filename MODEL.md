@@ -18,7 +18,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Music analysis: StemLab in a separate environment. Reviewed transcription
   imports MIDI; source-bound rhythm evidence can replace a tempo map after
   explicit phase review. The desktop auditions current and proposed quarter
-  clicks over the same source samples. Authored time signatures can be edited
+  clicks over the same source samples. A supervised local StemLab comparison
+  can generate classical beat-grid evidence directly from a locked WAV.
+  Authored time signatures can be edited
   as one transaction and are reflected in the review's bar readout and optional
   metric click. A source-bound downbeat estimate can be mapped to an authored
   bar after review. Beat fitting can follow authored note units across meter

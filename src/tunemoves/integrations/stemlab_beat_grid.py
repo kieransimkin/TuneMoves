@@ -13,6 +13,10 @@ from tunemoves.core.timing import require_int
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
+class NoBeatGridError(ValueError):
+    "A report contained no usable source-bound candidate."
+
+
 def _object(pairs):
     result = {}
     for key, value in pairs:
@@ -57,12 +61,15 @@ def _samples(values, asset, minimum):
     return samples
 
 
-def read_evidence(project, track_id, clip_id, report, *, check=None):
+def read_evidence(project, track_id, clip_id, report, *, check=None, expected_report=None):
     _, asset = locked_clip(project, track_id, clip_id)
     with Path(report).open("rb") as handle:
         data = handle.read(MAX_REPORT_BYTES + 1)
     if len(data) > MAX_REPORT_BYTES:
         raise ValueError("StemLab report exceeds the 16 MiB import limit.")
+    digest = hashlib.sha256(data).hexdigest()
+    if expected_report is not None and digest != expected_report:
+        raise ValueError("The StemLab report changed during verification.")
     try:
         result = json.loads(data, object_pairs_hook=_object, parse_constant=_nonfinite)
     except (RecursionError, UnicodeError) as exc:
@@ -116,9 +123,9 @@ def read_evidence(project, track_id, clip_id, report, *, check=None):
             if len(candidates) > 256:
                 raise ValueError("Too many matching beat grid candidates (limit 256).")
     if not candidates:
-        raise ValueError("No valid beat grids bound to this WAV. Select a comparison report for the exact source audio.")
+        raise NoBeatGridError("No valid beat grids bound to this WAV. Select a report for the exact source audio.")
     asset.verify(check=check)
-    return Evidence(hashlib.sha256(data).hexdigest(), asset.sha256, tuple(candidates))
+    return Evidence(digest, asset.sha256, tuple(candidates))
 
 
 def candidate_anchors(clip, asset, candidate):

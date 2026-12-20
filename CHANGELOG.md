@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - supervised local beat analysis
+
+- Analyze a sample-locked WAV with local StemLab, save its verified report
+  and diagnostics, and open the beat-grid review without changing the score.
+
 ## Unreleased - reviewed mixed-meter suggestions
 
 - Propose sustained time-signature changes from recurring groups of

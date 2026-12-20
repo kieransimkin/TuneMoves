@@ -1,8 +1,29 @@
 # Reviewed StemLab beat grids
 
 Use a reference WAV to build a TuneMoves tempo map while keeping the reference
-audio stationary. Nothing runs a model, fetches weights or changes your project
-until you choose **Apply tempo map**.
+audio stationary. Analysis and review do not change your project until you
+choose **Apply tempo map** or explicitly apply a meter suggestion.
+
+## Analyze a reference in TuneMoves
+
+Import the reference WAV and set the clip’s timebase to **Absolute samples**.
+Choose **Audio > Analyze beats with StemLab**, select the locked clip, and
+choose where to save the report. Use your configured local StemLab launcher,
+an installed StemLab Python, or StemLab on PATH. The job uses StemLab’s
+classical `compare-beats` methods with a selectable BPM search range, not
+a neural model or downloadable weights. It analyzes the original 3–900 second
+WAV and opens review against the selected trim; it does not write a new WAV.
+
+Use **Cancel audio job** to stop analysis. The job folder retains
+`rhythm-comparison.json` when available and `beat-analysis-job.json` for
+diagnostics. A completed result is verified against the WAV before review.
+If the project changed during analysis, reopen the saved comparison through
+**Review StemLab beat grid**. Analysis can return no usable grid; that does
+not alter tempo. This route gives classical beat candidates, not neural
+downbeat estimates. Bring a source-bound model comparison separately for
+downbeat or meter suggestions.
+
+## Review an existing comparison
 
 1. In StemLab, produce a rhythm comparison for the exact imported file:
    `stemlab compare-beats --input "audio:reference=reference.wav" --output rhythm.json --no-plp`.
@@ -104,9 +125,12 @@ moving the reference WAV. **Cancel** leaves both maps alone.
 ## CLI
 
 Use a project with an already sample-locked clip. Substitute the track and clip
-IDs in each command:
+IDs in each command. The first command uses your configured local StemLab and
+writes a new job folder. Add `--launcher` or `--python` to select a trusted
+local runtime explicitly.
 
 ```text
+tunemoves beat-grid-analyze project.json new-beat-job --track TRACK --clip CLIP
 tunemoves beat-grid-candidates project.json rhythm.json --track TRACK --clip CLIP
 tunemoves beat-grid-review project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1
 tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1 --expected-preview SHA --output reviewed.json

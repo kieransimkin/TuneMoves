@@ -41,6 +41,17 @@ def _parser() -> argparse.ArgumentParser:
     notes = commands.add_parser("notes", help="List revision-scoped note IDs and editable values")
     notes.add_argument("project", type=Path)
     notes.add_argument("--track", help="Track UUID; omit to list every track")
+    beats = commands.add_parser("beat-grid-analyze", help="Run local StemLab beat analysis for a locked WAV")
+    beats.add_argument("project", type=Path)
+    beats.add_argument("job_dir", type=Path, help="New folder for the report and receipt")
+    beats.add_argument("--track", required=True)
+    beats.add_argument("--clip", required=True)
+    beats.add_argument("--min-bpm", type=int, default=60)
+    beats.add_argument("--max-bpm", type=int, default=200)
+    beats.add_argument("--timeout", type=int, default=300)
+    beat_runtime = beats.add_mutually_exclusive_group()
+    beat_runtime.add_argument("--python", type=Path)
+    beat_runtime.add_argument("--launcher", type=Path)
     for name in ("beat-grid-candidates", "beat-grid-review", "beat-grid-apply"):
         grid = commands.add_parser(name, help="Review a source-bound StemLab beat grid")
         grid.add_argument("project", type=Path)
@@ -339,6 +350,13 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Track ID was not found in the project.")
             _output({"project_id": project.id, "revision": project.revision,
                      "ticks_per_beat": project.ticks_per_beat, "tracks": lanes})
+        elif args.command == "beat-grid-analyze":
+            from .integrations.stemlab_beat_job import StemlabBeatJob
+
+            job = StemlabBeatJob(load_project(args.project), args.track, args.clip, args.job_dir,
+                                 python=args.python, launcher=args.launcher, min_bpm=args.min_bpm,
+                                 max_bpm=args.max_bpm, timeout_seconds=args.timeout)
+            _output(job.run().to_dict())
         elif args.command in {"beat-grid-candidates", "beat-grid-review", "beat-grid-apply"}:
             from .core.commands import ProjectSession
             from .core.beat_grid import locked_clip

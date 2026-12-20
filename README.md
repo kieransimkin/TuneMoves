@@ -247,6 +247,8 @@ Source-bound downbeat groups can also suggest a constant signature or a
 series of sustained meter changes after you choose the detector’s written
 beat unit.
 See [StemLab beat-grid review](docs/stemlab-beat-grid.md).
+Use **Audio > Analyze beats with StemLab** to estimate beat candidates for a
+locked WAV and open review directly, without preparing a JSON report by hand.
 Use **Edit > Time signatures** to author mixed meter without moving notes or
 audio. See [Time signatures](docs/time-signatures.md).
 
