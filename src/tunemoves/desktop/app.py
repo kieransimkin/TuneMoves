@@ -156,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             self.cancel_action.setEnabled(False)
             render.addSeparator()
             self.menu_action(render, "&Stereo mixer…", "", self.open_stereo_mixer)
+            self.menu_action(render, "Track / bus &inserts...", "", self.edit_inserts)
             self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
             self.spatial_preview_action = self.menu_action(
                 render, "Render spatial stereo &preview", "", self.render_spatial_preview
@@ -435,6 +436,37 @@ def main(argv: list[str] | None = None) -> int:
                 return self.edit(command, revision)
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
+
+        def edit_inserts(self):
+            from tunemoves.core.mix_routing import StereoStrip, mix_buses
+            from tunemoves.desktop.inserts import InsertDialog
+
+            project, identity = self.controller.project, self.active_identity()
+            targets = [("track", track.id, track.name, StereoStrip.from_track(track))
+                       for track in project.tracks]
+            targets += [("bus", bus.id, bus.name, bus) for bus in mix_buses(project).values()]
+            if not targets:
+                self.status("Add a track or stereo bus before adding inserts.")
+                return
+            labels = [f"{i + 1}. {kind.title()}: {name}" for i, (kind, _, name, _) in enumerate(targets)]
+            label, accepted = QInputDialog.getItem(self, "Mixer rack", "Choose a track or bus:",
+                                                    labels, 0, False)
+            if not accepted:
+                return
+            kind, target, name, settings = targets[labels.index(label)]
+            dialog = InsertDialog(self, name, settings.inserts)
+            if dialog.exec() and dialog.result_items is not None:
+                if identity != self.active_identity():
+                    self.status("The score changed. Reopen the rack before applying.", ok=False)
+                    return
+                if dialog.result_items == [item.to_dict() for item in settings.inserts]:
+                    return
+                command = ({"type": "set_track_strip", "track_id": target,
+                            "strip": {**settings.to_dict(), "inserts": dialog.result_items}} if kind == "track"
+                           else {"type": "set_mix_bus", "bus_id": target,
+                                 "changes": {"inserts": dialog.result_items}})
+                if self.edit(command, project.revision):
+                    self.status("Insert rack updated. Render for playback to hear it.")
 
         def edit_sections(self):
             from tunemoves.desktop.sections import SectionDialog

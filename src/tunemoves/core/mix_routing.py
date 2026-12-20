@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from uuid import uuid4
 
+from .inserts import Insert, insert_chain, validate_insert_budget
 from .project import _validate_id
 from .spatial import number
 from .timing import require_int
@@ -55,15 +56,16 @@ class StereoStrip:
     bus_id: str | None = None
     balance: float = 0
     keyframes: tuple[GainPoint, ...] = ()
+    inserts: tuple[Insert, ...] = ()
 
     @classmethod
     def from_dict(cls, data):
-        _keys(data, {"bus_id", "balance", "keyframes"})
+        _keys(data, {"bus_id", "balance", "keyframes", "inserts"})
         bus = data.get("bus_id")
         if bus is not None:
             _validate_id(bus, "output bus ID")
         return cls(bus, number(data.get("balance", 0), "stereo balance", -1, 1),
-                   _points(data.get("keyframes", [])))
+                   _points(data.get("keyframes", [])), insert_chain(data.get("inserts", [])))
 
     @classmethod
     def from_track(cls, track):
@@ -71,11 +73,13 @@ class StereoStrip:
 
     def to_dict(self):
         return {"bus_id": self.bus_id, "balance": self.balance,
-                "keyframes": [asdict(p) for p in self.keyframes]}
+                "keyframes": [asdict(p) for p in self.keyframes],
+                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {})}
 
     @property
     def active(self):
-        return self.bus_id is not None or self.balance != 0 or bool(self.keyframes)
+        return (self.bus_id is not None or self.balance != 0 or bool(self.keyframes)
+                or any(item.enabled for item in self.inserts))
 
 
 @dataclass(frozen=True)
@@ -85,18 +89,21 @@ class MixBus:
     gain_db: float = 0
     mute: bool = False
     keyframes: tuple[GainPoint, ...] = ()
+    inserts: tuple[Insert, ...] = ()
 
     @classmethod
     def from_dict(cls, data):
-        _keys(data, {"id", "name", "gain_db", "mute", "keyframes"}, {"id", "name"})
+        _keys(data, {"id", "name", "gain_db", "mute", "keyframes", "inserts"}, {"id", "name"})
         _validate_id(data["id"], "mix bus ID")
         return cls(data["id"], _name(data["name"]),
                    number(data.get("gain_db", 0), "bus gain dB", -96, 12),
-                   _bool(data.get("mute", False)), _points(data.get("keyframes", [])))
+                   _bool(data.get("mute", False)), _points(data.get("keyframes", [])),
+                   insert_chain(data.get("inserts", [])))
 
     def to_dict(self):
         return {"id": self.id, "name": self.name, "gain_db": self.gain_db,
-                "mute": self.mute, "keyframes": [asdict(p) for p in self.keyframes]}
+                "mute": self.mute, "keyframes": [asdict(p) for p in self.keyframes],
+                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {})}
 
 
 def mix_buses(project):
@@ -114,10 +121,13 @@ def mix_buses(project):
 
 def validate_routing(project):
     buses = mix_buses(project)
+    chains = [bus.inserts for bus in buses.values()]
     for track in project.tracks:
-        bus = StereoStrip.from_track(track).bus_id
-        if bus is not None and bus not in buses:
+        strip = StereoStrip.from_track(track)
+        if strip.bus_id is not None and strip.bus_id not in buses:
             raise ValueError(f"Track {track.name!r} routes to an unknown mix bus.")
+        chains.append(strip.inserts)
+    validate_insert_budget(chains)
 
 
 def apply_bus(project, command):
@@ -143,7 +153,7 @@ def apply_bus(project, command):
             del buses[bus_id]
         else:
             changes = command["changes"]
-            _keys(changes, {"name", "gain_db", "mute", "keyframes"})
+            _keys(changes, {"name", "gain_db", "mute", "keyframes", "inserts"})
             if not changes:
                 raise ValueError("Supply at least one bus change.")
             buses[bus_id] = MixBus.from_dict({**buses[bus_id].to_dict(), **changes})

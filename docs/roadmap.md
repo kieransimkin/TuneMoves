@@ -48,11 +48,13 @@ Desktop clip editing, drag/trim, audio-track moves and
 [named arrangement sections](sections.md) are implemented. Sections appear
 on the shared timeline, can be looped in a current offline render and can
 export exact stereo WAV ranges without resetting the mix clock. Production
-resampling, realtime automation, insert effects, sends and native-device gates
+resampling, realtime automation, sends and native-device gates
 remain open. [Instrument freeze/thaw](track-freeze.md) keeps a verified pre-fader
 print so an offline export can recover from a missing instrument. The offline stereo mixer now has one-level
 group buses, track balance and tick-anchored track/bus gain automation;
 this does not close the live/device or spatial routing gates.
+[Native stereo inserts](mixer-inserts.md) add ordered track and group-bus
+processing without baking effects into instrument freezes.
 
 ## Spatial audio / Atmos extension
 

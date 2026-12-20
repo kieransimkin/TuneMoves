@@ -421,8 +421,13 @@ def _execute(project: Project, command: dict) -> None:
 
         _shape(command, {"type", "track_id", "strip"}, {"levels"})
         track = _track(project, command["track_id"])
-        strip = StereoStrip.from_dict(command["strip"])
-        if strip.active:
+        settings = command["strip"]
+        if isinstance(settings, dict) and "inserts" not in settings:
+            existing = StereoStrip.from_track(track).inserts
+            if existing:
+                settings = {**settings, "inserts": [item.to_dict() for item in existing]}
+        strip = StereoStrip.from_dict(settings)
+        if strip.active or strip.inserts:
             track.metadata[STRIP] = strip.to_dict()
         else:
             track.metadata.pop(STRIP, None)

@@ -8,6 +8,7 @@ import wave
 
 from .arrangement import AudioMixer
 from .fluidsynth import RenderError
+from .inserts import InsertChain
 
 
 class GainCurve:
@@ -62,6 +63,9 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                            else clip_items[track_id][0].gain_db)
         for track_id in source_tracks
     }
+    track_fx = {tid: InsertChain(strips[tid].inserts, rate) for tid in source_tracks}
+    bus_fx = {bid: InsertChain(buses[bid].inserts, rate) for bid in bus_curves}
+    needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values()))
     scale = 10 ** (master_gain_db / 20)
     clipped = 0
     with ExitStack() as stack:
@@ -71,10 +75,11 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
         writer = stack.enter_context(wave.open(str(destination), "wb"))
         first, end = window or (0, frames)
         writer.setparams((2, 2, rate, end - first, "NONE", "not compressed"))
+        processing_start = 0 if needs_preroll else first
         for reader in readers.values():
-            if first:
-                reader.setpos(first)
-        for start in range(first, end, 8192):
+            if processing_start:
+                reader.setpos(processing_start)
+        for start in range(processing_start, end, 8192):
             cancel()
             count = min(8192, end - start)
             master = array("d", [0]) * (2 * count)
@@ -90,15 +95,26 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                 else:
                     data = array("d", [0]) * (2 * count)
                     audio.add_block(data, start, count, placements=clip_items[tid], track_gain=False)
+                chain = track_fx[tid]
+                if chain.stages:
+                    if data.typecode != "d":
+                        data = array("d", data)
+                    chain.apply(data)
                 strip = strips[tid]
                 balance = strip.balance
                 target = master if strip.bus_id is None else group[strip.bus_id]
                 _add(target, data, strip_curves[tid].block(start, count),
                      1 - max(0, balance), 1 + min(0, balance))
             for bid, data in group.items():
+                bus_fx[bid].apply(data)
                 _add(master, data, bus_curves[bid].block(start, count))
             output = array("h")
-            for value in master:
+            # Process earlier samples to build effect state, but do not publish
+            # them or count any clipping outside the requested section.
+            offset = 2 * max(0, first - start)
+            if offset >= len(master):
+                continue
+            for value in master[offset:] if offset else master:
                 sample = round(value * scale)
                 if sample > 32767 or sample < -32768:
                     clipped += 1

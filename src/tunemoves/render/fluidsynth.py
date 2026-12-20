@@ -68,6 +68,10 @@ class FluidSynthRenderer:
     def render(self, request: RenderRequest) -> RenderResult:
         from tunemoves.core.freeze import FROZEN
 
+        from tunemoves.core.mix_routing import StereoStrip
+
+        if any(item.enabled for track in request.project.tracks for item in StereoStrip.from_track(track).inserts):
+            raise ValueError("Enabled inserts require assigned-track stereo rendering.")
         if any(FROZEN in track.metadata for track in request.project.tracks):
             raise ValueError("Use the assigned-track renderer for projects with frozen instruments.")
         require_int(request.sample_rate, "sample_rate", 8_000, 96_000)
