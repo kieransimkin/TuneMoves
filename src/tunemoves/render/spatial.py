@@ -213,7 +213,8 @@ class Source:
     gain: float = 1.0
 
 
-def render_spatial(project, receipts, clips, destination: Path, rate, frames, layout, master_gain_db, cancel):
+def render_spatial(project, receipts, clips, destination: Path, rate, frames, layout, master_gain_db, cancel,
+                   *, resampler="linear"):
     """Stream sources before the stereo summing stage into spatial output."""
     if layout not in FORMATS:
         raise ValueError('Unknown spatial output format.')
@@ -231,7 +232,8 @@ def render_spatial(project, receipts, clips, destination: Path, rate, frames, la
                                   reader=reader, gain=master * 10 ** (receipt.gain_db / 20)))
         for track_id in dict.fromkeys(p.track_id for p in clips):
             t = track_map[track_id]
-            mixer = AudioMixer([p for p in clips if p.track_id == track_id], rate, stack, master_gain_db, cancel)
+            mixer = AudioMixer([p for p in clips if p.track_id == track_id], rate, stack, master_gain_db, cancel,
+                               resampler=resampler)
             sources.append(Source(t.name, t.id, SpatialSettings.from_track(t).sample_curve(project.tempo_map, rate), mixer=mixer))
         from tunemoves.core.freeze import FROZEN
 

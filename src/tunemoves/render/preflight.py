@@ -20,6 +20,7 @@ from .project import (
     _cancel, _guard_soundfont_channels, _guard_sysex, _instrument, _number, _output_identity,
     _protect_instrument, _render_frames, _section_window, _track_scope,
 )
+from .resample import describe_resampler
 from .stereo_wav import ENCODINGS, file_size
 from .vst3 import MAX_VST_FRAMES
 
@@ -43,6 +44,7 @@ class Preflight:
     findings: tuple[Finding, ...]
     section: dict | None
     wav_encoding: str
+    resampling: dict
     output: dict | None
 
     @property
@@ -80,11 +82,12 @@ def inspect_render(
     section_id: str | None = None, destination: str | Path | None = None,
     cache_dir: str | Path | None = None, executable: str | Path | None = None,
     vst_python: str | Path | None = None, overwrite: bool = False, encoding: str = "pcm16",
-    cancelled: Callable[[], bool] | None = None,
+    cancelled: Callable[[], bool] | None = None, resampler: str = "linear",
 ):
     """Report actionable blockers against the same scope as a subsequent stereo render."""
     rate = require_int(project.sample_rate if sample_rate is None else sample_rate, "sample_rate", 8000, 96000)
     tail = _number(tail_seconds, "tail_seconds", 0, 120)
+    resampling = describe_resampler(resampler)
     if encoding not in ENCODINGS:
         raise ValueError("Choose pcm16, pcm24 or float32 for stereo WAV.")
     _cancel(cancelled)
@@ -219,4 +222,4 @@ def inspect_render(
                     add("output-space", f"The destination has {disk.free:,} bytes free; the staged WAV needs {size:,}.")
     _cancel(cancelled)
     return Preflight(project.id, project.revision, rate, output_frames, tuple(tracks),
-                     tuple(findings), section_range, encoding, output)
+                     tuple(findings), section_range, encoding, resampling, output)

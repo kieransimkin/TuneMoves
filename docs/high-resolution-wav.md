@@ -17,6 +17,8 @@ up-convert a previously quantized 16-bit master. However, it cannot restore
 information lost in 16-bit source files or dry instrument prints. No dither,
 normalization, limiting, or sample-rate change is applied by choosing a format.
 An export still uses the selected render sample rate and the project's render clock.
+Desktop high-resolution exports use [band-limited conversion](audio-resampling.md)
+for clips at a different rate. Use --resampler bandlimited on the CLI.
 
 Integer output clips at its representable limits. Float output retains
 finite over-range samples, which can still clip in a player, device or

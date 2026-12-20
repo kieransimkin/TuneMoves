@@ -1,8 +1,8 @@
 """Bounded-block PCM mixing for non-destructive arrangement clips.
 
 Only final integer mixdown clips; overlapping clips and instrument tracks
-sum in floating-point PCM units. Linear interpolation is a deterministic preview
-resampler, not the planned production-grade band-limited resampler.
+sum in floating-point PCM units. Sample-rate conversion is either the original
+linear path or bounded centered filtering for offline exports.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from tunemoves.core.arrangement import AudioAsset, AudioClip, audio_assets, trac
 from tunemoves.core.crossfades import ordered_overlap, track_crossfades
 from tunemoves.core.wave_source import open_source
 from tunemoves.instruments.soundfont import file_sha256
+from .resample import filtered_sample, kernel_bank, read_neighborhood
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,9 +81,10 @@ def placed_clips(project, selected, sample_rate):
 
 
 class AudioMixer:
-    def __init__(self, placements, rate, stack, master_gain_db, cancelled):
+    def __init__(self, placements, rate, stack, master_gain_db, cancelled, *, resampler="linear"):
         self.placements = placements
         self.rate = rate
+        self.resampler = resampler
         self.readers = {}
         self.master_gain_db = master_gain_db
         self.cancelled = cancelled
@@ -106,9 +108,15 @@ class AudioMixer:
             # Integer arithmetic keeps interpolation phase stable at block boundaries.
             offset = (first - p.start) * source_rate
             stop = (last - 1 - p.start) * source_rate
-            base = min(clip.frames - 1, offset // self.rate)
-            limit = min(clip.frames, stop // self.rate + 2)
-            data = reader.mixer_samples(clip.source_start + base, limit - base)
+            bank = (kernel_bank(source_rate, self.rate)
+                    if self.resampler == "bandlimited" and source_rate != self.rate else None)
+            if bank is None:
+                base = min(clip.frames - 1, offset // self.rate)
+                limit = min(clip.frames, stop // self.rate + 2)
+                data = reader.mixer_samples(clip.source_start + base, limit - base)
+            else:
+                origin_phase = offset // self.rate
+                signals = read_neighborhood(reader, clip, origin_phase, stop // self.rate, bank, channels)
             gain = 10 ** (((p.gain_db if track_gain else 0) + clip.gain_db + self.master_gain_db) / 20)
             crossfades = tuple(edge for edge in p.crossfades
                                if first < edge.end_sample and last > edge.start_sample)
@@ -127,11 +135,17 @@ class AudioMixer:
                     envelope *= edge.gain_at(frame)
                 g = gain * envelope
                 out = (frame - start) * 2
+                if bank is not None:
+                    weights = bank.weights(remainder)
+                    sample_offset = phase - origin_phase
                 for channel in range(2):
                     ch = min(channel, channels - 1)
-                    left_value = data[(pos - base) * channels + ch]
-                    right_value = data[(right - base) * channels + ch]
-                    value = (left_value + (right_value - left_value) * frac) * g
+                    if bank is None:
+                        left_value = data[(pos - base) * channels + ch]
+                        right_value = data[(right - base) * channels + ch]
+                        value = (left_value + (right_value - left_value) * frac) * g
+                    else:
+                        value = filtered_sample(signals[ch], weights, sample_offset, bank.taps) * g
                     total[out + channel] += value
                     if stem is not None:
                         stem[out + channel] += value

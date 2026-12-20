@@ -40,6 +40,7 @@ from tunemoves.platform.process import ProcessCancelled, run_process
 from tunemoves.platform.temporary import TemporaryDirectory
 
 from .fluidsynth import FluidSynthRenderer, RenderError, _publish, _validate_wave
+from .resample import describe_resampler
 from .stereo_wav import ENCODINGS, StereoSignal, StereoWriter, file_size, verify_stereo
 
 RENDER_SCHEMA = 1
@@ -130,6 +131,7 @@ class ProjectRenderResult:
     section_range: dict | None = None
     wav_encoding: str | None = None
     signal_levels: dict | None = None
+    resampling: dict | None = None
 
     @property
     def duration_seconds(self) -> float:
@@ -141,6 +143,8 @@ class ProjectRenderResult:
         result["track_receipts"] = [item.to_dict() for item in self.track_receipts]
         result["duration_seconds"] = self.duration_seconds
         result["audio_clips"] = list(self.audio_clips)
+        if self.resampling is None:
+            result.pop("resampling")
         if self.stereo_routing is None:
             result.pop("stereo_routing")
         if self.section_range is None:
@@ -311,10 +315,11 @@ def _render_track(project, track, instrument, mix, *, cache, backend, executable
 
 def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
              frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None, stems=None,
-             encoding="pcm16") -> StereoSignal:
+             encoding="pcm16", resampler="linear") -> StereoSignal:
     with ExitStack() as stack:
         readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
-        audio = AudioMixer(audio_clips, sample_rate, stack, master_gain_db, lambda: _cancel(cancelled))
+        audio = AudioMixer(audio_clips, sample_rate, stack, master_gain_db, lambda: _cancel(cancelled),
+                           resampler=resampler)
         stream = stack.enter_context(destination.open("xb"))
         start, end = window or (0, frames)
         writer = StereoWriter(stream, encoding, sample_rate, end - start)
@@ -440,7 +445,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    master_gain_db: float = 0.0,
                    vst_python: str | Path | None = None,
                    spatial_format: str | None = None,
-                   section_id: str | None = None, encoding: str = "pcm16", _stems=None) -> ProjectRenderResult:
+                   section_id: str | None = None, encoding: str = "pcm16", resampler: str = "linear",
+                   _stems=None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -461,6 +467,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             raise ValueError("Unsupported spatial output format.")
         if spatial_format in ADM_FORMATS and sample_rate != 48000:
             raise ValueError("ADM interchange requires 48 kHz.")
+    resampling = describe_resampler(resampler)
     if encoding not in ENCODINGS:
         raise ValueError("Choose pcm16, pcm24 or float32 for stereo WAV.")
     if encoding != "pcm16" and (spatial_format is not None or _stems is not None):
@@ -545,7 +552,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             if clips:
                 backend_name = 'mixed' if selected else 'audio'
                 backend = {'name': backend_name, 'instruments': backend if selected else None,
-                           'audio': 'pcm16; linear interpolation'}
+                           'audio': 'verified WAV sources'}
             _cancel(cancelled)
             master = Path(folder) / "master.wav"
             spatial = None
@@ -557,10 +564,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
 
                     signal = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window,
-                                        stems=_stems, encoding=encoding)
+                                        stems=_stems, encoding=encoding, resampler=resampler)
                 else:
                     signal = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
-                                      clips, window=window, stems=_stems, encoding=encoding)
+                                      clips, window=window, stems=_stems, encoding=encoding, resampler=resampler)
                 expected_frames = window[1] - window[0] if window else frames
                 verify_stereo(master, encoding, sample_rate, expected_frames, lambda: _cancel(cancelled))
                 clipped = signal.clipped_samples
@@ -568,7 +575,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                 from .spatial import render_spatial
                 clipped, channels, spatial = render_spatial(
                     project, receipts, clips, master, sample_rate, frames, spatial_format,
-                    master_gain_db, lambda: _cancel(cancelled))
+                    master_gain_db, lambda: _cancel(cancelled), resampler=resampler)
             # Detect edits to cached files during streaming before publication.
             if any(file_sha256(item.path) != item.sha256 for item in receipts):
                 raise RenderError("Cached PCM changed during mixdown. Retry to rebuild the affected entry.")
@@ -588,7 +595,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                             if any(strip.inserts for strip in strips.values())
                             or any(bus.inserts for bus in buses.values()) else {})} if routed else None,
                         section_range, encoding if signal is not None else None,
-                        signal.to_dict() if signal is not None else None)
+                        signal.to_dict() if signal is not None else None, resampling)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,

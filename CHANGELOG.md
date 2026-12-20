@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - anti-aliased offline audio conversion
+
+- Add a band-limited clip resampler for mixed sample rates, used by desktop
+  high-resolution and stem exports. Keep the original linear mode for compatibility.
+
 ## Unreleased - high-resolution audio sources
 
 - Import 16/24-bit PCM and 32-bit float WAV from the desktop or CLI without

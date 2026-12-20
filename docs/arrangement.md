@@ -138,9 +138,9 @@ rendering; the arrangement duration still includes the authored clip ends.
 ## Mixdown semantics
 
 - Sources are read in bounded blocks at their original sample rate. Matching rates
-  preserve source samples; differing rates use deterministic linear interpolation.
-  A production-grade band-limited resampler (especially for downsampling), more
-  compressed input formats and time-stretching are later work.
+  preserve source samples. Differing rates can use the original linear path or
+  [band-limited offline resampling](audio-resampling.md) to reduce aliasing.
+  Compressed input formats and time-stretching are separate work.
 - Mono sources duplicate into both stereo channels. Stereo sources retain their
   channels. Clip fades/gain, track gain and master gain are applied in the mixer.
   Overlapping clips sum before final int16 clipping; the receipt counts clipped

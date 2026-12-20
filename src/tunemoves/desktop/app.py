@@ -746,7 +746,8 @@ def main(argv: list[str] | None = None) -> int:
             self.job_identity = identity
             self.job = self.pool.submit(
                 run_render, export_mix_stems, project, Path(parent) / name, desktop=True,
-                section_id=options[section], sample_rate=project.sample_rate, cancelled=self.cancelled.is_set)
+                section_id=options[section], sample_rate=project.sample_rate, resampler="bandlimited",
+                cancelled=self.cancelled.is_set)
             self.update_job_actions()
             self.status("Printing aligned mix stems in the background.")
             self.timer.start()
@@ -808,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
                 if path.suffix.lower() != ".wav":
                     path = path.with_name(path.name + ".wav")
                 self.start_render(path, overwrite=False, audition=False, announce=True,
-                                  section_id=ranges[scope], encoding=formats[label])
+                                  section_id=ranges[scope], encoding=formats[label], resampler="bandlimited")
 
         def export_audio(self):
             name, _ = QFileDialog.getSaveFileName(self, "Render and export audio", "project.wav", "Stereo PCM WAV (*.wav)")
@@ -1042,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
             dialog.exec()
 
         def start_render(self, destination, overwrite, *, spatial_format=None, audition=True,
-                         announce=False, section_id=None, encoding="pcm16"):
+                         announce=False, section_id=None, encoding="pcm16", resampler="linear"):
             if self.job is not None:
                 self.status("An audio job is already running. Cancel it or wait for completion.", ok=False)
                 return
@@ -1063,6 +1064,7 @@ def main(argv: list[str] | None = None) -> int:
                                         overwrite=overwrite, cancelled=self.cancelled.is_set,
                                         spatial_format=spatial_format,
                                         **({"encoding": encoding} if encoding != "pcm16" else {}),
+                                        **({"resampler": resampler} if resampler != "linear" else {}),
                                         **({"section_id": section_id} if section_id else {}))
             self.update_job_actions()
             self.status("Rendering assigned instruments in the background…")

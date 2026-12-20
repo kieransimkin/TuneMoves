@@ -48,9 +48,9 @@ Desktop clip editing includes drag/trim, audio-track moves, tick splits,
 linked linear/equal-power crossfades and
 [named arrangement sections](sections.md) are implemented. Sections appear
 on the shared timeline, can be looped in a current offline render and can
-export exact stereo WAV ranges without resetting the mix clock. Production
-resampling, realtime automation and native-device gates
-remain open. [Instrument freeze/thaw](track-freeze.md) keeps a verified pre-fader
+export exact stereo WAV ranges without resetting the mix clock.
+[Band-limited offline resampling](audio-resampling.md) supports clips captured
+at another rate. Realtime automation and native-device gates remain open. [Instrument freeze/thaw](track-freeze.md) keeps a verified pre-fader
 print so an offline export can recover from a missing instrument. The offline stereo mixer now has one-level
 group buses, track balance and tick-anchored track/bus gain automation;
 this does not close the live/device or spatial routing gates.

@@ -31,5 +31,8 @@ and the manifest is absent, the folder is incomplete; use a different folder
 for a retry. The limit is 128 paths and standard RIFF WAV size per file.
 For VibeFlow only the verified reference master is announced, not each stem.
 
+Desktop stem exports use [band-limited conversion](audio-resampling.md) where
+clip rates differ. The CLI retains linear unless given --resampler bandlimited.
+
 This is a post-mixer stereo handoff, not dry multitrack export, a project
 bundle or spatial/ADM interchange. No settings in the score are changed.

@@ -164,6 +164,8 @@ def test_desktop_hires_export_does_not_replace_audition(tmp_path, monkeypatch):
                 time.sleep(0.02)
             with wave.open(str(export), "rb") as reader:
                 assert reader.getsampwidth() == 3
+            receipt, = tmp_path.glob("native-24.wav.*.render.json")
+            assert json.loads(receipt.read_bytes())["resampling"]["mode"] == "bandlimited"
             assert window.last_render is audition and not window.controller.dirty
         finally:
             window.close()

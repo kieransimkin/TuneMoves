@@ -172,7 +172,8 @@ shared return bus. [Pack a portable project bundle](docs/project-bundles.md)
 to move the score, clip media and frozen prints together.
 [Split clips and crossfade their overlaps](docs/arrangement.md#split-clips-and-crossfade-an-overlap).
 [Check a project's render readiness](docs/render-check.md) without launching instruments.
-[Export 24-bit PCM or 32-bit float stereo WAVs](docs/high-resolution-wav.md).
+[Export 24-bit PCM or 32-bit float stereo WAVs](docs/high-resolution-wav.md) with
+[band-limited conversion](docs/audio-resampling.md) when source rates differ.
 [Export sample-aligned mix stems and a reference master](docs/mix-stems.md).
 [Recover recent unsaved edits](docs/recovery.md) after an unexpected desktop exit.
 [Name arrangement sections](docs/sections.md), loop them against a current

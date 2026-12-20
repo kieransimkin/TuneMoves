@@ -111,7 +111,7 @@ class _Capture:
 
 def export_mix_stems(project, directory, *, sample_rate=48_000, tail_seconds=2.0, section_id=None,
                      cache_dir=None, executable=None, vst_python=None, timeout_seconds=300,
-                     master_gain_db=0.0, cancelled=None):
+                     master_gain_db=0.0, resampler="linear", cancelled=None):
     """Export direct tracks and audible group/return buses, not isolated source tracks."""
     directory = Path(directory).expanduser().absolute()
     if directory.exists() or directory.is_symlink() or not ordinary_directory(directory.parent):
@@ -127,7 +127,7 @@ def export_mix_stems(project, directory, *, sample_rate=48_000, tail_seconds=2.0
                 project, stage / MASTER, sample_rate=sample_rate, tail_seconds=tail_seconds,
                 section_id=section_id, cache_dir=cache_dir, executable=executable,
                 vst_python=vst_python, timeout_seconds=timeout_seconds, master_gain_db=master_gain_db,
-                cancelled=cancelled, _stems=capture,
+                cancelled=cancelled, resampler=resampler, _stems=capture,
             )
         records = capture.finish()
         if _hashed(stage / MASTER, cancelled) != result.sha256:
@@ -137,7 +137,7 @@ def export_mix_stems(project, directory, *, sample_rate=48_000, tail_seconds=2.0
             "project_revision": result.project_revision, "sample_rate": result.sample_rate,
             "channels": 2, "frames": result.frames,
             "start_sample": result.section_range["start_sample"] if result.section_range else 0,
-            "section": result.section_range, "stem_encoding": "ieee_float32",
+            "section": result.section_range, "stem_encoding": "ieee_float32", "resampling": result.resampling,
             "master_gain_db": master_gain_db, "stem_tap": "master input after master gain, before PCM clipping",
             "master": {"file": MASTER, "encoding": "pcm16", "sha256": result.sha256,
                        "clipped_samples": result.clipped_samples},

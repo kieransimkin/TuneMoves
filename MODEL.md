@@ -25,8 +25,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   plugin editors, host transport/latency, CLAP and live transport remain open.
 - Arrangement: desktop and CLI audio imports, verified PCM16/24 and float32 WAV
   references, source trims, beat-anchored placement, fades and source relinking.
-  Fixtures verify sample output; production resampling and hardware qualification
-  are separate gates.
+  Offline rendering supports original linear or band-limited conversion at mismatched
+  sample rates. Real-time device-rate conversion and hardware qualification are separate.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.

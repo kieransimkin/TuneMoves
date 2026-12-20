@@ -48,7 +48,7 @@ def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
 
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
-               master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16"):
+               master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16", resampler="linear"):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -78,7 +78,7 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
     needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values()))
     scale = 10 ** (master_gain_db / 20)
     with ExitStack() as stack:
-        audio = AudioMixer(placements, rate, stack, 0, cancel)
+        audio = AudioMixer(placements, rate, stack, 0, cancel, resampler=resampler)
         readers = {tid: stack.enter_context(wave.open(str(r.path), "rb"))
                    for tid, r in instrument_items.items()}
         stream = stack.enter_context(destination.open("xb"))

@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Offline sample-rate conversion
+
+- Derive every phase from the existing clip-relative integer render clock.
+  Never let block boundaries or section offsets alter the conversion.
+- Keep trim boundaries isolated, cache bounded sinc kernels, and bypass the
+  filter entirely for matching rates and the legacy preview path.
+
 ## 2026-12-20 - High-resolution audio inputs
 
 - Store source encoding only when not legacy PCM16, retain original bytes,
