@@ -150,6 +150,8 @@ class Track:
             raise ValueError("Instrument assignment must be an object or null.")
         if not isinstance(self.metadata, dict):
             raise ValueError("Track metadata must be an object.")
+        from .spatial import SpatialSettings
+        SpatialSettings.from_track(self)
         json.dumps([self.instrument, self.metadata], allow_nan=False)
 
     def notes(self) -> list[NoteSpan]:
@@ -245,12 +247,29 @@ class Project:
         return TempoMap(self.tempo_changes, self.ticks_per_beat)
 
     @property
-    def duration_ticks(self) -> int:
+    def midi_duration_ticks(self) -> int:
         return max((event.tick for track in self.tracks for event in track.events), default=0)
 
     @property
+    def duration_ticks(self) -> int:
+        from .arrangement import audio_end_seconds
+        midi_end = self.midi_duration_ticks
+        end = audio_end_seconds(self)
+        tick = self.tempo_map.to_tick(end)
+        if self.tempo_map.seconds_fraction(tick) < end:
+            tick += 1
+        return max(midi_end, tick)
+
+    @property
     def duration_seconds(self) -> float:
-        return self.tempo_map.to_seconds(self.duration_ticks)
+        from .arrangement import audio_end_seconds
+        midi_end = self.midi_duration_ticks
+        return float(max(self.tempo_map.seconds_fraction(midi_end), audio_end_seconds(self)))
+
+    def duration_samples(self, sample_rate: int) -> int:
+        from .arrangement import audio_end_sample
+        midi_end = self.midi_duration_ticks
+        return max(self.tempo_map.to_samples(midi_end, sample_rate), audio_end_sample(self, sample_rate))
 
     def validate(self) -> None:
         if type(self.schema_version) is not int or self.schema_version != SCHEMA_VERSION:
@@ -279,6 +298,8 @@ class Project:
         if not all(isinstance(asset, dict) for asset in self.assets) or not isinstance(self.metadata, dict):
             raise ValueError("Assets and project metadata must contain objects.")
         json.dumps([self.assets, self.metadata], allow_nan=False)
+        from .arrangement import validate_arrangement
+        validate_arrangement(self)
         if self.source_midi is not None:
             self.source_midi.validate()
 
@@ -349,6 +370,8 @@ def save_project(project: Project, path: str | Path, *, overwrite: bool = False)
     from tunemoves.platform.files import write_json_atomic
 
     path = Path(path)
+    from .arrangement import protect_audio_source
+    protect_audio_source(project, path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"Project already exists: {path}. Use overwrite=True to replace it.")
     data = project.to_dict()

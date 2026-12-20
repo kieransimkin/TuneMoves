@@ -329,3 +329,50 @@ def test_mixed_vst_and_soundfont_share_mixer_and_keep_soundfont_cache(assigned, 
     second = render(assigned, tmp_path, overwrite=True)
     assert second.track_receipts[0].cache_hit and not second.track_receipts[1].cache_hit
     assert len(worker['calls']) == 1 and len(calls) == 2
+
+
+def test_audio_clips_and_assigned_instruments_share_master(assigned, tmp_path, worker):
+    from tunemoves.core import ProjectSession
+    from tunemoves.core.arrangement import import_command
+
+    # The existing two synth tracks produce [1000, 2000] per sample.
+    path = tmp_path / "clip.wav"
+    with wave.open(str(path), "wb") as writer:
+        writer.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        writer.writeframes(b"\xe8\x03" * 4000)
+    track = Track("Audio")
+    assigned.tracks.append(track)
+    session = ProjectSession(assigned)
+    session.apply(import_command(path, track.id), session.revision)
+    mixed = render(session.project, tmp_path)
+    assert mixed.backend == "mixed" and len(mixed.audio_clips) == 1
+    assert samples(mixed.path)[:2] == array("h", [2000, 3000])
+    assert samples(mixed.path)[8000:8002] == array("h", [1000, 2000])
+    session.apply({"type": "set_mixer", "track_id": track.id, "gain_db": -6.020599913279624}, session.revision)
+    quieter = render(session.project, tmp_path, overwrite=True)
+    assert all(receipt.cache_hit for receipt in quieter.track_receipts)
+    assert len(worker["calls"]) == 2
+    assert samples(quieter.path)[:2] == array("h", [1500, 2500])
+    session.apply({"type": "set_mixer", "track_id": track.id, "solo": True}, session.revision)
+    solo = render(session.project, tmp_path, overwrite=True)
+    assert solo.backend == "audio" and not solo.track_receipts
+    assert samples(solo.path)[:2] == array("h", [500, 500])
+
+
+def test_spatial_instrument_receipts_preserve_cached_stereo_and_positions(assigned, tmp_path, worker):
+    """Mixed instrument output is spatialized before the normal stereo sum."""
+    from test_spatial import chunks, pcm24
+    assigned.tracks[0].metadata['spatial'] = {'keyframes': [{'azimuth': -45, 'elevation': 45, 'spread': 0}]}
+    assigned.tracks[1].metadata['spatial'] = {'keyframes': [{'azimuth': 150, 'spread': 0}]}
+    original = deepcopy(assigned.to_dict())
+    result = render(assigned, tmp_path, spatial_format='7.1.4')
+    assert result.channels == 12 and len(result.track_receipts) == 2
+    frame = pcm24(chunks(result.path)[b'data'][:36])
+    assert frame[8] == round(1000 * 256 / 2**0.5)
+    assert frame[5] == round(2000 * 256 / 2**0.5)
+    assert sum(v != 0 for v in frame) == 2
+    assert assigned.to_dict() == original
+    assigned.tracks[0].metadata['spatial'] = {'keyframes': [{'azimuth': -150, 'spread': 0}]}
+    result = render(assigned, tmp_path, spatial_format='7.1.4', overwrite=True)
+    assert result.cache_hit and len(worker['calls']) == 2
+    assert pcm24(chunks(result.path)[b'data'][:36])[4] > 0

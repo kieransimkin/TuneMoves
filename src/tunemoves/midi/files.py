@@ -99,6 +99,8 @@ def export_midi(project: Project, path: str | Path, *, file_type: int = 1,
     from tunemoves.platform.files import write_bytes_atomic
 
     path = Path(path)
+    from tunemoves.core.arrangement import protect_audio_source
+    protect_audio_source(project, path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"MIDI output already exists: {path}. Use overwrite=True to replace it.")
     if type(file_type) is not int or file_type not in (0, 1):

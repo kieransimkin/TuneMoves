@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             self.last_render = None
             self.job = None
             self.job_identity = None
+            self.job_audition = True
             self.cancelled = threading.Event()
             self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tunemoves-render")
             self.resize(1280, 900)
@@ -144,6 +145,14 @@ def main(argv: list[str] | None = None) -> int:
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
             self.cancel_action = self.menu_action(render, "&Cancel render", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
+            render.addSeparator()
+            self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
+            self.spatial_preview_action = self.menu_action(
+                render, "Render spatial stereo &preview", "", self.render_spatial_preview
+            )
+            self.spatial_export_action = self.menu_action(
+                render, "Export spatial &WAV…", "", self.export_spatial
+            )
 
         def fail(self, error):
             QMessageBox.warning(self, "TuneMoves", str(error))
@@ -180,9 +189,9 @@ def main(argv: list[str] | None = None) -> int:
             self.send_project()
             self.send("tunemovesStatus", result["status"])
 
-        def edit(self, command):
+        def edit(self, command, expected_revision=None):
             try:
-                self.controller.apply(command)
+                self.controller.apply(command, expected_revision)
                 self.last_render = None
                 self.interceptor.audio_paths = frozenset()
                 self.send_project()
@@ -304,12 +313,50 @@ def main(argv: list[str] | None = None) -> int:
             if accepted:
                 self.edit({"type": "set_mixer", "track_id": track.id, "gain_db": gain})
 
-        def render_preview(self):
+        def edit_spatial(self):
+            from tunemoves.core.spatial import SpatialSettings
+            from tunemoves.desktop.spatial_editor import SpatialEditor
+
+            track = self.choose_track()
+            if track is None:
+                return
+            revision, generation = self.controller.session.revision, self.controller.generation
+            initial = SpatialSettings.from_track(track)
+            dialog = SpatialEditor(track.name, initial, self.controller.project.ticks_per_beat, self)
+            if dialog.exec() and dialog.settings() != initial:
+                if generation != self.controller.generation:
+                    self.fail("The project has been reopened. Open the spatial editor again.")
+                    return
+                self.edit({"type": "set_spatial", "track_id": track.id,
+                           "spatial": dialog.settings().to_dict()}, revision)
+
+        def render_spatial_preview(self):
+            self.render_preview(spatial_format="spatial-stereo")
+
+        def export_spatial(self):
+            formats = {"5.1 surround": "5.1", "7.1 surround": "7.1",
+                       "7.1.4 immersive surround": "7.1.4", "First-order Ambisonics": "ambix"}
+            label, accepted = QInputDialog.getItem(
+                self, "Spatial output", "Offline PCM layout:", list(formats), 0, False
+            )
+            if not accepted:
+                return
+            layout = formats[label]
+            name, _ = QFileDialog.getSaveFileName(
+                self, "Export spatial audio", f"project-{layout}.wav", "Spatial PCM WAV (*.wav)"
+            )
+            if name:
+                self.start_render(Path(name), overwrite=True, spatial_format=layout, audition=False)
+
+        def render_preview(self, spatial_format=None):
             try:
                 project = self.controller.project
                 folder = cache_directory() / "previews"
                 folder.mkdir(parents=True, exist_ok=True)
-                self.start_render(folder / f"{project.id}-{project.revision}-{uuid4().hex}.wav", overwrite=False)
+                self.start_render(
+                    folder / f"{project.id}-{project.revision}-{uuid4().hex}.wav",
+                    overwrite=False, spatial_format=spatial_format,
+                )
             except (OSError, ValueError, RuntimeError) as error:
                 self.fail(error)
 
@@ -318,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
             if name:
                 self.start_render(Path(name), overwrite=True)
 
-        def start_render(self, destination, overwrite):
+        def start_render(self, destination, overwrite, *, spatial_format=None, audition=True):
             if self.job is not None:
                 self.status("A render is already running. Cancel it or wait for completion.", ok=False)
                 return
@@ -326,11 +373,15 @@ def main(argv: list[str] | None = None) -> int:
             project = self.controller.project
             self.cancelled.clear()
             self.job_identity = (project.id, project.revision, self.controller.generation)
+            self.job_audition = audition
             self.job = self.pool.submit(render_project, project, destination,
                                         sample_rate=project.sample_rate, tail_seconds=2.0,
-                                        overwrite=overwrite, cancelled=self.cancelled.is_set)
+                                        overwrite=overwrite, cancelled=self.cancelled.is_set,
+                                        spatial_format=spatial_format)
             self.render_action.setEnabled(False)
             self.export_action.setEnabled(False)
+            self.spatial_preview_action.setEnabled(False)
+            self.spatial_export_action.setEnabled(False)
             self.cancel_action.setEnabled(True)
             self.status("Rendering assigned instruments in the background…")
             self.timer.start()
@@ -348,6 +399,8 @@ def main(argv: list[str] | None = None) -> int:
             self.timer.stop()
             self.render_action.setEnabled(True)
             self.export_action.setEnabled(True)
+            self.spatial_preview_action.setEnabled(True)
+            self.spatial_export_action.setEnabled(True)
             self.cancel_action.setEnabled(False)
             try:
                 result = future.result()
@@ -355,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
                 self.status(str(error), ok=False)
                 return
             project = self.controller.project
+            if not self.job_audition:
+                warning = f" {result.clipped_samples} samples clipped." if result.clipped_samples else ""
+                self.status(f"Spatial export: {result.path} • receipt: {result.receipt_path}.{warning}")
+                return
             if identity != (project.id, project.revision, self.controller.generation):
                 self.status(f"Earlier revision rendered to {result.path}. Render the current revision to audition it.")
                 return
