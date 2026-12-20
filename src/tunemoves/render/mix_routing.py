@@ -43,7 +43,7 @@ def _add(total, data, envelope, left=1.0, right=1.0):
 
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
-               master_gain_db, cancel):
+               master_gain_db, cancel, *, window=None):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -69,10 +69,14 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
         readers = {tid: stack.enter_context(wave.open(str(r.path), "rb"))
                    for tid, r in instrument_items.items()}
         writer = stack.enter_context(wave.open(str(destination), "wb"))
-        writer.setparams((2, 2, rate, frames, "NONE", "not compressed"))
-        for start in range(0, frames, 8192):
+        first, end = window or (0, frames)
+        writer.setparams((2, 2, rate, end - first, "NONE", "not compressed"))
+        for reader in readers.values():
+            if first:
+                reader.setpos(first)
+        for start in range(first, end, 8192):
             cancel()
-            count = min(8192, frames - start)
+            count = min(8192, end - start)
             master = array("d", [0]) * (2 * count)
             group = {bid: array("d", [0]) * (2 * count) for bid in bus_curves}
             for tid in source_tracks:

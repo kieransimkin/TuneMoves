@@ -304,6 +304,8 @@ class Project:
         validate_routing(self)
         from .freeze import validate_freezes
         validate_freezes(self)
+        from .sections import sections
+        sections(self)
         if self.source_midi is not None:
             self.source_midi.validate()
 

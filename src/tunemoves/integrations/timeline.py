@@ -11,6 +11,7 @@ from typing import Any
 from tunemoves.core import Project, editable_notes, mixer_settings
 from tunemoves.core.arrangement import CLIPS, audio_assets, track_clips
 from tunemoves.core.spatial import SpatialSettings
+from tunemoves.core.sections import sections
 
 
 def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
@@ -59,6 +60,16 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
     count = min(project.duration_ticks // project.ticks_per_beat + 1, 2048)
     grid = [{"time": clock.to_seconds(index * project.ticks_per_beat), "label": str(index + 1)}
             for index in range(count)]
+    section_items = []
+    ranges = sections(project)
+    section_rate = project.sample_rate
+    material_end = project.duration_samples(section_rate) if ranges and 8000 <= section_rate <= 96000 else 0
+    for section in ranges:
+        first, last = section.sample_range(project, section_rate)
+        section_items.append({**section.to_dict(), "start": clock.to_seconds(section.start_tick),
+                              "end": clock.to_seconds(section.end_tick), "start_sample": first,
+                              "end_sample": last, "sample_rate": section_rate,
+                              "playable": 0 <= first < last <= material_end})
     return {
         "schema_version": 1, "project_id": project.id, "revision": project.revision,
         "title": project.title, "duration_seconds": max(project.duration_seconds, 1.0),
@@ -66,4 +77,5 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         "tempo_changes": [change.to_dict() for change in project.tempo_changes],
         "editing": {"enabled": editable, "can_undo": can_undo, "can_redo": can_redo},
         "lanes": lanes, "grid": grid,
+        **({"sections": section_items} if section_items else {}),
     }

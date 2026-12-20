@@ -177,7 +177,12 @@ function App() {
     if (enabled && original && editableNote(original)) send(timelineEditCommand(projectRef.current, track.id, original, edited, kind));
   }
   const clip = lane?.audio_clips?.find(item => item.id === clipId) ?? lane?.audio_clips?.[0];
-  const timelineLength = Math.max(project.duration_seconds + 2, 8);
+  const timelineLength = Math.max(project.duration_seconds + 2, project.sections.at(-1)?.end ?? 0, 8);
+  const sectionLoops = audio?.source === "render" && audio.revision === project.revision ?
+    project.sections.filter(section => section.playable).map(section => ({
+      id: section.id, label: section.name, startSample: section.start_sample, endSample: section.end_sample,
+      sampleRate: section.sample_rate,
+    })) : [];
   const axis = audio && mediaLength?.url === audio.url ? mediaLength.seconds : timelineLength;
   const lanes: TimelineLane[] = project.lanes.map(track => track.audio_track ? {
     id: track.id, title: track.title, kind: "audio",
@@ -194,6 +199,14 @@ function App() {
       onEdit: (item, kind) => editFromTimeline(track, item, kind),
     },
   }));
+  if (project.sections.length) lanes.unshift({
+    id: "tunemoves:arrangement-sections", title: "Sections", kind: "sections", height: 40,
+    meta: `${project.sections.length} named ranges`,
+    content: { type: "blocks", items: project.sections.map(section => ({
+      start: section.start, end: section.end, label: section.name,
+      title: `${section.name} · ticks ${section.start_tick}–${section.end_tick}`,
+    })) },
+  });
   const count = project.lanes.reduce((sum, item) => sum + item.content.items.length, 0);
   return <div className="app-shell">
     <header className="app-header"><div className="brand"><span className="brand-mark" aria-hidden="true"><i/><i/><i/><i/></span><div><strong>TuneMoves</strong><span>PART OF DANCEFLOW</span></div></div><span className="stage"><span/>{native ? "Desktop composition" : "Read-only browser preview"}</span></header>
@@ -211,7 +224,7 @@ function App() {
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
         <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
-        <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength}
+        <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength} loops={sectionLoops}
           onDurationChange={seconds => { if (audio) setMediaLength({ url: audio.url, seconds }); }} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}
           labelWidth={170} laneControls wheelNavigation followPlayheadByDefault={false} onPlaybackError={() => setError(audio ? "This audio could not be played. Try rendering or opening a PCM WAV file." : "Render the project from the desktop menu, or open a local audio file first.")} /></div>

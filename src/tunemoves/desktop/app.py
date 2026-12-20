@@ -143,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             edit = self.menuBar().addMenu("&Edit")
             self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
             self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
+            self.menu_action(edit, "Arrangement &sections...", "", self.edit_sections)
             instruments = self.menuBar().addMenu("&Instruments")
             self.menu_action(instruments, "Assign &SoundFont…", "", self.assign_instrument)
             self.menu_action(instruments, "&VST3 instruments…", "", self.open_vst3)
@@ -150,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             render = self.menuBar().addMenu("&Audio")
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
+            self.section_export_action = self.menu_action(render, "Export &section WAV...", "", self.export_section)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
@@ -434,6 +436,43 @@ def main(argv: list[str] | None = None) -> int:
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
 
+        def edit_sections(self):
+            from tunemoves.desktop.sections import SectionDialog
+
+            generation = self.controller.generation
+
+            def apply(command, revision):
+                if generation != self.controller.generation:
+                    self.status("The score changed. Reopen Arrangement sections.", ok=False)
+                    return False
+                return self.edit(command, revision)
+
+            SectionDialog(self, lambda: self.controller.project, apply).exec()
+
+        def export_section(self):
+            from tunemoves.core.sections import sections
+
+            if self.job is not None:
+                return
+            items = sections(self.controller.project)
+            if not items:
+                self.status("Create a section in Edit > Arrangement sections first.")
+                return
+            identity = self.active_identity()
+            choices = [f"{item.name}  [{item.start_tick}, {item.end_tick})" for item in items]
+            picked, accepted = QInputDialog.getItem(self, "Export section", "Choose a named section:",
+                                                     choices, 0, False)
+            if not accepted:
+                return
+            item = items[choices.index(picked)]
+            name, _ = QFileDialog.getSaveFileName(self, "Export section as a new WAV", "section.wav",
+                                                   "Stereo PCM WAV (*.wav)")
+            if name and identity == self.active_identity():
+                path = Path(name)
+                if path.suffix.lower() != ".wav":
+                    path = path.with_name(path.name + ".wav")
+                self.start_render(path, overwrite=False, audition=False, announce=True, section_id=item.id)
+
         def render_spatial_preview(self):
             self.render_preview(spatial_format="spatial-stereo")
 
@@ -478,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
-                           self.transcribe_action):
+                           self.transcribe_action, self.section_export_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -667,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
                 self.status(f"Take placed on a new track. Undo is available. Receipt: {result.receipt}")
 
         def start_render(self, destination, overwrite, *, spatial_format=None, audition=True,
-                         announce=False):
+                         announce=False, section_id=None):
             if self.job is not None:
                 self.status("An audio job is already running. Cancel it or wait for completion.", ok=False)
                 return
@@ -686,7 +725,8 @@ def main(argv: list[str] | None = None) -> int:
             self.job = self.pool.submit(render_project, project, destination,
                                         sample_rate=project.sample_rate, tail_seconds=2.0,
                                         overwrite=overwrite, cancelled=self.cancelled.is_set,
-                                        spatial_format=spatial_format)
+                                        spatial_format=spatial_format,
+                                        **({"section_id": section_id} if section_id else {}))
             self.update_job_actions()
             self.status("Rendering assigned instruments in the background…")
             self.timer.start()
@@ -732,7 +772,8 @@ def main(argv: list[str] | None = None) -> int:
             project = self.controller.project
             if not self.job_audition:
                 warning = f" {result.clipped_samples} samples clipped." if result.clipped_samples else ""
-                self.status(f"Spatial export: {result.path} • receipt: {result.receipt_path}.{warning}")
+                label = "Section export" if getattr(result, "section_range", None) else "Spatial export"
+                self.status(f"{label}: {result.path} • receipt: {result.receipt_path}.{warning}")
                 return
             if identity != (project.id, project.revision, self.controller.generation):
                 self.status(f"Earlier revision rendered to {result.path}. Render the current revision to audition it.")

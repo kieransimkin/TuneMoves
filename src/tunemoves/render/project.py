@@ -27,6 +27,7 @@ from tunemoves.core.timing import require_int
 from tunemoves.core.mix_routing import StereoStrip, mix_buses
 from tunemoves.core.arrangement import AudioClip, CLIPS, protect_audio_source, track_clips
 from tunemoves.core.freeze import FrozenTrack
+from tunemoves.core.sections import section_by_id
 from .arrangement import AudioMixer, PlacedClip, placed_clips
 from tunemoves.instruments import InstrumentError, SoundFontInstrument
 from tunemoves.instruments.soundfont import file_sha256
@@ -125,6 +126,7 @@ class ProjectRenderResult:
     audio_clips: tuple[dict, ...] = ()
     spatial: dict | None = None
     stereo_routing: dict | None = None
+    section_range: dict | None = None
 
     @property
     def duration_seconds(self) -> float:
@@ -138,6 +140,8 @@ class ProjectRenderResult:
         result["audio_clips"] = list(self.audio_clips)
         if self.stereo_routing is None:
             result.pop("stereo_routing")
+        if self.section_range is None:
+            result.pop("section_range")
         return result
 
 
@@ -296,15 +300,19 @@ def _render_track(project, track, instrument, mix, *, cache, backend, executable
 
 
 def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
-             frames: int, master_gain_db: float, cancelled, audio_clips=()) -> int:
+             frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None) -> int:
     clipped = 0
     with ExitStack() as stack:
         readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
         audio = AudioMixer(audio_clips, sample_rate, stack, master_gain_db, lambda: _cancel(cancelled))
         writer = stack.enter_context(wave.open(str(destination), "wb"))
-        writer.setparams((2, 2, sample_rate, frames, "NONE", "not compressed"))
+        start, end = window or (0, frames)
+        writer.setparams((2, 2, sample_rate, end - start, "NONE", "not compressed"))
+        for reader in readers:
+            if start:
+                reader.setpos(start)
         gains = [10 ** ((item.gain_db + master_gain_db) / 20) for item in receipts]
-        remaining = frames
+        remaining = end - start
         while remaining:
             _cancel(cancelled)
             count = min(remaining, 8192)
@@ -317,7 +325,7 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
                     raise RenderError("Cached PCM changed or truncated during mixdown.")
                 for index, value in enumerate(values):
                     total[index] += value * gain
-            audio.add_block(total, frames - remaining, count)
+            audio.add_block(total, end - remaining, count)
             output = array("h")
             for value in total:
                 value = round(value)
@@ -338,7 +346,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
                    master_gain_db: float = 0.0,
                    vst_python: str | Path | None = None,
-                   spatial_format: str | None = None) -> ProjectRenderResult:
+                   spatial_format: str | None = None,
+                   section_id: str | None = None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -373,6 +382,17 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     cache = Path(cache_dir).expanduser().absolute() if cache_dir is not None else cache_directory() / "renders"
     if destination.resolve().is_relative_to(cache.resolve()):
         raise ValueError("Master output must be outside the track cache directory.")
+    window = None
+    section_range = None
+    if section_id is not None:
+        if spatial_format is not None:
+            raise ValueError("Section export supports stereo WAV only, not spatial or ADM interchange.")
+        section = section_by_id(project, section_id)
+        first, last = section.sample_range(project, sample_rate)
+        if not 0 <= first < last <= project.duration_samples(sample_rate):
+            raise ValueError("The section must cover at least one sample and end inside authored project audio.")
+        window = (first, last)
+        section_range = {**section.to_dict(), "start_sample": first, "end_sample": last}
     mixes = [TrackMix.from_track(track) for track in project.tracks]
     buses = mix_buses(project)
     strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
@@ -476,10 +496,13 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                     from .mix_routing import mix_stereo
 
                     clipped = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
-                                         frames, master_gain_db, lambda: _cancel(cancelled))
+                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window)
                 else:
-                    clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
-                _validate_wave(master, sample_rate)
+                    clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
+                                       clips, window=window)
+                expected_frames = window[1] - window[0] if window else frames
+                if _validate_wave(master, sample_rate) != (expected_frames, 2):
+                    raise RenderError("The rendered stereo WAV does not match the requested frame count.")
             else:
                 from .spatial import render_spatial
                 clipped, channels, spatial = render_spatial(
@@ -490,13 +513,15 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                 raise RenderError("Cached PCM changed during mixdown. Retry to rebuild the affected entry.")
             digest = file_sha256(master)
             receipt_path = destination.with_name(destination.name + f".{uuid4().hex}.render.json")
-            result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, channels,
+            result = ProjectRenderResult(destination, receipt_path, sample_rate,
+                        window[1] - window[0] if window else frames, channels,
                         backend_name, not clips and all(item.cache_hit for item in receipts), tuple(receipts),
                         clipped, digest, project.id, project.revision, tail_seconds,
                         tuple(item.receipt() for item in clips), spatial,
                         {"buses": [bus.to_dict() for bus in buses.values()],
                          "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
-                         "automation_interpolation": "linear amplitude in output samples"} if routed else None)
+                         "automation_interpolation": "linear amplitude in output samples"} if routed else None,
+                        section_range)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,

@@ -117,6 +117,18 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
+    render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
+    section_list = commands.add_parser("section-list", help="List the named arrangement sections")
+    section_list.add_argument("project", type=Path)
+    section_set = commands.add_parser("section-set", help="Add or update a named arrangement section")
+    section_remove = commands.add_parser("section-remove", help="Remove a section without changing notes or audio")
+    for section in (section_set, section_remove):
+        section.add_argument("project", type=Path)
+        section.add_argument("--id", required=section is section_remove, help="Existing section UUID")
+        section.add_argument("--output", "-o", required=True, type=Path, help="New project file")
+    section_set.add_argument("--name", required=True)
+    section_set.add_argument("--start-tick", type=int, required=True)
+    section_set.add_argument("--end-tick", type=int, required=True)
     freeze = commands.add_parser("freeze-track", help="Render a reversible pre-fader instrument print")
     thaw = commands.add_parser("thaw-track", help="Restore an instrument without deleting its print")
     relocate = commands.add_parser("relink-frozen", help="Relink a byte-identical frozen WAV")
@@ -382,11 +394,28 @@ def main(argv: list[str] | None = None) -> int:
             if args.output.exists() and not args.force:
                 raise FileExistsError(args.output)
             print(write_json_atomic(args.output, project_snapshot(load_project(args.project))))
+        elif args.command in {"section-list", "section-set", "section-remove"}:
+            from .core.commands import ProjectSession
+            from .core.sections import sections
+
+            project = load_project(args.project)
+            result = {}
+            if args.command == "section-set":
+                command = {"type": "set_section", "name": args.name, "start_tick": args.start_tick,
+                           "end_tick": args.end_tick, **({"section_id": args.id} if args.id else {})}
+            elif args.command == "section-remove":
+                command = {"type": "remove_section", "section_id": args.id}
+            if args.command != "section-list":
+                project = ProjectSession(project).apply(command, expected_revision=project.revision)
+                result["project"] = str(save_project(project, args.output))
+            _output({**result, "sections": [item.to_dict() for item in sections(project)]})
         elif args.command == "render":
             from .integrations.vibeflow import run_render
 
             project = load_project(args.project)
             if args.soundfont is not None:
+                if args.section is not None:
+                    raise ValueError("Section export requires assigned-track rendering; omit --soundfont.")
                 from .core.freeze import FROZEN
                 from .core.mix_routing import StereoStrip
 
@@ -413,7 +442,8 @@ def main(argv: list[str] | None = None) -> int:
                                         executable=args.fluidsynth, sample_rate=args.sample_rate,
                                         tail_seconds=args.tail, timeout_seconds=args.timeout,
                                         overwrite=args.force, vst_python=args.vst_python,
-                                        spatial_format=args.spatial, master_gain_db=args.master_gain_db)
+                                        spatial_format=args.spatial, master_gain_db=args.master_gain_db,
+                                        **({"section_id": args.section} if args.section is not None else {}))
                 _output(result.to_dict())
         elif args.command in {"freeze-track", "thaw-track", "relink-frozen"}:
             from .core.commands import ProjectSession

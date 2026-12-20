@@ -325,6 +325,8 @@ def test_deep_windows_worker_uses_short_owned_cwd(tmp_path, monkeypatch):
         seen.append(Path(cwd))
         assert Path(cwd).is_relative_to(parent)
         assert len(str(cwd)) < 248 and cwd != deep
+        assert all(options["env"][key] == str(cwd)
+                   for key in ("TEMP", "TMP", "TMPDIR", "TUNEMOVES_TEMP_ROOT"))
         assert Path(argv[2]).parent == Path(argv[3]).parent == deep
         Path(argv[3]).write_text('{"verified": true}', encoding="utf-8")
         return SimpleNamespace(returncode=0, output_tail="")

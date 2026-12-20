@@ -21,11 +21,17 @@ export interface ProjectLane {
   audio_clips?: AudioClipBlock[];
   mixer: { gain_db: number; mute: boolean; solo: boolean };
 }
+export interface ProjectSection {
+  id: string; name: string; start: number; end: number;
+  start_tick: number; end_tick: number; start_sample: number; end_sample: number;
+  sample_rate: number; playable: boolean;
+}
 export interface ProjectSnapshot {
   schema_version: 1; project_id: string; revision: number; title: string; session_id?: string;
   duration_seconds: number; ticks_per_beat: number; tempo_changes: TempoChange[];
   editing: { enabled: boolean; can_undo: boolean; can_redo: boolean };
   lanes: ProjectLane[];
+  sections: ProjectSection[];
   grid: { time: number; label?: string; emphasis?: boolean }[];
 }
 function record(value: unknown): Record<string, unknown> {
@@ -149,9 +155,30 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
     if (time > 604800) throw new Error("Grid time exceeds the workspace limit.");
     return { time, ...(marker.label === undefined ? {} : { label: text(marker.label, "grid label") }), ...(marker.emphasis === undefined ? {} : { emphasis: bool(marker.emphasis, "grid emphasis") }) };
   });
+  const sectionIds = new Set<string>();
+  let previousEnd = 0;
+  const sections = array(data.sections ?? [], 256, "arrangement sections").map((entry): ProjectSection => {
+    const item = record(entry);
+    const id = text(item.id, "section ID"), name = text(item.name, "section name");
+    const start = number(item.start, "section start"), end = number(item.end, "section end");
+    const startTick = integer(item.start_tick, "section start tick", 0, 2147483646);
+    const endTick = integer(item.end_tick, "section end tick", startTick + 1, 2147483647);
+    const startSample = integer(item.start_sample, "section start sample");
+    const endSample = integer(item.end_sample, "section end sample", startSample);
+    const sampleRate = integer(item.sample_rate, "section sample rate", 8000, 384000);
+    const playable = bool(item.playable, "section playable");
+    if (!id || !name || name.length > 160 || sectionIds.has(id) || startTick < previousEnd ||
+        end <= start || end > 604800 || playable && (endSample <= startSample || sampleRate > 96000)) {
+      throw new Error("Invalid arrangement section.");
+    }
+    previousEnd = endTick;
+    sectionIds.add(id);
+    return { id, name, start, end, start_tick: startTick, end_tick: endTick, start_sample: startSample,
+      end_sample: endSample, sample_rate: sampleRate, playable };
+  });
   return { schema_version: 1, project_id: projectId, revision, title: text(data.title, "title"), duration_seconds: duration,
     ...(sessionId === undefined ? {} : { session_id: sessionId }),
-    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid };
+    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections };
 }
 function demoLane(id: string, title: string, pitches: number[], spacing: number): ProjectLane {
   return { id, title, kind: "midi", instrument: null, mixer: { gain_db: 0, mute: false, solo: false }, content: { type: "notes", items: pitches.map((value, index) => ({ id: `note:${index * 2}:${index * 2 + 1}`, start: index * spacing,
@@ -161,6 +188,7 @@ function demoLane(id: string, title: string, pitches: number[], spacing: number)
 export const demo: ProjectSnapshot = {
   schema_version: 1, project_id: "browser-original-demo", revision: 0, title: "First phrases", duration_seconds: 8,
   ticks_per_beat: 480, tempo_changes: [{ tick: 0, microseconds_per_beat: 500000 }], editing: { enabled: false, can_undo: false, can_redo: false },
+  sections: [],
   lanes: [demoLane("melody", "Melody", [60, 63, 67, 70, 67, 63, 62, 67], 1), demoLane("bass", "Bass", [36, 39, 34, 31], 2)],
   grid: Array.from({ length: 17 }, (_, index) => ({ time: index / 2, label: index % 4 === 0 ? String(index / 4 + 1) : "", emphasis: index % 4 === 0 })),
 };

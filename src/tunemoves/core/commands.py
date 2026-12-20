@@ -370,6 +370,10 @@ def _execute(project: Project, command: dict) -> None:
                 )) != original:
                     raise CommandError("A frozen print can only relink to identical audio.")
             track.metadata[FROZEN] = record.to_dict()
+    elif kind in {"set_section", "remove_section"}:
+        from .sections import edit_sections
+
+        edit_sections(project, command)
     elif kind == "apply_note_patch":
         from .note_patch import apply_note_patch
 

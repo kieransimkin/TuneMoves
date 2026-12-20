@@ -140,7 +140,13 @@ def worker_request(request, folder, scratch, *, python=None, timeout=60, cancell
         with TemporaryDirectory(prefix="tm-vst-cwd-") as launch_dir:
             if len(str(launch_dir)) >= 248:
                 raise InstrumentError("The Windows VST host needs a shorter TUNEMOVES_TEMP_ROOT.")
-            response = run_process(args, cwd=launch_dir, **options)
+            # A native plugin can also use legacy Win32 APIs for TEMP/TMP.
+            # Keep its private temp files on the short path, not beside the
+            # long absolute protocol paths supplied to the Python worker.
+            short_env = dict(environment)
+            for key in ("TEMP", "TMP", "TMPDIR", "TUNEMOVES_TEMP_ROOT"):
+                short_env[key] = str(launch_dir)
+            response = run_process(args, cwd=launch_dir, **{**options, "env": short_env})
     else:
         response = run_process(args, cwd=folder, **options)
     if response.returncode or not result.is_file():
