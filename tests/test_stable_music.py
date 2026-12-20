@@ -49,6 +49,7 @@ def test_cli_stable_take_uses_existing_cache_and_importable_receipt(
 
     monkeypatch.setattr(local_music, "run_process", worker)
     monkeypatch.setenv("HF_TOKEN", "fixture-only-not-a-credential")
+    monkeypatch.setenv("TUNEMOVES_JOB_DB", str(tmp_path / "jobs.sqlite3"))
     target = tmp_path / "test output"
     assert main(["generate-stable", str(target), "--python", sys.executable,
                  "--model-cache", str(hub_cache), "--model", model, "--prompt", "door",
@@ -56,6 +57,9 @@ def test_cli_stable_take_uses_existing_cache_and_importable_receipt(
     result = json.loads(capsys.readouterr().out)
     assert result["backend"] == "stable-audio-3" and result["model"] == model
     assert inspect_take(target).origin["effective_seed"] == 19
+    assert main(["generation-history", "--no-recover"]) == 0
+    job, = json.loads(capsys.readouterr().out)
+    assert job["id"] == result["job_id"] and job["state"] == "complete"
     assert not list(tmp_path.glob("tm-sa3-*"))
     with pytest.raises(FileExistsError):
         generate_stable_audio(StableAudioRequest("floor"), target, python=Path(sys.executable),

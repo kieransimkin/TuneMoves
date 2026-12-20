@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
                 generation, "&Import last generated take…", "", self.import_last_take
             )
             self.import_last_action.setEnabled(False)
+            self.menu_action(generation, "Generation &history.", "", self.open_generation_history)
             self.cancel_generation_action = self.menu_action(
                 generation, "&Cancel generation", "", self.cancel_render
             )
@@ -287,6 +288,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             if receipt:
                 self.place_receipt(receipt)
+
+        def open_generation_history(self):
+            from tunemoves.desktop.generation_history import GenerationHistoryDialog
+
+            dialog = GenerationHistoryDialog(self)
+            if dialog.exec() and dialog.receipt is not None:
+                self.place_receipt(dialog.receipt)
 
         def import_last_take(self):
             if self.last_take is not None:

@@ -109,6 +109,10 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
+    history = commands.add_parser("generation-history", help="List and recover local generation jobs")
+    history.add_argument("--limit", type=int, default=50)
+    history.add_argument("--offset", type=int, default=0)
+    history.add_argument("--no-recover", action="store_true", help="List without checking interrupted jobs")
     probe = commands.add_parser("probe-local", help="Check local ACE-Step without loading weights")
     probe.add_argument("output", type=Path, help="Prospective new take directory")
     probe.add_argument("--python", type=Path, required=True)
@@ -313,6 +317,11 @@ def main(argv: list[str] | None = None) -> int:
                                         overwrite=args.force, vst_python=args.vst_python,
                                         spatial_format=args.spatial, master_gain_db=args.master_gain_db)
                 _output(result.to_dict())
+        elif args.command == "generation-history":
+            from .integrations.generation_history import default_history
+
+            _output(default_history().recent(limit=args.limit, offset=args.offset,
+                                             recover=not args.no_recover))
         elif args.command == "probe-local":
             from .integrations.local_music import probe_local_music
 

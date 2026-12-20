@@ -127,6 +127,19 @@ def generate_local_music(
 def _run_take(*, output, executable, root, request, backend, model, worker_name,
               timeout, cancelled, env_overrides=None, env_remove=()):
     """Shared isolated renderer and no-overwrite receipt publication boundary."""
+    from .generation_history import default_history
+
+    if cancelled is not None and cancelled():
+        raise ProcessCancelled("Local generation cancelled before starting.")
+    with default_history().record(output, backend=backend, model=model) as job_id:
+        return _render_take(output=output, executable=executable, root=root, request=request,
+                            backend=backend, model=model, worker_name=worker_name, timeout=timeout,
+                            cancelled=cancelled, env_overrides=env_overrides, env_remove=env_remove,
+                            job_id=job_id)
+
+
+def _render_take(*, output, executable, root, request, backend, model, worker_name,
+                 timeout, cancelled, env_overrides, env_remove, job_id):
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"Choose a new take directory: {output}")
     if cancelled is not None and cancelled():
@@ -164,6 +177,7 @@ def _run_take(*, output, executable, root, request, backend, model, worker_name,
             raise ProcessCancelled("Local generation cancelled before publication.")
         receipt = {
             "schema_version": 1,
+            "job_id": job_id,
             "backend": backend,
             "model": model,
             "request": request,

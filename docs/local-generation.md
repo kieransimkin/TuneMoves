@@ -37,7 +37,7 @@ Use **File → Import generated take** on desktop, or `import-take` as above.
 TuneMoves verifies the sibling WAV against the receipt, then places the full
 take on a new audio track in one undoable edit. The fixed-time block appears
 on the shared timeline; its start follows the project tempo map. Use the
-desktop renderer to audition it. Clip dragging and beat alignment are not
+desktop renderer to audition it. Clip dragging and source trimming are available; automatic beat alignment is not
 implemented. Model, reported seed, runtime version and the two hashes are
 saved; prompts and lyrics remain in the separate private receipt. CLI import
 always writes a project copy. Audio is referenced, not moved or overwritten.
@@ -62,6 +62,33 @@ you opt into placement, the result gets one undoable track only when its
 original project and revision are still active. An edited or reopened project
 keeps the result on disk without inserting it. Use **Generate → Import last
 generated take** to place that result after review.
+
+## Generation history and recovery
+
+Use **Generate → Generation history** to find local takes after restarting.
+Select a completed job and choose **Import selected take**; TuneMoves verifies
+the job ID and the WAV in its original output folder before offering to place
+it. Recovering or viewing history never edits a project or launches a model.
+The equivalent headless overview is:
+
+```powershell
+tunemoves generation-history
+tunemoves generation-history --no-recover --limit 20
+```
+
+A local SQLite ledger stores the model, output directory, timestamps and job
+state, not prompts, lyrics, credentials or raw worker output. The existing
+take receipt is still private and retains the prompt. An OS-owned lock keeps
+an active job from being marked interrupted by another TuneMoves process.
+After a crash, history marks a job complete only if its own receipt and
+complete WAV verify; a partial folder or unrelated receipt is not recovered.
+Interrupted jobs are never silently retried. Submit a fresh job into a new
+folder; the old folder and anything it contains are left untouched. Older
+takes can still be imported directly from their receipts.
+
+The database defaults to the current user's TuneMoves state directory;
+set `TUNEMOVES_JOB_DB` to an explicit local file to put it elsewhere. Keep the
+database on local storage, not a network share or synced working directory.
 
 ## Stable Audio 3 Small
 

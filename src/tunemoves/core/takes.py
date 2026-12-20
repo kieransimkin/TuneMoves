@@ -64,6 +64,7 @@ class VerifiedTake:
     asset: AudioAsset
     origin: dict
     label: str
+    job_id: str | None = None
 
     def import_command(self, start_tick: int = 0, *, name: str | None = None) -> dict:
         tick = require_int(start_tick, "take start tick", 0, 2**53 - 1)
@@ -116,4 +117,7 @@ def inspect_take(location: str | Path) -> VerifiedTake:
         "runtime_version": worker.get("runtime_version"),
     })
     label = receipt.parent.resolve().name.strip()[:512]
-    return VerifiedTake(asset, origin, label or "Generated take")
+    job_id = data.get("job_id")
+    if job_id is not None and (not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id)):
+        raise ValueError("Invalid local generation job ID.")
+    return VerifiedTake(asset, origin, label or "Generated take", job_id)

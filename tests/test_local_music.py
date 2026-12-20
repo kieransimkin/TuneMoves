@@ -40,6 +40,7 @@ receipt.write_text(json.dumps({"model": "acestep-v15-turbo", "effective_seed": s
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("TUNEMOVES_JOB_DB", str(tmp_path / "jobs.sqlite3"))
     root = tmp_path / "ACE installation"
     for name in local_music.REQUIRED_CHECKPOINTS:
         d = root / "checkpoints" / name
@@ -71,6 +72,9 @@ def test_cli_generate_then_import_without_changing_source(runtime, tmp_path, cap
     assert saved["request"]["lyrics"] == "Écoute"
     assert saved["worker"]["effective_seed"] == 7
     assert saved["audio"]["frames"] == 200
+    assert main(["generation-history", "--no-recover"]) == 0
+    job, = json.loads(capsys.readouterr().out)
+    assert job["id"] == saved["job_id"] and job["state"] == "complete"
     mixed = tmp_path / "mix.tunemoves.json"
     assert main(["import-audio", str(project), payload["path"], "--start-tick", "480",
                  "--output", str(mixed)]) == 0
@@ -93,6 +97,9 @@ def test_model_failure_invalid_audio_and_timeout_publish_nothing(runtime, tmp_pa
         generate_local_music(MusicRequest(caption), target, timeout=.5 if caption == "stall" else 10,
                              **runtime)
     assert not target.exists() and not list(tmp_path.glob("tm-ace-*"))
+    from tunemoves.integrations.generation_history import default_history
+    failed, = default_history().recent()
+    assert failed["state"] == "failed" and "CUDA" not in failed["detail"]
 
 
 def test_cancelled_and_missing_weights_are_safe(runtime, tmp_path):

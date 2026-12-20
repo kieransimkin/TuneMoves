@@ -44,7 +44,8 @@ after the instrument, shared-timeline and dependency integration proofs.
 Implemented source-hashed PCM16 WAV assets, clip placement, source trims,
 linear fades/overlap, gain, relinking, audio-only and mixed master rendering.
 The [arrangement guide](arrangement.md) describes the CLI and current scope.
-Clip UI, production resampling, automation, pan, effects/bus routing, freeze and
+Desktop clip editing, drag/trim, and audio-track moves are implemented. Production
+resampling, automation, pan, effects/bus routing, freeze and
 native-device gates remain open; this increment does not close Phase 2.
 
 ## Spatial audio / Atmos extension
@@ -72,7 +73,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 7. Integrate Stemlab's actual supported analysis interface and review/apply flow.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
-   installed weights, then add VibeFlow completion events and controlled editing.
+   installed weights. VibeFlow completion, take editing and the restart-safe
+   generation history are implemented; live Stable Audio, typed symbolic model
+   edits and broader recovery/qualification gates remain open.
 
 The detailed roadmap retains live MIDI as Phase 3, but independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
