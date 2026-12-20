@@ -31,6 +31,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.
+- Render readiness: desktop and CLI check audible sources, frozen prints, instrument
+  files and known stereo render limits without executing the instruments.
 - Mix stem export: desktop and CLI print aligned stereo float contributions
   from direct tracks and group/return buses, with the reference PCM master
   from the same pass. Full-mix and named-section exports are verified on

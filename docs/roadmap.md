@@ -85,6 +85,12 @@ Dolby Atmos delivery. Test reference renderer interchange and physical speaker
 routing separately from offline PCM unit tests. The desktop panner now edits
 per-track tick keyframes and exports offline PCM without replacing the audition.
 
+## Render readiness
+
+[Project render checks](render-check.md) identify missing sources and other
+known stereo export blockers before rendering. This improves Phase 6 handoff
+and does not qualify device drivers or native instruments by itself.
+
 ## Next concrete work
 
 1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,

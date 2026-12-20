@@ -118,6 +118,16 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
+    check = commands.add_parser("render-check", help="Check stereo render readiness without launching instruments")
+    check.add_argument("project", type=Path)
+    check.add_argument("--output", type=Path, help="Check this prospective WAV destination without writing it")
+    check.add_argument("--force", action="store_true", help="Allow an existing non-source WAV in the check")
+    check.add_argument("--sample-rate", type=int, choices=(44100, 48000, 88200, 96000), default=48000)
+    check.add_argument("--tail", type=float, default=2.0)
+    check.add_argument("--section")
+    check.add_argument("--cache-dir", type=Path)
+    check.add_argument("--fluidsynth", type=Path)
+    check.add_argument("--vst-python", type=Path)
     stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
     stems.add_argument("project", type=Path)
     stems.add_argument("directory", type=Path, help="New folder in an existing directory")
@@ -454,6 +464,16 @@ def main(argv: list[str] | None = None) -> int:
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))
             _output({**result, "sections": [item.to_dict() for item in sections(project)]})
+        elif args.command == "render-check":
+            from .render.preflight import inspect_render
+
+            result = inspect_render(
+                load_project(args.project), sample_rate=args.sample_rate, tail_seconds=args.tail,
+                section_id=args.section, destination=args.output, cache_dir=args.cache_dir,
+                executable=args.fluidsynth, vst_python=args.vst_python, overwrite=args.force,
+            )
+            _output(result.to_dict())
+            return 0 if result.ready else 2
         elif args.command == "export-stems":
             from .integrations.vibeflow import run_render
             from .render.stems import export_mix_stems

@@ -118,12 +118,16 @@ def discover_plugins(roots=None):
     return sorted(found)
 
 
+def worker_interpreter(python=None):
+    return Path(python or os.environ.get('TUNEMOVES_VST_PYTHON') or sys.executable).expanduser().absolute()
+
+
 def worker_request(request, folder, scratch, *, python=None, timeout=60, cancelled=None):
     folder = Path(folder)
     job = folder / 'job.json'
     result = folder / 'result.json'
     job.write_text(json.dumps(request, allow_nan=False), encoding='utf-8')
-    interpreter = Path(python or os.environ.get('TUNEMOVES_VST_PYTHON') or sys.executable).expanduser().absolute()
+    interpreter = worker_interpreter(python)
     environment = scratch.environment()
     # The desktop and native host can use different CPython ABIs. Never let
     # the application's import paths or user site shadow the VST host's wheels.

@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-20 - Render readiness
+
+- Read-only checks use the renderer's audible track selection and sample clock.
+- Keep readiness separate from executing plugins, probing hardware or claiming
+  successful exports; expose dependency and filesystem checks with their limits.
+
 ## 2026-12-20 - Audio clip editing
 
 - Link crossfades by clip identity on the same track. Evaluate the current

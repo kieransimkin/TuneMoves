@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - stereo render readiness
+
+- Check sources, frozen prints, instrument files and basic output constraints
+  from the desktop or CLI without running a render.
+
 ## Unreleased - clip splits and crossfades
 
 - Add reversible clip splitting and linked linear/equal-power crossfades

@@ -13,6 +13,9 @@ from tunemoves.platform.temporary import TemporaryDirectory
 from .fluidsynth import RenderError, _publish, _validate_wave
 
 
+MAX_VST_FRAMES = 32 * 1024 * 1024
+
+
 def performance_events(project, track, sample_rate, frames):
     """Use the canonical PPQ tempo map; retain MIDI expression and release controllers."""
     events = []
@@ -41,7 +44,7 @@ def render_track(project, track, instrument, mix, *, cache, frames, sample_rate,
                  tail_seconds, timeout_seconds, cancelled, python=None):
     from .project import TrackRenderReceipt, _cancel, _digest, RENDER_SCHEMA
 
-    if frames > 32 * 1024 * 1024:
+    if frames > MAX_VST_FRAMES:
         raise RenderError('VST3 render exceeds the current bounded-buffer limit.')
     instrument.validate_asset()
     events = performance_events(project, track, sample_rate, frames)

@@ -145,6 +145,14 @@ class ProjectRenderResult:
         return result
 
 
+def _guard_soundfont_channels(track):
+    source_channels = {event.message.get("channel", 0) for event in track.events
+                       if not event.is_meta and event.message["type"] in CHANNEL_MESSAGES}
+    if len(source_channels) > 1:
+        raise InstrumentError(f"Track {track.name!r} contains multiple MIDI channels; "
+                              "split this track by MIDI channel before assigning one instrument.")
+
+
 def _render_projection(project: Project, track: Track, instrument: SoundFontInstrument,
                        tail_seconds: float) -> Project:
     """Preserve channel performance except for the explicitly assigned program.
@@ -154,11 +162,7 @@ def _render_projection(project: Project, track: Track, instrument: SoundFontInst
     SysEx may reset routing or select unrequested presets and is rejected here;
     the original MIDI and the legacy whole-file renderer retain those messages.
     """
-    source_channels = {event.message.get("channel", 0) for event in track.events
-                       if not event.is_meta and event.message["type"] in CHANNEL_MESSAGES}
-    if len(source_channels) > 1:
-        raise InstrumentError(f"Track {track.name!r} contains multiple MIDI channels; "
-                              "split this track by MIDI channel before assigning one instrument.")
+    _guard_soundfont_channels(track)
     channel = instrument.channel
     events = [
         MidiEvent(0, {"type": "control_change", "channel": channel,
@@ -347,6 +351,90 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
     return clipped
 
 
+def _guard_sysex(project):
+    if any(event.message["type"] == "sysex" for track in project.tracks for event in track.events):
+        raise InstrumentError("The project contains SysEx, including possible global instrument resets. "
+                              "Assigned-preset rendering requires an explicitly SysEx-free performance; "
+                              "original MIDI export and the legacy whole-file renderer preserve it.")
+
+
+def _section_window(project, section_id, sample_rate):
+    if section_id is None:
+        return None, None
+    section = section_by_id(project, section_id)
+    first, last = section.sample_range(project, sample_rate)
+    if not 0 <= first < last <= project.duration_samples(sample_rate):
+        raise ValueError("The section must cover at least one sample and end inside authored project audio.")
+    return (first, last), {**section.to_dict(), "start_sample": first, "end_sample": last}
+
+
+def _track_scope(project, strips, buses):
+    """The render and read-only preflight use the same mute/solo/send decisions."""
+    mixes = [TrackMix.from_track(track) for track in project.tracks]
+    any_solo = any(mix.solo for mix in mixes)
+    for track, mix in zip(project.tracks, mixes, strict=True):
+        strip = strips[track.id]
+        bid = strip.bus_id
+        if (bid is not None and buses[bid].mute
+                and not any(send.enabled and not buses[send.bus_id].mute for send in strip.sends)):
+            yield track, mix, None, {"track_id": track.id, "reason": "muted bus", "bus_id": bid}
+            continue
+        if mix.mute or any_solo and not mix.solo:
+            yield track, mix, None, {"track_id": track.id, "reason": "muted" if mix.mute else "not soloed"}
+            continue
+        if CLIPS in track.metadata:
+            if track_clips(track):
+                yield track, mix, "audio", None
+            else:
+                yield track, mix, None, {"track_id": track.id, "reason": "no clips"}
+            continue
+        if FrozenTrack.from_track(track) is not None:
+            yield track, mix, "frozen", None
+            continue
+        if any(not event.is_meta and event.message["type"] == "note_on"
+               and event.message.get("velocity", 64) > 0 for event in track.events):
+            yield track, mix, "instrument", None
+        else:
+            yield track, mix, None, {"track_id": track.id, "reason": "no notes"}
+
+
+def _instrument(track, *, verify_asset=True):
+    try:
+        cls = VST3Instrument if (track.instrument or {}).get("kind") == "vst3" else SoundFontInstrument
+        return cls.from_dict(track.instrument, verify_asset=verify_asset)
+    except InstrumentError as exc:
+        raise type(exc)(f"Track {track.name!r}: {exc}") from exc
+
+
+def _output_identity(project, destination, cache, overwrite):
+    destination = Path(destination).expanduser().absolute()
+    if destination.suffix.lower() != ".wav" or destination.is_symlink():
+        raise ValueError("Choose an ordinary .wav destination, not a symbolic link.")
+    if destination.is_dir() or destination.exists() and not overwrite:
+        raise FileExistsError(f"Render already exists: {destination}. Choose a new file or explicitly allow replacement.")
+    if destination.resolve().is_relative_to(cache.resolve()):
+        raise ValueError("Master output must be outside the track cache directory.")
+    protect_audio_source(project, destination)
+    return destination
+
+
+def _protect_instrument(instrument, destination, cache):
+    path = instrument.path.resolve()
+    if (destination is not None and path == destination.resolve()
+            or isinstance(instrument, VST3Instrument) and instrument.path.is_dir()
+            and (destination is not None and destination.resolve().is_relative_to(path)
+                 or cache.resolve().is_relative_to(path))):
+        raise ValueError("Master output or cache must not replace an input instrument.")
+
+
+def _render_frames(project, sample_rate, tail_seconds, frozen_frames=()):
+    frames = max(project.duration_samples(sample_rate) + round(tail_seconds * sample_rate),
+                 max(frozen_frames, default=0))
+    if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
+        raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
+    return frames
+
+
 def render_project(project: Project, destination: str | Path, *, cache_dir: str | Path | None = None,
                    executable: str | Path | None = None, sample_rate: int = 48_000,
                    tail_seconds: float = 2.0, timeout_seconds: float = 300,
@@ -379,92 +467,39 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
         raise ValueError("Mix stems support stereo WAV only.")
     _cancel(cancelled)
     project = Project.from_dict(project.to_dict())
-    if any(event.message["type"] == "sysex" for track in project.tracks for event in track.events):
-        raise InstrumentError("The project contains SysEx, including possible global instrument resets. "
-                              "Assigned-preset rendering requires an explicitly SysEx-free performance; "
-                              "original MIDI export and the legacy whole-file renderer preserve it.")
-    destination = Path(destination).expanduser().absolute()
-    if destination.suffix.lower() != ".wav" or destination.is_symlink():
-        raise ValueError("Choose an ordinary .wav destination, not a symbolic link.")
-    if destination.exists() and not overwrite:
-        raise FileExistsError(f"Render already exists: {destination}. Use overwrite=True to replace it.")
+    _guard_sysex(project)
     cache = Path(cache_dir).expanduser().absolute() if cache_dir is not None else cache_directory() / "renders"
-    if destination.resolve().is_relative_to(cache.resolve()):
-        raise ValueError("Master output must be outside the track cache directory.")
-    window = None
-    section_range = None
-    if section_id is not None:
-        if spatial_format is not None:
-            raise ValueError("Section export supports stereo WAV only, not spatial or ADM interchange.")
-        section = section_by_id(project, section_id)
-        first, last = section.sample_range(project, sample_rate)
-        if not 0 <= first < last <= project.duration_samples(sample_rate):
-            raise ValueError("The section must cover at least one sample and end inside authored project audio.")
-        window = (first, last)
-        section_range = {**section.to_dict(), "start_sample": first, "end_sample": last}
-    mixes = [TrackMix.from_track(track) for track in project.tracks]
+    destination = _output_identity(project, destination, cache, overwrite)
+    if section_id is not None and spatial_format is not None:
+        raise ValueError("Section export supports stereo WAV only, not spatial or ADM interchange.")
+    window, section_range = _section_window(project, section_id, sample_rate)
     buses = mix_buses(project)
     strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
     routed = any(strip.active for strip in strips.values())
     if routed and spatial_format is not None:
         raise ValueError("Stereo mixer routing, balance, gain automation and inserts require ordinary stereo WAV (including sends). "
                          "Clear the stereo strips before using the spatial renderer.")
-    any_solo = any(mix.solo for mix in mixes)
-    selected = []
-    selected_audio = []
-    selected_frozen = []
-    skipped = []
-    protect_audio_source(project, destination)
-    for track, mix in zip(project.tracks, mixes, strict=True):
-        strip = strips[track.id]
-        bus_id = strip.bus_id
-        if (bus_id is not None and buses[bus_id].mute
-                and not any(send.enabled and not buses[send.bus_id].mute for send in strip.sends)):
-            skipped.append({"track_id": track.id, "reason": "muted bus", "bus_id": bus_id})
-            continue
-        if CLIPS in track.metadata:
-            if not mix.mute and (not any_solo or mix.solo) and track_clips(track):
-                selected_audio.append((track, mix))
-            else:
-                skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else
-                                "not soloed" if any_solo and not mix.solo else "no clips"})
-            continue
-        freeze = FrozenTrack.from_track(track)
-        if freeze is not None:
-            if not mix.mute and (not any_solo or mix.solo):
-                freeze.check_for_render(project, track, sample_rate)
-                asset = freeze.asset
-                clip = AudioClip(asset.id, asset.id, 0, 0, asset.frames, label="Frozen instrument")
-                selected_frozen.append((PlacedClip(track.id, asset, clip, 0, asset.frames, mix.gain_db), freeze))
-            else:
-                skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else "not soloed"})
-            continue
-        has_notes = any(not event.is_meta and event.message["type"] == "note_on"
-                        and event.message.get("velocity", 64) > 0 for event in track.events)
-        if mix.mute or any_solo and not mix.solo or not has_notes:
-            skipped.append({"track_id": track.id, "reason": "muted" if mix.mute else
-                            "not soloed" if any_solo and not mix.solo else "no notes"})
-            continue
-        try:
-            instrument = (VST3Instrument.from_dict(track.instrument)
-                          if (track.instrument or {}).get("kind") == "vst3"
-                          else SoundFontInstrument.from_dict(track.instrument))
-        except InstrumentError as exc:
-            raise type(exc)(f"Track {track.name!r}: {exc}") from exc
-        if (instrument.path.resolve() == destination.resolve()
-                or isinstance(instrument, VST3Instrument) and instrument.path.is_dir()
-                and (destination.resolve().is_relative_to(instrument.path.resolve())
-                     or cache.resolve().is_relative_to(instrument.path.resolve()))):
-            raise ValueError("Master output must not replace an input instrument.")
-        selected.append((track, instrument, mix))
+    selected, selected_audio, selected_frozen, skipped = [], [], [], []
+    for track, mix, kind, skip in _track_scope(project, strips, buses):
+        if skip is not None:
+            skipped.append(skip)
+        elif kind == "audio":
+            selected_audio.append((track, mix))
+        elif kind == "frozen":
+            freeze = FrozenTrack.from_track(track)
+            freeze.check_for_render(project, track, sample_rate)
+            asset = freeze.asset
+            clip = AudioClip(asset.id, asset.id, 0, 0, asset.frames, label="Frozen instrument")
+            selected_frozen.append((PlacedClip(track.id, asset, clip, 0, asset.frames, mix.gain_db), freeze))
+        else:
+            instrument = _instrument(track)
+            _protect_instrument(instrument, destination, cache)
+            selected.append((track, instrument, mix))
     if not selected and not selected_audio and not selected_frozen:
         raise ValueError("No audible note tracks or audio clips: check instruments, notes, mute and solo.")
     clips = placed_clips(project, selected_audio, sample_rate)
     clips.extend(placed for placed, _ in selected_frozen)
-    frames = max(project.duration_samples(sample_rate) + round(tail_seconds * sample_rate),
-                 max((placed.end for placed, _ in selected_frozen), default=0))
-    if not 1 <= frames <= (0xFFFFFFFF - 44) // 4:
-        raise ValueError("Render duration must fit a non-empty standard PCM WAV.")
+    frames = _render_frames(project, sample_rate, tail_seconds, (placed.end for placed, _ in selected_frozen))
     if _stems is not None:
         active = {track.id for track, _, _ in selected} | {clip.track_id for clip in clips}
         direct = [("track", t.id, t.name) for t in project.tracks if t.id in active and strips[t.id].bus_id is None]
@@ -473,10 +508,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
         returns = [("bus", bid, bus.name) for bid, bus in buses.items() if bid in bus_ids and not bus.mute]
         first, last = window or (0, frames)
         _stems.prepare((*direct, *returns), sample_rate, last - first)
+    if cache.is_symlink() or cache.is_junction():
+        raise ValueError("Render cache must be an ordinary directory, not a link or junction.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
-    if cache.is_symlink():
-        raise ValueError("Render cache must be an ordinary directory, not a symbolic link.")
     scratch = TemporaryDirectory(dir=destination.parent, prefix="tm-master-")
     prepared_receipt = None
     published = False
