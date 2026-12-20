@@ -12,16 +12,20 @@ def _backend():
     return mido.Backend("mido.backends.rtmidi")
 
 
+def list_inputs() -> list[str]:
+    return _backend().get_input_names()
+
+
 def list_ports() -> dict[str, list[str]]:
     backend = _backend()
     return {"inputs": backend.get_input_names(), "outputs": backend.get_output_names()}
 
 
-def open_input(name: str):
+def open_input(name: str, *, callback=None):
     """Return a context-managed Mido input; consumer owns polling and close."""
     if not name:
         raise ValueError("Choose an explicit MIDI input name")
-    return _backend().open_input(name)
+    return _backend().open_input(name, callback=callback)
 
 
 def open_output(name: str):

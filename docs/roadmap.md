@@ -80,7 +80,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
    generation history are implemented; live Stable Audio, typed symbolic model
    edits and broader recovery/qualification gates remain open.
 
-The detailed roadmap retains live MIDI as Phase 3, but independent adapter work
+Phase 3 now includes bounded, explicitly armed MIDI input capture into an
+undoable editable take. Monitor output, recording audio, device transport and
+sustained hardware qualification are still open. Independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
 rather than phase numbers alone, determine release order.
 

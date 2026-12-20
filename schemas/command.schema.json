@@ -4,6 +4,27 @@
   "title": "TuneMoves musical session command",
   "$comment": "The host supplies expected_revision separately and also checks project_id. Commands are atomic; note references are track-scoped raw-event index pairs from that revision. Cross-field constraints and referenced tracks/notes are validated by ProjectSession. Unknown keys are rejected.",
   "oneOf": [
+    {"type": "object", "additionalProperties": false, "required": ["type", "track"], "properties": {
+      "type": {"const": "import_recorded_midi"},
+      "track": {"type": "object", "additionalProperties": false,
+        "required": ["id", "name", "events", "instrument", "metadata"], "properties": {
+          "id": {"$ref": "#/$defs/track_id"}, "name": {"$ref": "#/$defs/name"},
+          "instrument": {"type": "null"},
+          "events": {"type": "array", "minItems": 1, "maxItems": 100032, "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["tick", "message", "is_meta"], "properties": {
+              "tick": {"$ref": "#/$defs/tick"}, "is_meta": {"const": false},
+              "message": {"type": "object", "required": ["type", "channel"], "properties": {
+                "type": {"enum": ["note_on", "note_off", "control_change", "program_change",
+                                  "polytouch", "aftertouch", "pitchwheel"]},
+                "channel": {"type": "integer", "minimum": 0, "maximum": 15}
+              }}
+            }
+          }},
+          "metadata": {"type": "object", "required": ["midi_capture"], "additionalProperties": false,
+                       "properties": {"midi_capture": {"type": "object"}}}
+        }}
+    }},
     {"type": "object", "additionalProperties": false, "required": ["type", "name"], "properties": {
       "type": {"const": "add_mix_bus"}, "name": {"type": "string", "minLength": 1, "maxLength": 128},
       "bus_id": {"$ref": "#/$defs/track_id"}

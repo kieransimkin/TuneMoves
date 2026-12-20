@@ -156,6 +156,13 @@ def _parser() -> argparse.ArgumentParser:
     stemlab.add_argument("output", type=Path)
     stemlab.add_argument("--python", type=Path)
     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
+    record = commands.add_parser("record-midi", help="Record one selected MIDI input into a new project copy")
+    record.add_argument("project", type=Path)
+    record.add_argument("--input", required=True)
+    record.add_argument("--seconds", type=float, required=True)
+    record.add_argument("--start-tick", type=int, default=0)
+    record.add_argument("--name", default="Recorded MIDI take")
+    record.add_argument("--output", "-o", type=Path, required=True)
     commands.add_parser("midi-ports", help="Enumerate native MIDI ports (optional midi-devices extra)")
     commands.add_parser("providers", help="List installed FlowProviders music/audio capability records")
     gui = commands.add_parser("gui", help="Open the optional desktop workspace")
@@ -394,6 +401,26 @@ def main(argv: list[str] | None = None) -> int:
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
                 args.source, args.output, profile=args.profile), "executed": False})
+        elif args.command == "record-midi":
+            from .core.arrangement import protect_audio_source
+            from .core.commands import ProjectSession
+            from .core.timing import require_int
+            from .midi.recording import CaptureBuffer, record_live, take_track
+
+            if args.project.resolve() == args.output.resolve() or args.output.exists() or args.output.is_symlink():
+                raise ValueError("Choose a new output project; recording does not overwrite files.")
+            project = load_project(args.project)
+            protect_audio_source(project, args.output)
+            require_int(args.start_tick, "recording start tick", 0, 2**53 - 1)
+            if not 1 <= len(args.name.strip()) <= 128:
+                raise ValueError("Choose a take name of 1–128 characters.")
+            take = record_live(args.input, CaptureBuffer(seconds=args.seconds))
+            session = ProjectSession(project)
+            track = take_track(project, take, name=args.name.strip(), start_tick=args.start_tick)
+            result = session.apply({"type": "import_recorded_midi", "track": track.to_dict()},
+                                   expected_revision=project.revision)
+            _output({"project": str(save_project(result, args.output)),
+                     "events": len(track.events), "stop_reason": take.reason})
         elif args.command == "midi-ports":
             from .midi.devices import list_ports
             _output(list_ports())

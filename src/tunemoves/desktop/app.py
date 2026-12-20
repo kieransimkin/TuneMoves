@@ -162,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
                 render, "Export spatial &WAV…", "", self.export_spatial
             )
 
+            self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
+
             generation = self.menuBar().addMenu("&Generate")
             self.generate_action = self.menu_action(
                 generation, "&Generate local audio…", "", self.open_generation
@@ -464,6 +466,20 @@ def main(argv: list[str] | None = None) -> int:
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
+
+        def record_midi(self):
+            from tunemoves.desktop.midi_record import MidiRecordDialog
+
+            project, generation = self.controller.project, self.controller.generation
+            dialog = MidiRecordDialog(
+                self, project, can_insert=lambda: self.controller.generation == generation
+                and self.controller.session.revision == project.revision,
+            )
+            if dialog.exec() and dialog.command is not None:
+                if self.controller.generation != generation:
+                    self.fail("The project changed during recording. The take was not inserted.")
+                    return
+                self.edit(dialog.command, expected_revision=project.revision)
 
         def open_generation(self):
             from tunemoves.desktop.generation_dialog import GenerationDialog

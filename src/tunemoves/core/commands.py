@@ -326,6 +326,18 @@ def _execute(project: Project, command: dict) -> None:
     if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
+    elif kind == "import_recorded_midi":
+        from tunemoves.midi.recording import MAX_EVENTS, _CHANNEL
+
+        _shape(command, {"type", "track"})
+        track = Track.from_dict(command["track"])
+        if (track.instrument is not None or set(track.metadata) != {"midi_capture"}
+                or not 1 <= len(track.events) <= MAX_EVENTS * 2 + 32
+                or any(event.is_meta or event.message["type"] not in _CHANNEL for event in track.events)):
+            raise CommandError("A recorded take must contain only channel MIDI in a new unassigned track.")
+        if any(row.id == track.id for row in project.tracks):
+            raise CommandError("Recorded MIDI must use a unique new track.")
+        project.tracks.append(track)
     elif kind in {"add_mix_bus", "set_mix_bus", "remove_mix_bus"}:
         from .mix_routing import apply_bus
 

@@ -157,8 +157,10 @@ performed on the intended workstation; fixture-process tests do not certify
 the quality or compatibility of a real instrument.
 
 For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
-`uv run --locked --extra midi-devices tunemoves midi-ports`. Input/output helpers
-are in `tunemoves.midi.devices`; there is no realtime sequencer in this scaffold.
+`uv run --locked --extra midi-devices tunemoves midi-ports`. To use the desktop
+recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
+Record MIDI take**. See [MIDI recording](docs/midi-recording.md). Live monitoring,
+device-clock playback and audio recording are not part of this capture path.
 
 ## Local AI generation
 
