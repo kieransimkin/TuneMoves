@@ -35,7 +35,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   tick keyframes, audition spatial stereo and export offline spatial PCM.
 - Local AI backends: CLI adapter for one ACE-Step 1.5 Turbo take in a separately
   installed environment, with bounded execution, validated WAV and a take
-  receipt. Checkpoint-backed Dragon performance remains unqualified. No models
+  receipt. A ten-second ACE-Step CUDA take was verified on Dragon. Stable Audio
+  3 Small supports fixture-tested music/SFX takes; live qualification is pending. No models
   are bundled and no hosted fallback is provided. Desktop and CLI verify take
   receipts before placing each take on a new audio track. Read-only clip blocks
   use the canonical timeline; only compact provenance is stored in the project.

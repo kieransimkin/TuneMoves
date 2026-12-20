@@ -114,6 +114,17 @@ def _parser() -> argparse.ArgumentParser:
     probe.add_argument("--python", type=Path, required=True)
     probe.add_argument("--ace-root", type=Path, required=True)
     probe.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    stable = commands.add_parser("generate-stable", help="Generate local Stable Audio 3 music or SFX")
+    stable.add_argument("output", type=Path, help="New take directory")
+    stable.add_argument("--python", type=Path, required=True, help="Stable Audio environment Python")
+    stable.add_argument("--model-cache", type=Path, required=True, help="Existing Hugging Face Hub cache")
+    stable.add_argument("--model", choices=("small-music", "small-sfx"), default="small-sfx")
+    stable.add_argument("--prompt", required=True)
+    stable.add_argument("--seconds", type=int, default=8)
+    stable.add_argument("--steps", type=int, default=8)
+    stable.add_argument("--seed", type=int, default=42)
+    stable.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    stable.add_argument("--timeout", type=float, default=900)
     local = commands.add_parser("generate-local", help="Generate one local ACE-Step music take")
     local.add_argument("output", type=Path, help="New take directory")
     local.add_argument("--python", type=Path, required=True, help="ACE-Step environment Python")
@@ -307,6 +318,13 @@ def main(argv: list[str] | None = None) -> int:
                                        output=args.output, device=args.device)
             _output(result)
             return 0 if result["preflight_passed"] else 2
+        elif args.command == "generate-stable":
+            from .integrations.stable_music import StableAudioRequest, generate_stable_audio
+
+            request = StableAudioRequest(args.prompt, args.model, args.seconds, args.steps,
+                                         args.seed, args.device)
+            _output(generate_stable_audio(request, args.output, python=args.python,
+                                          model_cache=args.model_cache, timeout=args.timeout))
         elif args.command == "generate-local":
             from .integrations.local_music import MusicRequest, generate_local_music
 

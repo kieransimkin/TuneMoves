@@ -116,44 +116,57 @@ def generate_local_music(
     missing = _missing_checkpoints(root)
     if missing:
         raise FileNotFoundError("Missing local ACE-Step checkpoint: " + ", ".join(map(str, missing)))
+    return _run_take(
+        output=output, executable=executable, root=root, request=asdict(request), backend=BACKEND,
+        model=MODEL, worker_name="ace_step_worker.py", timeout=timeout, cancelled=cancelled,
+        env_overrides={"ACESTEP_CHECKPOINTS_DIR": str(root / "checkpoints")},
+        env_remove=("ACESTEP_VAE_CHECKPOINT",),
+    )
+
+
+def _run_take(*, output, executable, root, request, backend, model, worker_name,
+              timeout, cancelled, env_overrides=None, env_remove=()):
+    """Shared isolated renderer and no-overwrite receipt publication boundary."""
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(f"Choose a new take directory: {output}")
     if cancelled is not None and cancelled():
         raise ProcessCancelled("Local generation cancelled before starting.")
 
     parent = create_directory(output.parent)
-    owner = TemporaryDirectory(dir=parent, prefix="tm-ace-")
+    owner = TemporaryDirectory(dir=parent, prefix="tm-ace-" if backend == BACKEND else "tm-sa3-")
     with owner as directory:
         scratch = Path(directory)
-        request_path = write_json_atomic(scratch / "request.json", asdict(request))
+        request_path = write_json_atomic(scratch / "request.json", request)
         audio = scratch / "take.wav"
         info = scratch / "worker.json"
         environment = owner.environment()
         environment.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-                           HF_HUB_DISABLE_TELEMETRY="1",
-                           ACESTEP_CHECKPOINTS_DIR=str(root / "checkpoints"))
-        # Do not inherit a machine-wide alternate VAE into a recorded take.
-        environment.pop("ACESTEP_VAE_CHECKPOINT", None)
-        worker = Path(__file__).with_name("ace_step_worker.py")
+                           HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
+        for variable in env_remove:
+            environment.pop(variable, None)
+        environment.update(env_overrides or {})
+        worker = Path(__file__).with_name(worker_name)
         result = run_process(
             [executable, "-I", worker, root, request_path, audio, info],
             cwd=scratch, env=environment, timeout_seconds=timeout, cancelled=cancelled,
         )
         if result.returncode:
-            raise RuntimeError(f"Local ACE-Step worker failed ({result.returncode}).\n{result.output_tail}")
+            raise RuntimeError(f"Local {backend} worker failed ({result.returncode}).\n{result.output_tail}")
         if not audio.is_file() or audio.is_symlink() or not info.is_file() or info.is_symlink():
-            raise ValueError("ACE-Step did not produce an ordinary take WAV and receipt.")
+            raise ValueError(f"{backend} did not produce an ordinary take WAV and receipt.")
         if info.stat().st_size > 8192:
-            raise ValueError("Invalid ACE-Step worker receipt.")
+            raise ValueError(f"Invalid {backend} worker receipt.")
         worker_info = json.loads(info.read_text(encoding="utf-8"))
-        if not isinstance(worker_info, dict) or worker_info.get("model") != MODEL:
-            raise ValueError("ACE-Step worker did not report the selected model.")
+        if not isinstance(worker_info, dict) or worker_info.get("model") != model:
+            raise ValueError(f"{backend} worker did not report the selected model.")
         asset = inspect_audio(audio)
         if cancelled is not None and cancelled():
             raise ProcessCancelled("Local generation cancelled before publication.")
         receipt = {
             "schema_version": 1,
-            "backend": BACKEND,
-            "model": MODEL,
-            "request": asdict(request),
+            "backend": backend,
+            "model": model,
+            "request": request,
             "worker": worker_info,
             "audio": {"file": "take.wav", "sha256": asset.sha256, "sample_rate": asset.sample_rate,
                       "channels": asset.channels, "frames": asset.frames},

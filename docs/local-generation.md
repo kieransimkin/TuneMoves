@@ -42,7 +42,27 @@ implemented. Model, reported seed, runtime version and the two hashes are
 saved; prompts and lyrics remain in the separate private receipt. CLI import
 always writes a project copy. Audio is referenced, not moved or overwritten.
 
-This increment verifies the worker boundary and arrangement handoff with
-fixture audio. Actual model speed, VRAM, audio quality and duration on Dragon
-still need a checkpoint-backed run. Stable Audio, graphical generation,
-take comparison, reference conditioning and VibeFlow are subsequent work.
+Dragon qualification: official ACE-Step release v0.1.8 (package 1.5.0), PyTorch
+2.7.1 CUDA 12.8, RTX 4060 Ti, Turbo, eight steps, seed 42 and diffusion offload.
+It returned 480,000 stereo frames at 48 kHz (10 seconds) in 159 seconds
+including startup. This is one observed run, not a performance guarantee.
+
+## Stable Audio 3 Small
+
+Use a separate [official Stable Audio 3](https://github.com/Stability-AI/stable-audio-3)
+environment and an already populated Hugging Face Hub cache. Review the
+checkpoint licence and provision the selected model and the runtime's text
+encoder/tokenizer dependencies before use. The worker resolves the selected
+model's cached snapshot, forces offline Hub access, and will not fetch missing
+assets. Neither the Medium models nor hosted generation are enabled here.
+
+```powershell
+tunemoves generate-stable .\generated\door-001 --python Z:\StableAudio\.venv\Scripts\python.exe --model-cache Z:\Models\hub --model small-sfx --prompt "Old oak door creaking shut in a dry room" --seconds 4 --seed 42
+tunemoves import-take project.tunemoves.json .\generated\door-001 --output project-with-door.tunemoves.json
+```
+
+Use `small-music` for instrumental music. TuneMoves records the cached
+checkpoint revision and requested seed, and uses the same verified,
+no-overwrite take workflow as ACE-Step. The Stable Audio adapter is
+fixture-tested, not yet measured with real weights on Dragon. Audio-to-audio,
+inpainting, graphical generation and take comparison remain subsequent work.

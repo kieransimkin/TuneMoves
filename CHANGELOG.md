@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Stable Audio 3 Small
+
+- Add an offline music/SFX CLI backend that reuses verified take output.
+- Record the first real ACE-Step CUDA qualification on Dragon.
+
 ## Unreleased — verified generated take placement
 
 - Verify generated take receipts against PCM before one-step, undoable project
