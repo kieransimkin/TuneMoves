@@ -59,8 +59,8 @@ class AudioMixer:
             path = asset.verify()
             self.readers[key] = stack.enter_context(wave.open(str(path), "rb"))
 
-    def add_block(self, total, start, count):
-        for p in self.placements:
+    def add_block(self, total, start, count, *, placements=None, track_gain=True):
+        for p in self.placements if placements is None else placements:
             first, last = max(start, p.start), min(start + count, p.end)
             if first >= last:
                 continue
@@ -78,7 +78,7 @@ class AudioMixer:
                 data.byteswap()
             if len(data) != (limit - base) * channels:
                 raise ValueError(f"Audio source truncated during rendering: {p.asset.path}")
-            gain = 10 ** ((p.gain_db + clip.gain_db + self.master_gain_db) / 20)
+            gain = 10 ** (((p.gain_db if track_gain else 0) + clip.gain_db + self.master_gain_db) / 20)
             for frame in range(first, last):
                 phase, remainder = divmod(offset, self.rate)
                 pos = min(clip.frames - 1, phase)

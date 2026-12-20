@@ -326,6 +326,25 @@ def _execute(project: Project, command: dict) -> None:
     if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
+    elif kind in {"add_mix_bus", "set_mix_bus", "remove_mix_bus"}:
+        from .mix_routing import apply_bus
+
+        apply_bus(project, command)
+    elif kind == "set_track_strip":
+        from .mix_routing import STRIP, StereoStrip
+
+        _shape(command, {"type", "track_id", "strip"}, {"levels"})
+        track = _track(project, command["track_id"])
+        strip = StereoStrip.from_dict(command["strip"])
+        if strip.active:
+            track.metadata[STRIP] = strip.to_dict()
+        else:
+            track.metadata.pop(STRIP, None)
+        if "levels" in command:
+            levels = command["levels"]
+            if not isinstance(levels, dict) or not levels or levels.keys() - {"gain_db", "mute", "solo"}:
+                raise CommandError("Invalid track level fields.")
+            _execute(project, {"type": "set_mixer", "track_id": track.id, **levels})
     elif kind == "import_generated_take":
         from .arrangement import AudioAsset, AudioClip, apply_arrangement, audio_assets
         from .takes import ORIGIN, normalize_origin

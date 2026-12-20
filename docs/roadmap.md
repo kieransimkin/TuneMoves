@@ -45,8 +45,10 @@ Implemented source-hashed PCM16 WAV assets, clip placement, source trims,
 linear fades/overlap, gain, relinking, audio-only and mixed master rendering.
 The [arrangement guide](arrangement.md) describes the CLI and current scope.
 Desktop clip editing, drag/trim, and audio-track moves are implemented. Production
-resampling, automation, pan, effects/bus routing, freeze and
-native-device gates remain open; this increment does not close Phase 2.
+resampling, realtime automation, insert effects, sends, freeze and
+native-device gates remain open. The offline stereo mixer now has one-level
+group buses, track balance and tick-anchored track/bus gain automation;
+this does not close the live/device or spatial routing gates.
 
 ## Spatial audio / Atmos extension
 

@@ -1,0 +1,106 @@
+"""One-level, bounded stereo submixes. No intermediate PCM quantization."""
+from array import array
+from bisect import bisect_right
+from collections import defaultdict
+from contextlib import ExitStack
+import sys
+import wave
+
+from .arrangement import AudioMixer
+from .fluidsynth import RenderError
+
+
+class GainCurve:
+    def __init__(self, points, clock, rate, gain_db=0):
+        samples = {0: 10 ** (gain_db / 20)}
+        for point in points:
+            samples[clock.to_samples(point.tick, rate)] = 10 ** ((gain_db + point.gain_db) / 20)
+        self.times = tuple(samples)
+        self.values = tuple(samples.values())
+
+    def block(self, start, count):
+        i = bisect_right(self.times, start) - 1
+        stop = start + count
+        while start < stop:
+            level = self.values[i]
+            if i + 1 == len(self.times):
+                yield from (level for _ in range(stop - start))
+                break
+            left, right = self.times[i:i + 2]
+            slope = (self.values[i + 1] - level) / (right - left)
+            end = min(stop, right)
+            for sample in range(start, end):
+                yield level + (sample - left) * slope
+            start = end
+            i += 1
+
+
+def _add(total, data, envelope, left=1.0, right=1.0):
+    for i, gain in enumerate(envelope):
+        j = i * 2
+        total[j] += data[j] * (gain * left)
+        total[j + 1] += data[j + 1] * (gain * right)
+
+
+def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
+               master_gain_db, cancel):
+    """Sum track strips into group buses or directly into the master."""
+    clock = project.tempo_map
+    by_track = defaultdict(list)
+    for clip in placements:
+        by_track[clip.track_id].append(clip)
+    clip_items = dict(by_track)
+    instrument_items = {r.track_id: r for r in receipts}
+    active = set(clip_items) | set(instrument_items)
+    source_tracks = [track.id for track in project.tracks if track.id in active]
+    bus_ids = dict.fromkeys(strips[track_id].bus_id for track_id in source_tracks)
+    bus_curves = {bid: GainCurve(buses[bid].keyframes, clock, rate, buses[bid].gain_db)
+                  for bid in bus_ids if bid is not None}
+    strip_curves = {
+        track_id: GainCurve(strips[track_id].keyframes, clock, rate,
+                           instrument_items[track_id].gain_db if track_id in instrument_items
+                           else clip_items[track_id][0].gain_db)
+        for track_id in source_tracks
+    }
+    scale = 10 ** (master_gain_db / 20)
+    clipped = 0
+    with ExitStack() as stack:
+        audio = AudioMixer(placements, rate, stack, 0, cancel)
+        readers = {tid: stack.enter_context(wave.open(str(r.path), "rb"))
+                   for tid, r in instrument_items.items()}
+        writer = stack.enter_context(wave.open(str(destination), "wb"))
+        writer.setparams((2, 2, rate, frames, "NONE", "not compressed"))
+        for start in range(0, frames, 8192):
+            cancel()
+            count = min(8192, frames - start)
+            master = array("d", [0]) * (2 * count)
+            group = {bid: array("d", [0]) * (2 * count) for bid in bus_curves}
+            for tid in source_tracks:
+                cancel()
+                if tid in readers:
+                    data = array("h", readers[tid].readframes(count))
+                    if sys.byteorder != "little":
+                        data.byteswap()
+                    if len(data) != count * 2:
+                        raise RenderError("Cached PCM changed or truncated during stereo routing.")
+                else:
+                    data = array("d", [0]) * (2 * count)
+                    audio.add_block(data, start, count, placements=clip_items[tid], track_gain=False)
+                strip = strips[tid]
+                balance = strip.balance
+                target = master if strip.bus_id is None else group[strip.bus_id]
+                _add(target, data, strip_curves[tid].block(start, count),
+                     1 - max(0, balance), 1 + min(0, balance))
+            for bid, data in group.items():
+                _add(master, data, bus_curves[bid].block(start, count))
+            output = array("h")
+            for value in master:
+                sample = round(value * scale)
+                if sample > 32767 or sample < -32768:
+                    clipped += 1
+                output.append(max(-32768, min(32767, sample)))
+            if sys.byteorder != "little":
+                output.byteswap()
+            writer.writeframesraw(output.tobytes())
+        audio.verify()
+    return clipped

@@ -24,6 +24,7 @@ import wave
 
 from tunemoves.core import MidiEvent, Project, Track
 from tunemoves.core.timing import require_int
+from tunemoves.core.mix_routing import StereoStrip, mix_buses
 from tunemoves.core.arrangement import CLIPS, protect_audio_source, track_clips
 from .arrangement import AudioMixer, placed_clips
 from tunemoves.instruments import InstrumentError, SoundFontInstrument
@@ -122,6 +123,7 @@ class ProjectRenderResult:
     tail_seconds: float
     audio_clips: tuple[dict, ...] = ()
     spatial: dict | None = None
+    stereo_routing: dict | None = None
 
     @property
     def duration_seconds(self) -> float:
@@ -133,6 +135,8 @@ class ProjectRenderResult:
         result["track_receipts"] = [item.to_dict() for item in self.track_receipts]
         result["duration_seconds"] = self.duration_seconds
         result["audio_clips"] = list(self.audio_clips)
+        if self.stereo_routing is None:
+            result.pop("stereo_routing")
         return result
 
 
@@ -369,12 +373,22 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     if destination.resolve().is_relative_to(cache.resolve()):
         raise ValueError("Master output must be outside the track cache directory.")
     mixes = [TrackMix.from_track(track) for track in project.tracks]
+    buses = mix_buses(project)
+    strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
+    routed = any(strip.active for strip in strips.values())
+    if routed and spatial_format is not None:
+        raise ValueError("Stereo mixer routing, balance and gain automation require ordinary stereo WAV. "
+                         "Clear the stereo strips before using the spatial renderer.")
     any_solo = any(mix.solo for mix in mixes)
     selected = []
     selected_audio = []
     skipped = []
     protect_audio_source(project, destination)
     for track, mix in zip(project.tracks, mixes, strict=True):
+        bus_id = strips[track.id].bus_id
+        if bus_id is not None and buses[bus_id].mute:
+            skipped.append({"track_id": track.id, "reason": "muted bus", "bus_id": bus_id})
+            continue
         if CLIPS in track.metadata:
             if not mix.mute and (not any_solo or mix.solo) and track_clips(track):
                 selected_audio.append((track, mix))
@@ -444,7 +458,13 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             spatial = None
             channels = 2
             if spatial_format is None:
-                clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
+                if routed:
+                    from .mix_routing import mix_stereo
+
+                    clipped = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
+                                         frames, master_gain_db, lambda: _cancel(cancelled))
+                else:
+                    clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled, clips)
                 _validate_wave(master, sample_rate)
             else:
                 from .spatial import render_spatial
@@ -459,7 +479,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             result = ProjectRenderResult(destination, receipt_path, sample_rate, frames, channels,
                         backend_name, not clips and all(item.cache_hit for item in receipts), tuple(receipts),
                         clipped, digest, project.id, project.revision, tail_seconds,
-                        tuple(item.receipt() for item in clips), spatial)
+                        tuple(item.receipt() for item in clips), spatial,
+                        {"buses": [bus.to_dict() for bus in buses.values()],
+                         "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
+                         "automation_interpolation": "linear amplitude in output samples"} if routed else None)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,

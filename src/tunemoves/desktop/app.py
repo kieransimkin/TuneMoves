@@ -152,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
+            self.menu_action(render, "&Stereo mixer…", "", self.open_stereo_mixer)
             self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
             self.spatial_preview_action = self.menu_action(
                 render, "Render spatial stereo &preview", "", self.render_spatial_preview
@@ -390,6 +391,18 @@ def main(argv: list[str] | None = None) -> int:
                     return
                 self.edit({"type": "set_spatial", "track_id": track.id,
                            "spatial": dialog.settings().to_dict()}, revision)
+
+        def open_stereo_mixer(self):
+            from tunemoves.desktop.mixer import StereoMixerDialog
+
+            generation = self.controller.generation
+
+            def apply(command, revision):
+                if generation != self.controller.generation:
+                    raise ValueError("The project changed. Close and reopen the mixer.")
+                return self.edit(command, revision)
+
+            StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
 
         def render_spatial_preview(self):
             self.render_preview(spatial_format="spatial-stereo")

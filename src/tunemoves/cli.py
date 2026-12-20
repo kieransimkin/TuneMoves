@@ -297,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
 
             project = load_project(args.project)
             if args.soundfont is not None:
+                from .core.mix_routing import StereoStrip
+
+                if any(StereoStrip.from_track(track).active for track in project.tracks):
+                    raise ValueError("Stereo mixer routing needs assigned tracks; omit --soundfont.")
                 if any(track.metadata.get("audio_clips") for track in project.tracks):
                     raise ValueError("Legacy whole-file MIDI rendering excludes audio clips; omit --soundfont and assign instruments per track.")
                 from .render.contracts import RenderRequest

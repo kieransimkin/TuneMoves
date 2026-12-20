@@ -199,9 +199,9 @@ def test_packaged_clip_drag_and_trim_with_qt_pointer(tmp_path, monkeypatch):
                 QTest.mousePress(proxy, Qt.MouseButton.LeftButton, pos=start)
                 QTest.mouseMove(proxy, end, delay=70)
                 QTest.qWait(60)
+                if selector.startswith("[data-"):
+                    wait_for(lambda: js("!!document.querySelector('.tm-drop-track')"))
                 highlighted = js("!!document.querySelector('.tm-drop-track')")
-                if selector.startswith("[data-") and not highlighted:
-                    pytest.fail(str(boxes))
                 assert window.controller.session.revision == base
                 QTest.mouseRelease(proxy, Qt.MouseButton.LeftButton, pos=end)
                 return highlighted
@@ -216,6 +216,10 @@ def test_packaged_clip_drag_and_trim_with_qt_pointer(tmp_path, monkeypatch):
             dest = window.controller.project.tracks[-1].id
             selector = f'[data-tm-audio-track="{dest}"]'
             wait_for(lambda: js("!!document.querySelector(" + json.dumps(selector) + ")"))
+            # The snapshot arrives before its command status. Do not begin
+            # the next pointer gesture while the native editor is still busy.
+            wait_for(lambda: js("""[...document.querySelectorAll('button')]
+              .some(b=>b.textContent==='Add audio track' && !b.disabled)"""))
             assert js("document.querySelector('.timeline-viewport').style.height='620px'; window.scrollBy(0,200); true")
             assert drop_on(selector)
             wait_for(lambda: window.controller.session.revision == project.revision + 6)

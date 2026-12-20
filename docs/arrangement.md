@@ -127,11 +127,35 @@ rendering; the arrangement duration still includes the authored clip ends.
   audio clips; use assigned tracks and the project renderer. MIDI export contains
   the MIDI performance and tempo/meter metadata, not embedded audio.
 
+## Offline stereo mixer
+
+Open **Audio → Stereo mixer**. Add a bus, then select a track and choose that bus
+as its output. Tracks without a bus go straight to the stereo master. There is
+one group layer: no bus-to-bus routes or sends. Track mute/solo runs before
+routing; muted buses silence even soloed inputs and do not open those sources.
+A bus cannot be removed until its tracks are routed elsewhere.
+
+Set each track's base gain and left/right balance, and each bus's base gain
+and mute. Add optional gain automation by entering one `tick dB-offset` per
+line with strictly increasing ticks. For example, `0 -12` followed by `480 0`
+ramps from −12 dB relative to the fader back to its normal level over the first
+quarter note at 480 PPQ. The tempo map locates points in output samples and
+the curve interpolates amplitude linearly. Without a point at tick zero, the
+curve starts at the base gain. The final point holds. Balance attenuates the
+opposite channel without multiplying the selected side. Use **Apply mixer edit**
+and render again. Mixer changes are undoable and do not touch source media.
+
+Bus and master sums use floating-point PCM, with int16 clipping only at the
+final master. Receipts record active strip routing and bus settings. The same
+commands are available via `tunemoves edit`: `add_mix_bus`, `set_mix_bus`,
+`remove_mix_bus`, and `set_track_strip`. Spatial/ADM rendering is separate
+and rejects active stereo strips rather than ignoring them.
+
 ## Remaining gates
 
 Additional audio track menus,
 waveform display from Stemlab, recording, sample-anchored clips,
-production resampling, insert effects, buses, automation, pan, freeze, persistent
+production resampling, insert effects, sends, nested buses, automation lanes, freeze, persistent
 history and native Windows/macOS interactive qualification remain open. Native
 VST3 instrument qualification is still outstanding from the previous increment.
 

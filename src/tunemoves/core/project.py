@@ -300,6 +300,8 @@ class Project:
         json.dumps([self.assets, self.metadata], allow_nan=False)
         from .arrangement import validate_arrangement
         validate_arrangement(self)
+        from .mix_routing import validate_routing
+        validate_routing(self)
         if self.source_midi is not None:
             self.source_midi.validate()
 
