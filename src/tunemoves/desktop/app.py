@@ -175,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(render, "&Thaw instrument track...", "", self.thaw_track)
 
             generation = self.menuBar().addMenu("&Generate")
+            self.menu_action(generation, "Review MIDI &note proposal...", "", self.review_note_proposal)
             self.generate_action = self.menu_action(
                 generation, "&Generate local audio…", "", self.open_generation
             )
@@ -610,6 +611,19 @@ def main(argv: list[str] | None = None) -> int:
                     self.edit(dialog.command, expected_revision=project.revision)
             except (OSError, ValueError, RuntimeError) as error:
                 self.fail(error)
+
+        def review_note_proposal(self):
+            from tunemoves.desktop.note_proposal import NoteProposalDialog
+
+            project, identity = self.controller.project, self.active_identity()
+
+            def same_score():
+                return identity == self.active_identity()
+
+            dialog = NoteProposalDialog(self, project, same_score)
+            if dialog.exec() and dialog.command is not None and same_score():
+                if self.edit(dialog.command, expected_revision=project.revision):
+                    self.status("Reviewed MIDI changes applied as one undoable edit.")
 
         def open_generation(self):
             from tunemoves.desktop.generation_dialog import GenerationDialog

@@ -161,6 +161,8 @@ For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
 recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
 Record MIDI take**. See [MIDI recording](docs/midi-recording.md). You can also [play the score to a MIDI output](docs/midi-playback.md).
 You can also [record an audio take](docs/audio-recording.md) in the desktop app.
+[Review MIDI note proposals](docs/note-proposals.md) from local musical edits or
+model-generated JSON before applying them as one undoable edit.
 Live software monitoring and latency-compensated overdubbing are separate.
 [Freeze an instrument track](docs/track-freeze.md) to reuse its rendered PCM
 without loading the original instrument while preserving the editable MIDI.

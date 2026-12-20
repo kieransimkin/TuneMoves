@@ -80,8 +80,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe
-   generation history are implemented; live Stable Audio, typed symbolic model
-   edits and broader recovery/qualification gates remain open.
+   generation history are implemented. [Scoped symbolic MIDI proposals](note-proposals.md) now
+   support local transforms and review of externally generated JSON. Integrated model requests,
+   live Stable Audio and broader recovery/qualification gates remain open.
 
 Phase 3 now includes bounded, explicitly armed MIDI input capture into an
 undoable editable take, plus external MIDI playback and scoped note cleanup.

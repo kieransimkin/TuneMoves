@@ -168,6 +168,22 @@ def _parser() -> argparse.ArgumentParser:
     stemlab.add_argument("output", type=Path)
     stemlab.add_argument("--python", type=Path)
     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
+    context = commands.add_parser("note-context", help="Export only the selected MIDI note context")
+    context.add_argument("project", type=Path)
+    context.add_argument("--track", required=True)
+    context.add_argument("--start-tick", required=True, type=int)
+    context.add_argument("--end-tick", required=True, type=int)
+    context.add_argument("--channel", required=True, type=int, help="MIDI channel 1-16")
+    context.add_argument("--output", "-o", type=Path)
+    for name, help_text in (("note-preview", "Show what a bounded note proposal would change"),
+                            ("note-apply", "Apply an explicitly reviewed proposal to a new project")):
+        notes = commands.add_parser(name, help=help_text)
+        notes.add_argument("project", type=Path)
+        notes.add_argument("context", type=Path)
+        notes.add_argument("proposal", type=Path)
+        if name == "note-apply":
+            notes.add_argument("--review-sha", required=True)
+            notes.add_argument("--output", "-o", required=True, type=Path)
     transcribe = commands.add_parser("stemlab-transcribe", help="Run an installed local StemLab MIDI model")
     transcribe.add_argument("source", type=Path)
     transcribe.add_argument("job_dir", type=Path, help="New output folder for evidence and diagnostics")
@@ -473,6 +489,27 @@ def main(argv: list[str] | None = None) -> int:
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
                 args.source, args.output, profile=args.profile), "executed": False})
+        elif args.command == "note-context":
+            from .core.note_patch import make_context
+            from .platform.files import write_json_atomic
+
+            value = make_context(load_project(args.project), args.track, args.start_tick,
+                                 args.end_tick, args.channel - 1)
+            if args.output is None:
+                _output(value)
+            else:
+                _output({"context": str(write_json_atomic(args.output, value, overwrite=False))})
+        elif args.command in {"note-preview", "note-apply"}:
+            from .core.note_patch import preview, read_json
+
+            result = preview(load_project(args.project), read_json(args.context), read_json(args.proposal))
+            if args.command == "note-preview":
+                _output({"review_sha256": result.review_sha256, "changes": result.changes})
+            else:
+                if args.review_sha != result.review_sha256:
+                    raise ValueError("This proposal changed after review. Preview it again before applying.")
+                _output({"project": str(save_project(result.candidate, args.output)),
+                         "changes": len(result.changes)})
         elif args.command == "stemlab-transcribe":
             from .integrations.stemlab_job import StemlabJob
 

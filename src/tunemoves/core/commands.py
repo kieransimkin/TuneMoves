@@ -370,6 +370,10 @@ def _execute(project: Project, command: dict) -> None:
                 )) != original:
                     raise CommandError("A frozen print can only relink to identical audio.")
             track.metadata[FROZEN] = record.to_dict()
+    elif kind == "apply_note_patch":
+        from .note_patch import apply_note_patch
+
+        apply_note_patch(project, command)
     elif kind == "import_stemlab_midi":
         from tunemoves.integrations.stemlab_midi import CHANNEL, MAX_EVENTS, ORIGIN, validate_origin
 
