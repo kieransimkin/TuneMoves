@@ -199,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             self.transcribe_action = self.menu_action(render, "Transcribe audio with StemLab...", "",
                                                        self.transcribe_stemlab)
             self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
+            self.beat_grid_action = self.menu_action(render, "Review StemLab beat grid...", "",
+                                                     self.review_beat_grid)
             self.freeze_action = self.menu_action(render, "Freeze &instrument track...", "", self.freeze_track)
             self.menu_action(render, "&Thaw instrument track...", "", self.thaw_track)
 
@@ -825,7 +827,8 @@ def main(argv: list[str] | None = None) -> int:
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
-                           self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action):
+                           self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
+                           self.beat_grid_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -959,6 +962,43 @@ def main(argv: list[str] | None = None) -> int:
                     self.edit(dialog.command, expected_revision=project.revision)
             except (OSError, ValueError, RuntimeError) as error:
                 self.fail(error)
+
+        def review_beat_grid(self):
+            from tunemoves.core.arrangement import track_clips
+            from tunemoves.integrations.stemlab_beat_grid import read_evidence
+
+            if self.job is not None:
+                return
+            project = self.controller.project
+            identity = self.active_identity()
+            clips = [(track, clip) for track in project.tracks
+                     for clip in track_clips(track) if clip.sample_anchor is not None]
+            if not clips:
+                self.fail("Pin the reference clip to absolute samples before reviewing its beat grid.")
+                return
+            labels = [f"{i + 1}. {track.name} / {clip.label}" for i, (track, clip) in enumerate(clips)]
+            choice, ok = QInputDialog.getItem(self, "Reference audio", "Sample-locked clip", labels, 0, False)
+            if not ok:
+                return
+            track, clip = clips[labels.index(choice)]
+            report, _ = QFileDialog.getOpenFileName(self, "Open StemLab rhythm evidence", "", "JSON files (*.json)")
+            if not report or self.job is not None or identity != self.active_identity():
+                return
+            self.cancelled.clear()
+
+            def check():
+                if self.cancelled.is_set():
+                    raise RuntimeError("Beat grid review cancelled.")
+
+            def verify():
+                return track.id, clip.id, read_evidence(project, track.id, clip.id, report, check=check)
+
+            self.job_identity = identity
+            self.job_kind = "beat-grid"
+            self.job = self.pool.submit(verify)
+            self.update_job_actions()
+            self.status("Verifying the StemLab report and reference WAV in the background.")
+            self.timer.start()
 
         def review_note_proposal(self):
             from tunemoves.desktop.note_proposal import NoteProposalDialog
@@ -1105,6 +1145,18 @@ def main(argv: list[str] | None = None) -> int:
                     encoding = result["asset"].get("encoding", "pcm16")
                     format_name = {"pcm16": "16-bit PCM", "pcm24": "24-bit PCM", "float32": "32-bit float"}[encoding]
                     self.status(f"Added a {format_name} WAV on its own track. Source unchanged. Undo is available.")
+                return
+            if kind == "beat-grid":
+                from tunemoves.desktop.beat_grid_review import BeatGridDialog
+
+                if self.cancelled.is_set() or identity != self.active_identity():
+                    self.status("Beat grid review cancelled or project changed. No tempo edit was made.")
+                    return
+                track_id, clip_id, evidence = result
+                dialog = BeatGridDialog(self, self.controller.project, track_id, clip_id, evidence)
+                if dialog.exec() and dialog.command is not None and identity == self.active_identity():
+                    if self.edit(dialog.command, expected_revision=identity[1]):
+                        self.status("Reviewed tempo map applied. Reference audio is unchanged. Undo is available.")
                 return
             if kind == "render-check":
                 if self.cancelled.is_set() or identity != self.active_identity():

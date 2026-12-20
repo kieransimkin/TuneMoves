@@ -41,6 +41,19 @@ def _parser() -> argparse.ArgumentParser:
     notes = commands.add_parser("notes", help="List revision-scoped note IDs and editable values")
     notes.add_argument("project", type=Path)
     notes.add_argument("--track", help="Track UUID; omit to list every track")
+    for name in ("beat-grid-candidates", "beat-grid-review", "beat-grid-apply"):
+        grid = commands.add_parser(name, help="Review a source-bound StemLab beat grid")
+        grid.add_argument("project", type=Path)
+        grid.add_argument("report", type=Path)
+        grid.add_argument("--track", required=True)
+        grid.add_argument("--clip", required=True)
+        if name != "beat-grid-candidates":
+            grid.add_argument("--candidate", type=int, required=True, help="Zero-based candidate index")
+            grid.add_argument("--start-index", type=int, required=True, help="Zero-based source event index")
+            grid.add_argument("--project-beat", type=int, required=True, help="Zero-based project quarter index")
+        if name == "beat-grid-apply":
+            grid.add_argument("--expected-preview", required=True)
+            grid.add_argument("--output", type=Path, required=True)
     edit = commands.add_parser("edit", help="Apply validated musical commands to a saved project")
     edit.add_argument("project", type=Path)
     edit.add_argument("--commands", type=Path, required=True, help="One JSON command or an ordered array")
@@ -318,6 +331,26 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Track ID was not found in the project.")
             _output({"project_id": project.id, "revision": project.revision,
                      "ticks_per_beat": project.ticks_per_beat, "tracks": lanes})
+        elif args.command in {"beat-grid-candidates", "beat-grid-review", "beat-grid-apply"}:
+            from .core.commands import ProjectSession
+            from .integrations.stemlab_beat_grid import preview_grid, read_evidence
+
+            project = load_project(args.project)
+            evidence = read_evidence(project, args.track, args.clip, args.report)
+            if args.command == "beat-grid-candidates":
+                _output({"estimated": True, "candidates": [
+                    {"index": index, "label": candidate.label, "source_samples": candidate.samples}
+                    for index, candidate in enumerate(evidence.candidates)
+                ]})
+            else:
+                result, command = preview_grid(project, args.track, args.clip, evidence,
+                                               args.candidate, args.start_index, args.project_beat)
+                if args.command == "beat-grid-review":
+                    _output(result)
+                else:
+                    if args.expected_preview != result["preview_sha256"]:
+                        raise ValueError("Preview no longer matches the project, report or phase. Review again.")
+                    print(save_project(ProjectSession(project).apply(command, project.revision), args.output))
         elif args.command == "edit":
             from .core.commands import ProjectSession
             from .desktop.controller import MAX_COMMAND_BYTES, command_json

@@ -15,8 +15,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   workers. Stale renders cannot attach after an edit or project replacement.
 - Hosted inference: only FlowProviders 0.2.0, pinned upstream commit d985fd3.
   Account and provider-specific live qualification remains outstanding.
-- Music analysis: Stemlab in a separate environment; its reviewed CLI command
-  bridge exists, supervised execution and evidence import remain planned.
+- Music analysis: StemLab in a separate environment. Reviewed transcription
+  imports MIDI; source-bound rhythm evidence can replace a tempo map after
+  explicit phase review. Downbeats/meter are not inferred.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.

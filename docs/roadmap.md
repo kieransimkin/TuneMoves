@@ -115,6 +115,9 @@ and does not qualify device drivers or native instruments by itself.
 7. [Supervised local StemLab transcription, review and score placement](stemlab-midi.md) now
    run through the desktop and CLI. Basic Pitch is qualified; model comparison, broader hardware
    verification and audible evaluation of difficult recordings remain open.
+   [Reviewed beat-grid import](stemlab-beat-grid.md) now aligns MIDI quarter
+   notes to a sample-locked WAV. Automatic meter/downbeat mapping and in-app
+   comparison audition remain open.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe

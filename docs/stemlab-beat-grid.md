@@ -1,0 +1,49 @@
+# Reviewed StemLab beat grids
+
+Use a reference WAV to build a TuneMoves tempo map while keeping the reference
+audio stationary. Nothing runs a model, fetches weights or changes your project
+until you choose **Apply tempo map**.
+
+1. In StemLab, produce a rhythm comparison for the exact imported file:
+   `stemlab compare-beats --input "audio:reference=reference.wav" --output rhythm.json --no-plp`.
+2. Import the WAV in TuneMoves and set the reference clip's timebase to
+   **Absolute samples** in the clip inspector. Trimming is supported. Beat
+   events outside the selected trim are never mapped.
+3. Choose **Audio > Review StemLab beat grid**, then the locked clip and report.
+   TuneMoves verifies the WAV against its saved fingerprint and checks the
+   report's source fields. Select one candidate and choose its first usable
+   source event and the project quarter note it belongs to. Both indices start
+   at zero. Quarter zero can only coincide with project time zero.
+4. Review the time span and tempo range. Check phase by listening to the source
+   and comparing with the project grid; the tool does not infer the downbeat.
+   Apply once satisfied. Undo reverses the entire change, and Save is separate.
+
+The stepped map fits the chosen timestamps on the WAV sample clock, rounded to
+MIDI's microsecond resolution rather than fitted from the report's scalar BPM.
+A nonzero quarter index distributes the required time across the lead-in
+quarters; after the final event, the previous interval's tempo continues.
+Applying replaces the previous tempo map. Meter, MIDI event ticks and
+sample-locked positions stay unchanged. Beat-locked material retimes.
+Candidates need at least three consecutive events in the trim; implausible
+intervals (outside 20–360 BPM) are rejected rather than snapped or filled in.
+
+The supported formats are StemLab schema 1 rhythm evidence and comparison JSON.
+Raw model outputs are not imported. A saved-model entry in a comparison needs
+a source digest declared by the detector; this is a match to the retained WAV,
+not an independent guarantee that the detector output is correct. Cross-source
+comparison shifts and downbeat claims are ignored. No report-supplied path is
+opened.
+
+## CLI
+
+Use a project with an already sample-locked clip. Substitute the track and clip
+IDs in each command:
+
+```text
+tunemoves beat-grid-candidates project.json rhythm.json --track TRACK --clip CLIP
+tunemoves beat-grid-review project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1
+tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --candidate 0 --start-index 0 --project-beat 1 --expected-preview SHA --output reviewed.json
+```
+
+Use the returned `preview_sha256` as `SHA`. A changed project, report, candidate
+or phase requires a new preview. Apply writes only a new project file.

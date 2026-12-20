@@ -1,5 +1,13 @@
 # Dated decisions
 
+## 2026-12-20 - Reviewed beat grid
+
+- Fit actual source-local candidate events, not nominal BPM or cross-source
+  shifts. Match the exact WAV identity and require a sample-locked trim.
+- Choose the first source event and its project quarter explicitly. Retain
+  fractional clock precision until the MIDI tempo field requires rounding.
+- Apply as one guarded edit, preserving meter and absolute audio placement.
+
 ## 2026-12-20 - Clip timebases
 
 - Store absolute placement as a sample and reference rate, not floating-point

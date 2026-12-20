@@ -574,6 +574,11 @@ def _execute(project: Project, command: dict) -> None:
             affected[track.id][2].update(pair.identity)
         for track, intended, changed in affected.values():
             _finish_notes(track, intended, changed)
+    elif kind == "apply_reviewed_beat_grid":
+        from .beat_grid import apply_grid
+        _shape(command, {"type", "track_id", "clip_id", "source_sha256", "source_samples",
+                         "project_beat", "detector", "report_sha256"})
+        apply_grid(project, command)
     elif kind == "set_tempo":
         _shape(command, {"type", "tick"}, {"bpm", "microseconds_per_beat"})
         tick = require_int(command["tick"], "tempo tick", 0)
@@ -593,6 +598,7 @@ def _execute(project: Project, command: dict) -> None:
         changes = {change.tick: change for change in project.tempo_changes}
         changes[tick] = TempoChange(tick, tempo)
         project.tempo_changes = [changes[position] for position in sorted(changes)]
+        project.metadata.pop("reviewed_beat_grid", None)
     else:
         raise CommandError(f"Unknown command type {kind!r}.")
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - reviewed StemLab beat grids
+
+- Verify a rhythm report against a sample-locked WAV, choose an estimated grid
+  and explicitly review its phase. Apply the stepped tempo map as one undoable
+  edit without moving the reference audio or changing meter.
+
 ## Unreleased - sample-locked audio clips
 
 - Keep selected clips at an absolute sample while tempo changes move musical
