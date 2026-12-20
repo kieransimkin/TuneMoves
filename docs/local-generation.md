@@ -47,6 +47,22 @@ Dragon qualification: official ACE-Step release v0.1.8 (package 1.5.0), PyTorch
 It returned 480,000 stereo frames at 48 kHz (10 seconds) in 159 seconds
 including startup. This is one observed run, not a performance guarantee.
 
+## Desktop generation
+
+Choose **Generate → Generate local audio**, select the model environment and
+an existing parent folder, and give the take a new folder name. The dialog
+remembers the paths within the desktop session. You may prefill the paths
+with `TUNEMOVES_ACE_PYTHON` / `TUNEMOVES_ACE_ROOT` or
+`TUNEMOVES_STABLE_PYTHON` / `TUNEMOVES_STABLE_CACHE`.
+
+Generation runs off the UI thread and shares the render lock. Use **Cancel
+generation** to stop the owned worker. Results are written as independent
+takes; the source project is never saved or overwritten automatically. If
+you opt into placement, the result gets one undoable track only when its
+original project and revision are still active. An edited or reopened project
+keeps the result on disk without inserting it. Use **Generate → Import last
+generated take** to place that result after review.
+
 ## Stable Audio 3 Small
 
 Use a separate [official Stable Audio 3](https://github.com/Stability-AI/stable-audio-3)
@@ -65,4 +81,4 @@ Use `small-music` for instrumental music. TuneMoves records the cached
 checkpoint revision and requested seed, and uses the same verified,
 no-overwrite take workflow as ACE-Step. The Stable Audio adapter is
 fixture-tested, not yet measured with real weights on Dragon. Audio-to-audio,
-inpainting, graphical generation and take comparison remain subsequent work.
+inpainting and take comparison remain subsequent work.

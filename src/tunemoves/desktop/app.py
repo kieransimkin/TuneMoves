@@ -69,6 +69,11 @@ def main(argv: list[str] | None = None) -> int:
             self.job = None
             self.job_identity = None
             self.job_audition = True
+            self.job_kind = None
+            self.place_tick = None
+            self.generation_profiles = {}
+            self.last_take = None
+            self.take_parent = None
             self.cancelled = threading.Event()
             self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tunemoves-render")
             self.resize(1280, 900)
@@ -144,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             render = self.menuBar().addMenu("&Audio")
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
-            self.cancel_action = self.menu_action(render, "&Cancel render", "", self.cancel_render)
+            self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
             self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
@@ -154,6 +159,19 @@ def main(argv: list[str] | None = None) -> int:
             self.spatial_export_action = self.menu_action(
                 render, "Export spatial &WAV…", "", self.export_spatial
             )
+
+            generation = self.menuBar().addMenu("&Generate")
+            self.generate_action = self.menu_action(
+                generation, "&Generate local audio…", "", self.open_generation
+            )
+            self.import_last_action = self.menu_action(
+                generation, "&Import last generated take…", "", self.import_last_take
+            )
+            self.import_last_action.setEnabled(False)
+            self.cancel_generation_action = self.menu_action(
+                generation, "&Cancel generation", "", self.cancel_render
+            )
+            self.cancel_generation_action.setEnabled(False)
 
         def fail(self, error):
             QMessageBox.warning(self, "TuneMoves", str(error))
@@ -196,8 +214,10 @@ def main(argv: list[str] | None = None) -> int:
                 self.last_render = None
                 self.interceptor.audio_paths = frozenset()
                 self.send_project()
+                return True
             except (ValueError, TypeError, RuntimeError) as error:
                 self.fail(error)
+                return False
 
         def can_replace(self):
             if not self.controller.dirty:
@@ -261,14 +281,21 @@ def main(argv: list[str] | None = None) -> int:
                     self.fail(error)
 
         def import_take(self):
-            from tunemoves.core.takes import inspect_take
 
-            generation, revision = self.controller.generation, self.controller.session.revision
             receipt, _ = QFileDialog.getOpenFileName(
                 self, "Import generated take", "", "Generated take receipt (take.json)"
             )
-            if not receipt:
-                return
+            if receipt:
+                self.place_receipt(receipt)
+
+        def import_last_take(self):
+            if self.last_take is not None:
+                self.place_receipt(self.last_take)
+
+        def place_receipt(self, receipt):
+            from tunemoves.core.takes import inspect_take
+
+            generation, revision = self.controller.generation, self.controller.session.revision
             try:
                 take = inspect_take(receipt)
                 duration = take.asset.frames / take.asset.sample_rate
@@ -391,47 +418,97 @@ def main(argv: list[str] | None = None) -> int:
             if name:
                 self.start_render(Path(name), overwrite=True)
 
+        def active_identity(self):
+            project = self.controller.project
+            return project.id, project.revision, self.controller.generation
+
+        def update_job_actions(self):
+            busy = self.job is not None
+            for action in (self.render_action, self.export_action, self.spatial_preview_action,
+                           self.spatial_export_action, self.generate_action):
+                action.setEnabled(not busy)
+            self.cancel_action.setEnabled(busy)
+            self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
+
+        def open_generation(self):
+            from tunemoves.desktop.generation_dialog import GenerationDialog
+
+            if self.job is not None:
+                return
+            path = self.controller.path
+            dialog = GenerationDialog(self, previous=self.generation_profiles,
+                                      output_parent=self.take_parent or (path.parent if path else None))
+            if dialog.exec() and dialog.job is not None:
+                self.generation_profiles = dialog.setup_by_family
+                self.take_parent = dialog.job.output.parent
+                self.start_generation(dialog.job)
+
+        def start_generation(self, request):
+            if self.job is not None:
+                self.status("An audio job is already running. Cancel it or wait.", ok=False)
+                return
+            self.cancelled.clear()
+            self.job_kind = "generation"
+            self.job_identity = self.active_identity()
+            self.place_tick = request.start_tick
+            self.job = self.pool.submit(request.run, cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Generating a local take in the background.")
+            self.timer.start()
+
+        def finish_generation(self, result, identity):
+            self.last_take = result.receipt
+            self.import_last_action.setEnabled(True)
+            if self.cancelled.is_set():
+                self.status(f"Take saved but not placed after cancellation: {result.receipt}")
+                return
+            if self.place_tick is None:
+                self.status(f"Take saved: {result.receipt}. Use Generate → Import last generated take.")
+                return
+            if identity != self.active_identity():
+                self.status(f"Project changed. Take saved but not placed: {result.receipt}")
+                return
+            if self.edit(result.take.import_command(self.place_tick), expected_revision=identity[1]):
+                self.status(f"Take placed on a new track. Undo is available. Receipt: {result.receipt}")
+
         def start_render(self, destination, overwrite, *, spatial_format=None, audition=True):
             if self.job is not None:
-                self.status("A render is already running. Cancel it or wait for completion.", ok=False)
+                self.status("An audio job is already running. Cancel it or wait for completion.", ok=False)
                 return
             from tunemoves.render import render_project
             project = self.controller.project
             self.cancelled.clear()
-            self.job_identity = (project.id, project.revision, self.controller.generation)
+            self.job_identity = self.active_identity()
+            self.job_kind = "render"
             self.job_audition = audition
             self.job = self.pool.submit(render_project, project, destination,
                                         sample_rate=project.sample_rate, tail_seconds=2.0,
                                         overwrite=overwrite, cancelled=self.cancelled.is_set,
                                         spatial_format=spatial_format)
-            self.render_action.setEnabled(False)
-            self.export_action.setEnabled(False)
-            self.spatial_preview_action.setEnabled(False)
-            self.spatial_export_action.setEnabled(False)
-            self.cancel_action.setEnabled(True)
+            self.update_job_actions()
             self.status("Rendering assigned instruments in the background…")
             self.timer.start()
 
         def cancel_render(self):
             if self.job is not None:
                 self.cancelled.set()
-                self.status("Cancelling the current render…")
+                self.status("Cancelling the current audio job.")
 
         def poll_render(self):
             if self.job is None or not self.job.done():
                 return
-            future, identity = self.job, self.job_identity
+            future, identity, kind = self.job, self.job_identity, self.job_kind
             self.job = None
+            self.job_kind = None
             self.timer.stop()
-            self.render_action.setEnabled(True)
-            self.export_action.setEnabled(True)
-            self.spatial_preview_action.setEnabled(True)
-            self.spatial_export_action.setEnabled(True)
-            self.cancel_action.setEnabled(False)
+            self.update_job_actions()
             try:
                 result = future.result()
             except Exception as error:
                 self.status(str(error), ok=False)
+                return
+            if kind == "generation":
+                self.finish_generation(result, identity)
                 return
             project = self.controller.project
             if not self.job_audition:

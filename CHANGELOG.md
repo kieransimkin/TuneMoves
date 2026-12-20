@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — desktop local generation
+
+- Run installed ACE-Step and Stable Audio workers from a native dialog with
+  a shared audio job lock and cancellation.
+- Optionally place the new take as one undoable track, only if the captured
+  project session and revision are still current.
+
 ## Unreleased — Stable Audio 3 Small
 
 - Add an offline music/SFX CLI backend that reuses verified take output.

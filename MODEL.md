@@ -37,7 +37,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   installed environment, with bounded execution, validated WAV and a take
   receipt. A ten-second ACE-Step CUDA take was verified on Dragon. Stable Audio
   3 Small supports fixture-tested music/SFX takes; live qualification is pending. No models
-  are bundled and no hosted fallback is provided. Desktop and CLI verify take
+  are bundled and no hosted fallback is provided. A native generation dialog
+  shares the audio render lock and only places takes on an unchanged session.
+  Desktop and CLI verify take
   receipts before placing each take on a new audio track. Read-only clip blocks
   use the canonical timeline; only compact provenance is stored in the project.
 - Project license: GPL-3.0-only. Optional components retain their own licenses.
