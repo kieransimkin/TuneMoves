@@ -8,10 +8,12 @@ export interface EditableNoteItem extends NoteItem {
   velocity: number; release_velocity: number; channel: number;
 }
 export interface TempoChange { tick: number; microseconds_per_beat: number }
+export interface AudioClipBlock { id: string; start: number; end: number; label: string }
 export interface ProjectLane {
   id: string; title: string; kind: "midi";
   content: { type: "notes"; items: NoteItem[] };
   instrument: { kind: string } | null;
+  audio_clips?: AudioClipBlock[];
   mixer: { gain_db: number; mute: boolean; solo: boolean };
 }
 export interface ProjectSnapshot {
@@ -105,13 +107,23 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
       return result;
     });
     notes += items.length; if (notes > 100000) throw new Error("The workspace supports at most 100,000 notes.");
+    const clipIds = new Set<string>();
+    const clips = array(lane.audio_clips ?? [], 10000, "audio clips").map(entry => {
+      const clip = record(entry);
+      const id = text(clip.id, "audio clip ID");
+      const start = number(clip.start, "audio clip start"), end = number(clip.end, "audio clip end");
+      if (!id || clipIds.has(id) || end <= start || end > 604800) throw new Error("Invalid audio clip block.");
+      clipIds.add(id);
+      return { id, start, end, label: clip.label === undefined ? "Audio" : text(clip.label, "audio clip label") };
+    });
+    if (clips.length && items.length) throw new Error("Audio clips and MIDI notes must use separate lanes.");
     const instrumentData = lane.instrument == null ? null : record(lane.instrument);
     const instrument = instrumentData ? { kind: instrumentData.kind === undefined ? "unknown" : text(instrumentData.kind, "instrument kind") } : null;
     const mixerData = lane.mixer === undefined ? {} : record(lane.mixer);
     const gain = mixerData.gain_db ?? 0;
     if (typeof gain !== "number" || !Number.isFinite(gain) || gain < -96 || gain > 12) throw new Error("Invalid track gain.");
     const mixer = { gain_db: gain, mute: mixerData.mute === undefined ? false : bool(mixerData.mute, "mute"), solo: mixerData.solo === undefined ? false : bool(mixerData.solo, "solo") };
-    return { id, title: text(lane.title, "lane title"), kind: "midi", content: { type: "notes", items }, instrument, mixer };
+    return { id, title: text(lane.title, "lane title"), kind: "midi", content: { type: "notes", items }, instrument, mixer, ...(clips.length ? { audio_clips: clips } : {}) };
   });
   const grid = array(data.grid, 20000, "grid").map(entry => {
     const marker = record(entry); const time = number(marker.time, "grid time");

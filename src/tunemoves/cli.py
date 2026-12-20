@@ -54,6 +54,13 @@ def _parser() -> argparse.ArgumentParser:
     audio.add_argument("--start-tick", type=int, default=0)
     audio.add_argument("--output", "-o", type=Path, required=True)
     audio.add_argument("--force", action="store_true")
+    take = commands.add_parser("import-take", help="Verify and place a generated take on a new track")
+    take.add_argument("project", type=Path)
+    take.add_argument("receipt", type=Path, help="Take directory or take.json")
+    take.add_argument("--start-tick", type=int, default=0)
+    take.add_argument("--name")
+    take.add_argument("--output", "-o", type=Path, required=True)
+    take.add_argument("--force", action="store_true")
     relink = commands.add_parser("relink-audio", help="Relink an unchanged source by asset UUID")
     relink.add_argument("project", type=Path)
     relink.add_argument("asset_id")
@@ -203,6 +210,20 @@ def main(argv: list[str] | None = None) -> int:
                 session.apply({"type": "add_track", "name": args.source.stem, "track_id": track_id}, session.revision)
             session.apply(command, session.revision)
             print(save_project(session.project, args.output, overwrite=args.force))
+        elif args.command == "import-take":
+            from .core.commands import ProjectSession
+            from .core.takes import inspect_take
+
+            project = load_project(args.project)
+            take = inspect_take(args.receipt)
+            if args.output.resolve() == args.project.resolve():
+                raise ValueError("Save a copy when importing a take; the source project is preserved.")
+            receipt_path = args.receipt / "take.json" if args.receipt.is_dir() else args.receipt
+            if args.output.resolve() == receipt_path.resolve():
+                raise ValueError("Output must not replace the generated take receipt.")
+            session = ProjectSession(project)
+            updated = session.apply(take.import_command(args.start_tick, name=args.name), project.revision)
+            print(save_project(updated, args.output, overwrite=args.force))
         elif args.command == "relink-audio":
             from .core.arrangement import audio_assets, inspect_audio
             from .core.commands import ProjectSession

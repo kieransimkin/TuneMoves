@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("&Save project", "Ctrl+S", self.save),
                 ("Save project &as…", "Ctrl+Shift+S", self.save_as),
                 ("&Import MIDI…", "Ctrl+I", self.import_file),
+                ("Import generated &take…", "", self.import_take),
                 ("&Export MIDI…", "Ctrl+E", self.export_file),
             ]:
                 self.menu_action(menu, title, shortcut, callback)
@@ -258,6 +259,29 @@ def main(argv: list[str] | None = None) -> int:
                     self.send_project()
                 except (OSError, ValueError, TypeError, EOFError) as error:
                     self.fail(error)
+
+        def import_take(self):
+            from tunemoves.core.takes import inspect_take
+
+            generation, revision = self.controller.generation, self.controller.session.revision
+            receipt, _ = QFileDialog.getOpenFileName(
+                self, "Import generated take", "", "Generated take receipt (take.json)"
+            )
+            if not receipt:
+                return
+            try:
+                take = inspect_take(receipt)
+                duration = take.asset.frames / take.asset.sample_rate
+                label = (f"{take.label}: {duration:.2f} s · {take.origin['model']}\n"
+                         "Place on a new track at MIDI tick (first beat = 0):")
+                tick, accepted = QInputDialog.getText(self, "Place generated take", label, text="0")
+                if not accepted:
+                    return
+                if generation != self.controller.generation:
+                    raise ValueError("The project changed while selecting the take. Import it again.")
+                self.edit(take.import_command(int(tick)), revision)
+            except (OSError, RuntimeError, TypeError, ValueError) as error:
+                self.fail(error)
 
         def export_file(self):
             name, _ = QFileDialog.getSaveFileName(self, "Export MIDI", "project.mid", "Standard MIDI file (*.mid)")

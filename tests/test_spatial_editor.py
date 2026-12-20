@@ -92,7 +92,7 @@ def test_desktop_spatial_actions_render_real_wavs(qt, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *_: (str(export), "")))
 
     def exercise(_):
-        window, = [widget for widget in qt.topLevelWidgets() if isinstance(widget, QMainWindow)]
+        window, = [widget for widget in qt.topLevelWidgets() if isinstance(widget, QMainWindow) and widget.isVisible()]
         try:
             window.spatial_preview_action.trigger()
             preview = window.job.result(timeout=20)

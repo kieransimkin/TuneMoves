@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — verified generated take placement
+
+- Verify generated take receipts against PCM before one-step, undoable project
+  import. Show read-only audio blocks on the canonical timeline.
+
 ## Unreleased — ACE-Step qualification preparation
 
 - Add a local runtime, checkpoint and space preflight before loading weights.

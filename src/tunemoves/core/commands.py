@@ -325,6 +325,25 @@ def _execute(project: Project, command: dict) -> None:
     if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "relink_audio"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
+    elif kind == "import_generated_take":
+        from .arrangement import AudioAsset, AudioClip, apply_arrangement, audio_assets
+        from .takes import ORIGIN, normalize_origin
+
+        _shape(command, {"type", "name", "track_id", "asset", "clip", "origin"})
+        if any(track.id == command["track_id"] for track in project.tracks):
+            raise CommandError("Generated take must use a new track ID.")
+        origin = normalize_origin(command["origin"])
+        asset = AudioAsset.from_dict(command["asset"])
+        clip = AudioClip.from_dict(command["clip"])
+        if asset.id in audio_assets(project):
+            raise CommandError("Generated take must use a new audio asset ID.")
+        if (asset.sha256 != origin["audio_sha256"] or clip.asset_id != asset.id
+                or clip.source_start != 0 or clip.source_end != asset.frames):
+            raise CommandError("Generated take origin and full-length source do not match.")
+        _execute(project, {"type": "add_track", "name": command["name"], "track_id": command["track_id"]})
+        apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],
+                                    "asset": command["asset"], "clip": command["clip"]})
+        _track(project, command["track_id"]).metadata[ORIGIN] = origin
     elif kind == "set_spatial":
         from .spatial import SPATIAL, SpatialSettings
         _shape(command, {"type", "track_id", "spatial"})

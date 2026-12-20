@@ -78,3 +78,14 @@ test("native session identity is retained while legacy snapshots omit it", () =>
   assert.equal(validateSnapshot(snapshot()).session_id, undefined);
   assert.throws(() => validateSnapshot({ ...value, session_id: "invalid" }), /session ID/);
 });
+
+test("verified audio clips project as bounded blocks without local source paths", () => {
+  const base = structuredClone(demo);
+  const lane = { ...base.lanes[0], content: { type: "notes", items: [] },
+    audio_clips: [{ id: "clip-1", start: 2, end: 3.5, label: "Take", path: "C:/private/take.wav" }] };
+  const result = validateSnapshot({ ...base, lanes: [lane] });
+  assert.deepEqual(result.lanes[0].audio_clips, [{ id: "clip-1", start: 2, end: 3.5, label: "Take" }]);
+  assert.throws(() => validateSnapshot({ ...base, lanes: [
+    { ...lane, audio_clips: [{ ...lane.audio_clips[0], end: 1 }] },
+  ] }), /Invalid audio clip block/);
+});

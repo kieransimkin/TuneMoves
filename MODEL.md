@@ -36,7 +36,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Local AI backends: CLI adapter for one ACE-Step 1.5 Turbo take in a separately
   installed environment, with bounded execution, validated WAV and a take
   receipt. Checkpoint-backed Dragon performance remains unqualified. No models
-  are bundled and no hosted fallback is provided.
+  are bundled and no hosted fallback is provided. Desktop and CLI verify take
+  receipts before placing each take on a new audio track. Read-only clip blocks
+  use the canonical timeline; only compact provenance is stored in the project.
 - Project license: GPL-3.0-only. Optional components retain their own licenses.
 
 The three research reports are archival and checksum-verified. Changes in current
