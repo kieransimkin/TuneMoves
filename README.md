@@ -24,8 +24,9 @@ motion. The desktop Audio menu can edit spatial keyframes, audition a spatial
 stereo preview and export speaker or Ambisonic PCM. Experimental polar and Cartesian ADM interchange is available for
 interop testing; it is not a licensed or profile-validated Dolby Atmos master.
 
-The [offline audio arrangement](docs/arrangement.md) increment adds CLI import,
-non-destructive clips, trims, fades, overlap and stereo mixdown with MIDI instruments.
+The [offline audio arrangement](docs/arrangement.md) supports desktop and CLI WAV
+import, non-destructive clips, trims, fades, overlap and stereo mixdown with MIDI instruments.
+24-bit PCM and 32-bit float WAV sources retain their precision through the mixer.
 
 The product name is **TuneMoves**, following the naming pattern of **DanceMoves**.
 The Python distribution is `danceflow-tunemoves`, the import is `tunemoves`, and

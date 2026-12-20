@@ -172,7 +172,7 @@ def _render_take(*, output, executable, root, request, backend, model, worker_na
         worker_info = json.loads(info.read_text(encoding="utf-8"))
         if not isinstance(worker_info, dict) or worker_info.get("model") != model:
             raise ValueError(f"{backend} worker did not report the selected model.")
-        asset = inspect_audio(audio)
+        asset = inspect_audio(audio, expected_encoding="pcm16")
         if cancelled is not None and cancelled():
             raise ProcessCancelled("Local generation cancelled before publication.")
         receipt = {

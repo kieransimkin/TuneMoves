@@ -99,7 +99,7 @@ def inspect_take(location: str | Path) -> VerifiedTake:
     source = receipt.parent / "take.wav"
     if source.is_symlink() or not source.is_file():
         raise ValueError("Generated take WAV is missing or is a symbolic link.")
-    asset = inspect_audio(source)
+    asset = inspect_audio(source, expected_encoding="pcm16")
     expected = (_digest(audio.get("sha256")), require_int(audio.get("sample_rate"), "sample rate", 8000),
                 require_int(audio.get("channels"), "channels", 1, 2),
                 require_int(audio.get("frames"), "frames", 1))

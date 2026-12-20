@@ -151,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("&Export MIDI…", "Ctrl+E", self.export_file),
             ]:
                 self.menu_action(menu, title, shortcut, callback)
+            self.import_audio_action = self.menu_action(menu, "Import audio &WAV...", "", self.import_audio)
             menu.addSeparator()
             self.menu_action(menu, "&Recover unsaved project...", "", self.recover_project)
             self.pack_action = self.menu_action(menu, "Pack project &bundle...", "", self.pack_project)
@@ -448,6 +449,24 @@ def main(argv: list[str] | None = None) -> int:
                     self.send_project()
                 except (OSError, ValueError, TypeError, EOFError) as error:
                     self.fail(error)
+
+        def import_audio(self):
+            from tunemoves.core.arrangement import import_audio_track
+
+            if self.job is not None:
+                return
+            identity = self.active_identity()
+            source, _ = QFileDialog.getOpenFileName(
+                self, "Import audio WAV", "", "Mono/stereo WAV (*.wav)")
+            if not source or self.job is not None or identity != self.active_identity():
+                return
+            self.cancelled.clear()
+            self.job_kind = "import-audio"
+            self.job_identity = identity
+            self.job = self.pool.submit(import_audio_track, source, cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Validating the WAV and its content in the background.")
+            self.timer.start()
 
         def import_take(self):
 
@@ -805,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
-                           self.restore_action, self.render_check_action, self.hires_action):
+                           self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -1076,6 +1095,14 @@ def main(argv: list[str] | None = None) -> int:
                     self.status(f"Restored project: {result.project_path}.{external}")
                 else:
                     self.status(f"Packed {result.files} media files: {result.path}.{external}")
+                return
+            if kind == "import-audio":
+                if self.cancelled.is_set() or identity != self.active_identity():
+                    self.status("Project changed or import was cancelled. The WAV was not added.")
+                elif self.edit(result, expected_revision=identity[1]):
+                    encoding = result["asset"].get("encoding", "pcm16")
+                    format_name = {"pcm16": "16-bit PCM", "pcm24": "24-bit PCM", "float32": "32-bit float"}[encoding]
+                    self.status(f"Added a {format_name} WAV on its own track. Source unchanged. Undo is available.")
                 return
             if kind == "render-check":
                 if self.cancelled.is_set() or identity != self.active_identity():

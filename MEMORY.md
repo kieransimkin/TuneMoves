@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - High-resolution audio inputs
+
+- Store source encoding only when not legacy PCM16, retain original bytes,
+  and decode to the mixer's common units without quantizing to PCM16.
+- The authored-clip reader is separate from captured/generated takes and dry
+  instrument prints, which keep their PCM16 contracts.
+
 ## 2026-12-20 - High-resolution stereo delivery
 
 - Quantize only at the stereo master output, not by transcoding the existing

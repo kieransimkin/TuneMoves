@@ -7,7 +7,9 @@ paths in the timeline snapshot.
 
 ## Import and render
 
-Use uncompressed mono or stereo **16-bit PCM WAV** sources. The import reads the
+Use **File > Import audio WAV** in the desktop, or the CLI below. Import adds
+one undoable audio track at project start. Sources can be mono or stereo
+**16-bit PCM, 24-bit PCM or 32-bit float WAV**. The importer reads the
 source header and verifies its content SHA-256; the saved project references an
 absolute path rather than copying or embedding the recording. Keep the source
 files alongside your project and back them up independently. Relink when moving
@@ -138,7 +140,7 @@ rendering; the arrangement duration still includes the authored clip ends.
 - Sources are read in bounded blocks at their original sample rate. Matching rates
   preserve source samples; differing rates use deterministic linear interpolation.
   A production-grade band-limited resampler (especially for downsampling), more
-  input formats/bit depths and time-stretching are later work.
+  compressed input formats and time-stretching are later work.
 - Mono sources duplicate into both stereo channels. Stereo sources retain their
   channels. Clip fades/gain, track gain and master gain are applied in the mixer.
   Overlapping clips sum before final int16 clipping; the receipt counts clipped

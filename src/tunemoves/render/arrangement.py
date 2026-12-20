@@ -1,21 +1,19 @@
 """Bounded-block PCM mixing for non-destructive arrangement clips.
 
-Only final mixdown clips to int16; overlapping clips and instrument tracks sum
-in floating-point PCM units. Linear interpolation is a deterministic preview
+Only final integer mixdown clips; overlapping clips and instrument tracks
+sum in floating-point PCM units. Linear interpolation is a deterministic preview
 resampler, not the planned production-grade band-limited resampler.
 """
 from __future__ import annotations
 
-from array import array
 from collections import defaultdict
 from dataclasses import asdict, dataclass, replace
 from math import cos, pi, sin
 from pathlib import Path
-import sys
-import wave
 
 from tunemoves.core.arrangement import AudioAsset, AudioClip, audio_assets, track_clips
 from tunemoves.core.crossfades import ordered_overlap, track_crossfades
+from tunemoves.core.wave_source import open_source
 from tunemoves.instruments.soundfont import file_sha256
 
 
@@ -91,8 +89,10 @@ class AudioMixer:
         self.assets = {p.asset.id: p.asset for p in placements}
         for key, asset in self.assets.items():
             self.cancelled()
-            path = asset.verify()
-            self.readers[key] = stack.enter_context(wave.open(str(path), "rb"))
+            path = asset.verify(check=self.cancelled)
+            reader = stack.enter_context(open_source(path))
+            asset.match_source(reader)
+            self.readers[key] = reader
 
     def add_block(self, total, start, count, *, placements=None, track_gain=True, contributions=None):
         for p in self.placements if placements is None else placements:
@@ -108,12 +108,7 @@ class AudioMixer:
             stop = (last - 1 - p.start) * source_rate
             base = min(clip.frames - 1, offset // self.rate)
             limit = min(clip.frames, stop // self.rate + 2)
-            reader.setpos(clip.source_start + base)
-            data = array("h", reader.readframes(limit - base))
-            if sys.byteorder != "little":
-                data.byteswap()
-            if len(data) != (limit - base) * channels:
-                raise ValueError(f"Audio source truncated during rendering: {p.asset.path}")
+            data = reader.mixer_samples(clip.source_start + base, limit - base)
             gain = 10 ** (((p.gain_db if track_gain else 0) + clip.gain_db + self.master_gain_db) / 20)
             crossfades = tuple(edge for edge in p.crossfades
                                if first < edge.end_sample and last > edge.start_sample)
@@ -145,5 +140,5 @@ class AudioMixer:
     def verify(self):
         for asset in self.assets.values():
             self.cancelled()
-            if file_sha256(Path(asset.path)) != asset.sha256:
+            if file_sha256(Path(asset.path), check=self.cancelled) != asset.sha256:
                 raise ValueError(f"Audio source changed during rendering: {asset.path}")

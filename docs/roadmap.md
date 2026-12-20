@@ -89,7 +89,8 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 
 [High-resolution WAV exports](high-resolution-wav.md) preserve the offline
 mixer's precision and, in float, headroom above full scale. This advances
-Phase 6 export handoff without changing source or instrument-render formats.
+Phase 6 export handoff. Desktop and CLI import can bring those files back into
+an arrangement without transcoding. Instrument caches and recording stay PCM16.
 
 ## Render readiness
 

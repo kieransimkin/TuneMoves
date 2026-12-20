@@ -98,7 +98,7 @@ class PcmDraft:
             return self.asset
         if not self.finished or self.frames == 0:
             raise ValueError("Stop and review a nonempty take before saving.")
-        take = inspect_audio(self.path)
+        take = inspect_audio(self.path, expected_encoding="pcm16")
         if (take.sample_rate, take.channels, take.frames) != (self.rate, self.channels, self.frames):
             raise ValueError("The recorded WAV does not match the captured audio.")
         publish_staged_file(self.path, self.destination, overwrite=False)

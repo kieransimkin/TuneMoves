@@ -107,7 +107,7 @@ def inspect_render(
     def verify_media(code, track, asset):
         if asset.id not in checked_media:
             try:
-                asset.verify()
+                asset.verify(check=lambda: _cancel(cancelled))
             except (ValueError, OSError, EOFError, wave.Error) as exc:
                 checked_media[asset.id] = str(exc)
             else:

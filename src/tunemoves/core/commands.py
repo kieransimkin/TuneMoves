@@ -327,25 +327,28 @@ def _execute(project: Project, command: dict) -> None:
                 "split_audio_clip", "set_audio_crossfade", "remove_audio_crossfade"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
-    elif kind == "import_recorded_audio":
+    elif kind in {"import_audio_track", "import_recorded_audio"}:
         from .arrangement import AudioAsset, AudioClip, apply_arrangement, audio_assets
 
         _shape(command, {"type", "track_id", "name", "asset", "clip"})
         asset = AudioAsset.from_dict(command["asset"])
         clip = AudioClip.from_dict(command["clip"])
         if any(track.id == command["track_id"] for track in project.tracks):
-            raise CommandError("A recording must use a new audio track ID.")
+            raise CommandError("Choose a new audio track ID.")
         if (asset.id in audio_assets(project) or clip.asset_id != asset.id or clip.source_start != 0
                 or clip.source_end != asset.frames or clip.generated_take is not None):
-            raise CommandError("A recording must reference a new, full-length captured WAV.")
+            raise CommandError("Audio import must reference a new full-length WAV.")
+        if kind == "import_recorded_audio" and asset.encoding != "pcm16":
+            raise CommandError("A recording must use PCM16 capture audio.")
         if clip.end_seconds(project.tempo_map, asset) > 604800:
-            raise CommandError("The recording must end within seven days of project time.")
+            raise CommandError("The audio clip must end within seven days of project time.")
         _execute(project, {"type": "add_audio_track", "name": command["name"], "track_id": command["track_id"]})
         apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],
                                     "asset": command["asset"], "clip": command["clip"]})
-        _track(project, command["track_id"]).metadata["recorded_audio"] = {
-            "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
-        }
+        if kind == "import_recorded_audio":
+            _track(project, command["track_id"]).metadata["recorded_audio"] = {
+                "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
+            }
     elif kind in {"freeze_track", "thaw_track", "relink_frozen"}:
         from .freeze import FROZEN, FrozenTrack, eligible, performance_signature
 
@@ -453,7 +456,7 @@ def _execute(project: Project, command: dict) -> None:
         if asset.id in audio_assets(project):
             raise CommandError("Generated take must use a new audio asset ID.")
         if (asset.sha256 != origin["audio_sha256"] or clip.asset_id != asset.id
-                or clip.source_start != 0 or clip.source_end != asset.frames):
+                or clip.source_start != 0 or clip.source_end != asset.frames or asset.encoding != "pcm16"):
             raise CommandError("Generated take origin and full-length source do not match.")
         _execute(project, {"type": "add_track", "name": command["name"], "track_id": command["track_id"]})
         apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],

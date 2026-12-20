@@ -45,7 +45,7 @@ def print_instrument(project, track_id, destination, *, tail_seconds=2.0, execut
         result = render_project(project, staged, cache_dir=scratch / "renders", executable=executable,
                                 sample_rate=project.sample_rate, tail_seconds=tail_seconds,
                                 vst_python=vst_python, cancelled=cancelled)
-        asset = inspect_audio(staged)
+        asset = inspect_audio(staged, expected_encoding="pcm16")
         if (asset.sha256 != result.sha256 or asset.frames != frames
                 or asset.sample_rate != project.sample_rate or asset.channels != 2):
             raise ValueError("Instrument print did not match its verified render receipt.")

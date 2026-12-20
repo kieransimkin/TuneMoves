@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - high-resolution audio sources
+
+- Import 16/24-bit PCM and 32-bit float WAV from the desktop or CLI without
+  transcoding, including WAV extensible layout used by common editors.
+- Preserve source encoding in project bundles and reject malformed samples.
+
 ## Unreleased - high-resolution WAV
 
 - Export full mixes or sections as 24-bit PCM or 32-bit float stereo WAV.

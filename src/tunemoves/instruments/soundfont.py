@@ -27,10 +27,12 @@ class InstrumentAssetError(InstrumentError):
     """The selected instrument bytes or preset no longer match the assignment."""
 
 
-def file_sha256(path: Path) -> str:
+def file_sha256(path: Path, *, check=None) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         while chunk := stream.read(1024 * 1024):
+            if check is not None:
+                check()
             digest.update(chunk)
     return digest.hexdigest()
 

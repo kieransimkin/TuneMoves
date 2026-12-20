@@ -11,14 +11,14 @@ import math
 from pathlib import Path
 import re
 from uuid import UUID, uuid4
-import wave
 
 from .timing import require_int
+from .wave_source import ENCODINGS, SAMPLE_BYTES, open_source
 from tunemoves.instruments.soundfont import file_sha256
 
 AUDIO_KIND = "audio_wav"
 CLIPS = "audio_clips"
-MAX_FRAMES = (0xFFFFFFFF - 44) // 2
+MAX_WAV_DATA = 0xFFFFFFFF - 44
 
 
 def _uuid(value, label):
@@ -46,6 +46,7 @@ class AudioAsset:
     channels: int
     frames: int
     kind: str = AUDIO_KIND
+    encoding: str = "pcm16"
 
     def validate(self):
         _uuid(self.id, "Audio asset ID")
@@ -63,11 +64,16 @@ class AudioAsset:
             raise ValueError("Audio asset requires a SHA-256 digest.")
         require_int(self.sample_rate, "source sample rate", 8000, 384000)
         require_int(self.channels, "source channels", 1, 2)
-        require_int(self.frames, "source frames", 1, MAX_FRAMES // self.channels)
+        if self.encoding not in ENCODINGS:
+            raise ValueError("Unsupported WAV source encoding.")
+        require_int(self.frames, "source frames", 1, MAX_WAV_DATA // (self.channels * SAMPLE_BYTES[self.encoding]))
 
     def to_dict(self):
         self.validate()
-        return asdict(self)
+        result = asdict(self)
+        if self.encoding == "pcm16":
+            result.pop("encoding")  # Existing schema-1 assets keep their byte representation.
+        return result
 
     @classmethod
     def from_dict(cls, data):
@@ -78,38 +84,41 @@ class AudioAsset:
         asset.validate()
         return asset
 
-    def verify(self):
+    def match_source(self, reader):
+        if reader.format.identity() != (self.sample_rate, self.channels, self.frames, self.encoding):
+            raise ValueError(f"Audio source format does not match its record: {self.path}")
+
+    def verify_shape(self, path, *, check=None):
+        with open_source(path) as reader:
+            self.match_source(reader)
+            reader.verify_samples(check=check)
+
+    def verify(self, *, check=None):
         path = Path(self.path)
         if not path.is_absolute() or not path.is_file():
             raise ValueError(f"Missing audio source: {self.path}. Relink the asset.")
-        if file_sha256(path) != self.sha256:
+        if file_sha256(path, check=check) != self.sha256:
             raise ValueError(f"Audio source changed: {self.path}. Relink identical bytes or import as a new asset.")
-        with wave.open(str(path), "rb") as reader:
-            if _shape(reader) != (self.sample_rate, self.channels, self.frames):
-                raise ValueError(f"Audio source format changed: {self.path}")
-            reader.setpos(self.frames - 1)
-            if len(reader.readframes(1)) != self.channels * 2:
-                raise ValueError(f"Audio source truncated: {self.path}")
+        self.verify_shape(path, check=check)
         return path
 
 
-def _shape(reader):
-    if reader.getsampwidth() != 2 or reader.getcomptype() != "NONE":
-        raise ValueError("Only uncompressed 16-bit PCM WAV sources are supported.")
-    return reader.getframerate(), reader.getnchannels(), reader.getnframes()
-
-
-def inspect_audio(path: str | Path, *, asset_id: str | None = None) -> AudioAsset:
+def inspect_audio(path: str | Path, *, asset_id: str | None = None,
+                  expected_encoding: str | None = None, check=None) -> AudioAsset:
     path = Path(path).expanduser().resolve(strict=True)
-    digest = file_sha256(path)
+    digest = file_sha256(path, check=check)
     try:
-        with wave.open(str(path), "rb") as reader:
-            rate, channels, frames = _shape(reader)
-    except (wave.Error, EOFError) as exc:
-        raise ValueError(f"Invalid PCM WAV: {path}") from exc
-    asset = AudioAsset(asset_id or str(uuid4()), str(path), digest, rate, channels, frames)
+        with open_source(path) as reader:
+            rate, channels, frames, encoding = reader.format.identity()
+            if expected_encoding is not None and encoding != expected_encoding:
+                raise ValueError(f"Expected {expected_encoding} WAV, found {encoding}.")
+            reader.verify_samples(check=check)
+    except ValueError as exc:
+        raise ValueError(f"Invalid WAV: {path}: {exc}") from exc
+    asset = AudioAsset(asset_id or str(uuid4()), str(path), digest, rate, channels, frames, encoding=encoding)
     asset.validate()
-    asset.verify()
+    if file_sha256(path, check=check) != digest:
+        raise ValueError(f"Audio source changed while being imported: {path}")
     return asset
 
 
@@ -372,9 +381,23 @@ def apply_arrangement(project, command):
     track.metadata[CLIPS] = [clip.to_dict() for clip in clips]
 
 
-def import_command(path, track_id, start_tick=0):
+def import_command(path, track_id, start_tick=0, *, check=None):
     """Explicit native file import; persist only immutable media identity."""
-    asset = inspect_audio(path)
+    asset = inspect_audio(path, check=check)
     clip = AudioClip(str(uuid4()), asset.id, start_tick, 0, asset.frames, label=Path(asset.path).name[:512])
     clip.validate(asset)
     return {"type": "add_audio_clip", "track_id": track_id, "asset": asset.to_dict(), "clip": clip.to_dict()}
+
+
+def import_audio_track(path, start_tick=0, *, cancelled=None):
+    """Inspect the file before submitting an atomic new-track edit."""
+    from tunemoves.platform.process import ProcessCancelled
+
+    def check():
+        if cancelled is not None and cancelled():
+            raise ProcessCancelled("Audio import cancelled.")
+
+    check()
+    command = import_command(path, str(uuid4()), start_tick, check=check)
+    check()
+    return {**command, "type": "import_audio_track", "name": Path(path).stem.strip()[:128] or "Audio"}

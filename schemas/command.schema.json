@@ -6,7 +6,7 @@
   "oneOf": [
     {"type": "object", "additionalProperties": false,
       "required": ["type", "track_id", "name", "asset", "clip"], "properties": {
-      "type": {"const": "import_recorded_audio"}, "track_id": {"$ref": "#/$defs/track_id"},
+      "type": {"enum": ["import_recorded_audio", "import_audio_track"]}, "track_id": {"$ref": "#/$defs/track_id"},
       "name": {"type": "string", "minLength": 1, "maxLength": 128}, "asset": {"$ref": "#/$defs/audio_asset"},
       "clip": {"$ref": "#/$defs/audio_clip"}
     }},
@@ -190,7 +190,8 @@
         "kind": {"const": "audio_wav"}, "id": {"$ref": "#/$defs/track_id"}, "path": {"type": "string", "minLength": 1},
         "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "sample_rate": {"type": "integer", "minimum": 8000, "maximum": 384000},
-        "channels": {"enum": [1, 2]}, "frames": {"type": "integer", "minimum": 1}
+        "channels": {"enum": [1, 2]}, "frames": {"type": "integer", "minimum": 1},
+        "encoding": {"enum": ["pcm16", "pcm24", "float32"], "default": "pcm16"}
       }},
     "audio_clip": {"type": "object", "additionalProperties": false,
       "required": ["id", "asset_id", "start_tick", "source_start", "source_end"], "properties": {

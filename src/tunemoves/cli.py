@@ -551,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
                 freeze = FrozenTrack.from_track(track) if track else None
                 if freeze is None:
                     raise ValueError("Choose an existing frozen track.")
-                asset = inspect_audio(args.wav, asset_id=freeze.asset.id)
+                asset = inspect_audio(args.wav, asset_id=freeze.asset.id, expected_encoding="pcm16")
                 command = {"type": "relink_frozen", "track_id": args.track,
                            "record": replace(freeze, asset=asset).to_dict()}
             else:

@@ -50,7 +50,7 @@ class FrozenTrack:
             raise ValueError("Invalid instrument freeze record.")
         asset = AudioAsset.from_dict(data["asset"])
         signature, tail, backend = data["signature"], data["tail_seconds"], data["backend"]
-        if (asset.channels != 2 or asset.sample_rate > 96000 or
+        if (asset.channels != 2 or asset.sample_rate > 96000 or asset.encoding != "pcm16" or
                 not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature)
                 or type(tail) not in (float, int) or not math.isfinite(tail) or not 0 <= tail <= 120
                 or backend not in ("vst3", "fluidsynth")):

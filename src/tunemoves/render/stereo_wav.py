@@ -7,10 +7,10 @@ import struct
 import sys
 from typing import BinaryIO
 
+from tunemoves.core.wave_source import ENCODINGS, SAMPLE_BYTES
 from .fluidsynth import RenderError
 
-ENCODINGS = ("pcm16", "pcm24", "float32")
-SAMPLE_BYTES = {"pcm16": 2, "pcm24": 3, "float32": 4}
+__all__ = ["ENCODINGS", "StereoSignal", "StereoWriter", "file_size", "header", "verify_stereo"]
 
 
 def _stride(encoding):

@@ -28,4 +28,7 @@ or loudness measurement. Silence records no dBFS peak.
 Each section uses the same range and prior effect state as the ordinary WAV
 export. Output is standard RIFF WAV, subject to its size limit. Spatial/ADM
 output keeps its own encoding; the mix-stem bundle retains its PCM16
-reference master. TuneMoves' clip import still expects PCM16 WAV.
+reference master. You can reimport these exports or stems as ordinary
+[audio clips](arrangement.md#import-and-render) without converting to PCM16.
+Imported float peaks above 0 dBFS are retained through the mixer. An integer
+preview or export can clip them, so reduce the level if needed.

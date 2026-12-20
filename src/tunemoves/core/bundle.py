@@ -9,7 +9,6 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import struct
-import wave
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 from .arrangement import AUDIO_KIND, AudioAsset
@@ -100,20 +99,9 @@ def _instrument(item, path):
     raise ValueError("Project bundles support SoundFont and VST3 instrument records only.")
 
 
-def _check_pcm(asset, path):
-    # Byte identity is checked while streaming; verify shape without hashing
-    # the whole source a second time or allocating its media in memory.
-    try:
-        with wave.open(str(path), "rb") as reader:
-            actual = (reader.getframerate(), reader.getnchannels(), reader.getnframes(),
-                      reader.getsampwidth(), reader.getcomptype())
-            if actual != (asset.sample_rate, asset.channels, asset.frames, 2, "NONE"):
-                raise ValueError("Audio source format does not match the project bundle.")
-            reader.setpos(asset.frames - 1)
-            if len(reader.readframes(1)) != 2 * asset.channels:
-                raise ValueError("Audio source is truncated.")
-    except (wave.Error, EOFError) as error:
-        raise ValueError(f"Project media is not a valid PCM WAV: {path.name}") from error
+def _check_pcm(asset, path, *, cancelled=None):
+    # The bundle's streaming copy checks byte identity.
+    asset.verify_shape(path, check=lambda: _check(cancelled))
 
 
 def _check_bank(instrument):
@@ -191,7 +179,7 @@ def pack_bundle(project, destination, *, include_soundfonts=False, cancelled=Non
     def adapt(asset):
         _check(cancelled)
         source = Path(asset.path).resolve(strict=True)
-        _check_pcm(asset, source)
+        _check_pcm(asset, source, cancelled=cancelled)
         name = _audio_entry(asset)
         queue(name, source, asset.sha256)
         return replace(asset, path=PREFIX + name)
@@ -244,7 +232,7 @@ def pack_bundle(project, destination, *, include_soundfonts=False, cancelled=Non
     return BundleResult(dest, None, len(media), total, tuple(external))
 
 
-def _references(project, target, verify_in=None):
+def _references(project, target, verify_in=None, *, cancelled=None):
     current = _frozen_current(project)
     names = set()
     external = []
@@ -255,7 +243,7 @@ def _references(project, target, verify_in=None):
             raise ValueError("Bundle audio does not use its pinned portable reference.")
         names.add(name)
         if verify_in is not None:
-            _check_pcm(asset, verify_in / name)
+            _check_pcm(asset, verify_in / name, cancelled=cancelled)
         return replace(asset, path=str(target / name))
 
     project.assets = [
@@ -397,7 +385,7 @@ def restore_bundle(source, destination, *, cancelled=None):
         for name, (size, digest) in media.items():
             with archive.open(name) as reader, (stage / name).open("xb") as writer:
                 _copy_verified(reader, writer, size, digest, cancelled)
-        _, external = _references(project, dest, verify_in=stage)
+        _, external = _references(project, dest, verify_in=stage, cancelled=cancelled)
         final_score = dest / "project.tunemoves.json"
         staged_score = save_project(project, stage / final_score.name)
         _check(cancelled)

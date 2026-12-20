@@ -23,11 +23,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   Experimental offline VST3 discovery, raw-state capture and render workers use
   an optional separate Pedalboard interpreter. Native Windows instrument proof,
   plugin editors, host transport/latency, CLAP and live transport remain open.
-- Arrangement: CLI-first schema-1 audio asset/clip records, verified PCM16 WAV
-  references, source trims, beat-anchored placement, linear fades, overlapping
-  clip mixdown and source relinking. Actual WAV fixtures verify sample output;
-  the existing built UI does not yet draw clip blocks. Production resampling,
-  automation, inserts, buses and device qualification remain open.
+- Arrangement: desktop and CLI audio imports, verified PCM16/24 and float32 WAV
+  references, source trims, beat-anchored placement, fades and source relinking.
+  Fixtures verify sample output; production resampling and hardware qualification
+  are separate gates.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.
