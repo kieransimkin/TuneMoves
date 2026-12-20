@@ -286,7 +286,9 @@ def main(argv: list[str] | None = None) -> int:
                                  "notes": len(track.notes()), "instrument": track.instrument,
                                  "mixer": track.metadata.get("mixer", {}),
                                  "spatial": track.metadata.get("spatial", {}),
-                                 "audio_clips": track.metadata.get("audio_clips", [])} for track in project.tracks],
+                                 "audio_clips": track.metadata.get("audio_clips", []),
+                                 "audio_crossfades": track.metadata.get("audio_crossfades", [])}
+                                for track in project.tracks],
                      "audio_assets": [asset for asset in project.assets if asset.get("kind") == "audio_wav"],
                      "tempos": [change.to_dict() for change in project.tempo_changes]})
         elif args.command == "notes":

@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Audio clip editing
+
+- Link crossfades by clip identity on the same track. Evaluate the current
+  overlap on the output clock rather than baking fades into source WAVs.
+- Split only outside existing fades. Both halves retain the source identity,
+  gain and provenance, as a single reversible edit.
+
 ## 2026-12-20 - Mix stems increment
 
 - Capture contributors before the final PCM conversion, not by soloing and

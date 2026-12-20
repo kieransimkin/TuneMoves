@@ -53,6 +53,31 @@ in the inspector. The original clip identity, source WAV and generated-take
 provenance travel with the clip. Track-level mixer settings belong to the
 destination; clip gain, trim and fades stay with the clip.
 
+### Split clips and crossfade an overlap
+
+Use **Edit > Clip splits and crossfades**. To split, select the clip and
+enter a project tick strictly inside it. Its two pieces share the original
+WAV, retain gain and provenance, and keep the outer fades. A split cannot
+cut through an existing fade or a clip with a linked crossfade. It is
+sample-exact at the project render rate when source and project rates match;
+with resampling, the source cut rounds to the nearest source frame.
+
+To crossfade, first move clips onto the same track with a top-to-tail
+overlap. The incoming clip should start after the outgoing clip starts and end
+after it ends. Select the two clips and a curve: choose **Linear** for material
+that is similar or in phase, or try **Equal power** for unrelated material.
+The dialog shows the duration of the overlap at the project sample rate.
+
+Fades are calculated across the actual overlap on the output clock, including
+during section exports and stem renders. A link follows changes to clip timing.
+If the overlap disappears or reverses, the link is kept but does not affect the
+mix until a valid overlap returns. Deleting or moving either clip to another
+track removes its link. A clip has at most one link per edge. Existing clip
+fades multiply with the linked curve, as do intersecting fade edges in a chain.
+Nothing moves or rewrites either recording, and each edit is one undo step.
+Older builds that do not support crossfades can open the project but will
+not apply the linked fades. Share a stereo render or mix stems if needed.
+
 ### Non-destructive CLI edits
 
 Create `edit.json` with the actual IDs returned by `show` (example values only):
@@ -81,11 +106,14 @@ uv run --no-sync tunemoves edit arranged.tunemoves.json --commands edit.json --o
 change source selection, not the musical start, unless `start_tick` is also
 provided. Fades are linear in source-frame time, from zero to unity for fade-in
 and unity to zero for fade-out. Fade lengths must fit inside the trimmed range.
-Overlapping two clips with matching complementary fades gives a linear crossfade;
-there is no automatic crossfade command or equal-power fade yet. `gain_db` is per
+`gain_db` is per
 clip in addition to track and master gain. Remove a clip with `remove_audio_clip`
 (track/clip UUID); duplicate via `add_audio_clip` (a fresh clip UUID, existing asset
 UUID and desired source range). Empty audio tracks remain audio tracks.
+Use `split_audio_clip` with `track_id`, `clip_id`, `split_tick` and optional
+`right_id`. Use `set_audio_crossfade` with `track_id`, `outgoing_id`,
+`incoming_id` and `curve` (`linear` or `equal-power`).
+`remove_audio_crossfade` takes the same IDs without a curve.
 
 The same commands work with `ProjectSession` revision guards, undo/redo and
 transactional validation. The CLI accepts `--expected-revision`; its ordered

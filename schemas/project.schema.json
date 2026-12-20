@@ -50,6 +50,15 @@
                     "properties": {"type": {"type": "string"}, "time": false}}
       }
     },
+    "audio_crossfade": {
+      "type": "object", "additionalProperties": false,
+      "required": ["outgoing_id", "incoming_id", "curve"],
+      "properties": {
+        "outgoing_id": {"type": "string", "format": "uuid"},
+        "incoming_id": {"type": "string", "format": "uuid"},
+        "curve": {"enum": ["linear", "equal-power"]}
+      }
+    },
     "track": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "name", "events"],
@@ -57,7 +66,10 @@
         "id": {"type": "string", "format": "uuid"},
         "name": {"type": "string", "maxLength": 65536},
         "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
-        "instrument": {"type": ["object", "null"]}, "metadata": {"type": "object"}
+        "instrument": {"type": ["object", "null"]},
+        "metadata": {"type": "object", "properties": {
+          "audio_crossfades": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/audio_crossfade"}}
+        }}
       }
     },
     "midi_source": {

@@ -28,6 +28,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   clip mixdown and source relinking. Actual WAV fixtures verify sample output;
   the existing built UI does not yet draw clip blocks. Production resampling,
   automation, inserts, buses and device qualification remain open.
+- Audio edits: the desktop and CLI split clips at authored ticks, and link
+  same-track overlaps with linear or equal-power crossfades. The offline
+  mixer evaluates each transition at the current output sample rate.
 - Mix stem export: desktop and CLI print aligned stereo float contributions
   from direct tracks and group/return buses, with the reference PCM master
   from the same pass. Full-mix and named-section exports are verified on

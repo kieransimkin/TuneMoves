@@ -323,7 +323,8 @@ def _execute(project: Project, command: dict) -> None:
     kind = command.get("type")
     if not isinstance(kind, str):
         raise CommandError("A command requires a string type discriminator.")
-    if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio"}:
+    if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio",
+                "split_audio_clip", "set_audio_crossfade", "remove_audio_crossfade"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
     elif kind == "import_recorded_audio":

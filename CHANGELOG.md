@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - clip splits and crossfades
+
+- Add reversible clip splitting and linked linear/equal-power crossfades
+  across overlapping audio clips, through the desktop and edit CLI.
+
 ## Unreleased - aligned mix stems
 
 - Export direct tracks and shared group/return buses as aligned stereo

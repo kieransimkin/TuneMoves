@@ -7,13 +7,35 @@ resampler, not the planned production-grade band-limited resampler.
 from __future__ import annotations
 
 from array import array
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import asdict, dataclass, replace
+from math import cos, pi, sin
 from pathlib import Path
 import sys
 import wave
 
 from tunemoves.core.arrangement import AudioAsset, AudioClip, audio_assets, track_clips
+from tunemoves.core.crossfades import ordered_overlap, track_crossfades
 from tunemoves.instruments.soundfont import file_sha256
+
+
+@dataclass(frozen=True, slots=True)
+class FadeEdge:
+    start_sample: int
+    end_sample: int
+    rising: bool
+    curve: str
+    partner_id: str
+
+    def gain_at(self, frame):
+        if not self.start_sample <= frame < self.end_sample:
+            return 1.0
+        amount = (frame - self.start_sample) / (self.end_sample - self.start_sample - 1)
+        if self.curve == "linear":
+            return amount if self.rising else 1.0 - amount
+        if amount in (0.0, 1.0):
+            return amount if self.rising else 1.0 - amount
+        return sin(amount * pi / 2) if self.rising else cos(amount * pi / 2)
 
 
 @dataclass(frozen=True)
@@ -24,11 +46,13 @@ class PlacedClip:
     start: int
     end: int
     gain_db: float
+    crossfades: tuple[FadeEdge, ...] = ()
 
     def receipt(self):
         return {"track_id": self.track_id, "asset": self.asset.to_dict(),
                 "clip": self.clip.to_dict(), "start_sample": self.start,
-                "end_sample": self.end, "track_gain_db": self.gain_db}
+                "end_sample": self.end, "track_gain_db": self.gain_db,
+                **({"crossfades": [asdict(edge) for edge in self.crossfades]} if self.crossfades else {})}
 
 
 def placed_clips(project, selected, sample_rate):
@@ -36,13 +60,24 @@ def placed_clips(project, selected, sample_rate):
     clock = project.tempo_map
     result = []
     for track, mix in selected:
+        placements = {}
         for clip in track_clips(track):
             asset = assets[clip.asset_id]
             start = clock.to_samples(clip.start_tick, sample_rate)
             end = clip.end_sample(clock, asset, sample_rate)
             if end <= start:
                 raise ValueError(f"Clip {clip.label!r} is shorter than one output sample.")
-            result.append(PlacedClip(track.id, asset, clip, start, end, mix.gain_db))
+            placements[clip.id] = PlacedClip(track.id, asset, clip, start, end, mix.gain_db)
+        edges = defaultdict(list)
+        for item in track_crossfades(track):
+            left, right = placements[item.outgoing_id], placements[item.incoming_id]
+            window = ordered_overlap(left.start, left.end, right.start, right.end)
+            if window is None:
+                continue
+            edges[left.clip.id].append(FadeEdge(*window, False, item.curve, right.clip.id))
+            edges[right.clip.id].append(FadeEdge(*window, True, item.curve, left.clip.id))
+        result.extend(replace(p, crossfades=tuple(edges[p.clip.id])) if p.clip.id in edges else p
+                      for p in placements.values())
     return result
 
 
@@ -80,6 +115,8 @@ class AudioMixer:
             if len(data) != (limit - base) * channels:
                 raise ValueError(f"Audio source truncated during rendering: {p.asset.path}")
             gain = 10 ** (((p.gain_db if track_gain else 0) + clip.gain_db + self.master_gain_db) / 20)
+            crossfades = tuple(edge for edge in p.crossfades
+                               if first < edge.end_sample and last > edge.start_sample)
             for frame in range(first, last):
                 phase, remainder = divmod(offset, self.rate)
                 pos = min(clip.frames - 1, phase)
@@ -91,6 +128,8 @@ class AudioMixer:
                     envelope = min(envelope, source_pos / max(1, clip.fade_in - 1))
                 if clip.fade_out:
                     envelope = min(envelope, max(0, clip.frames - 1 - source_pos) / max(1, clip.fade_out - 1))
+                for edge in crossfades:
+                    envelope *= edge.gain_at(frame)
                 g = gain * envelope
                 out = (frame - start) * 2
                 for channel in range(2):

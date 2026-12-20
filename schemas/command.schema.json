@@ -143,6 +143,23 @@
     {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "clip_id"], "properties": {
       "type": {"const": "remove_audio_clip"}, "track_id": {"$ref": "#/$defs/track_id"}, "clip_id": {"$ref": "#/$defs/track_id"}
     }},
+    {"type": "object", "additionalProperties": false,
+      "required": ["type", "track_id", "clip_id", "split_tick"], "properties": {
+        "type": {"const": "split_audio_clip"}, "track_id": {"$ref": "#/$defs/track_id"},
+        "clip_id": {"$ref": "#/$defs/track_id"}, "split_tick": {"$ref": "#/$defs/tick"},
+        "right_id": {"$ref": "#/$defs/track_id"}
+    }},
+    {"type": "object", "additionalProperties": false,
+      "required": ["type", "track_id", "outgoing_id", "incoming_id", "curve"], "properties": {
+        "type": {"const": "set_audio_crossfade"}, "track_id": {"$ref": "#/$defs/track_id"},
+        "outgoing_id": {"$ref": "#/$defs/track_id"}, "incoming_id": {"$ref": "#/$defs/track_id"},
+        "curve": {"enum": ["linear", "equal-power"]}
+    }},
+    {"type": "object", "additionalProperties": false,
+      "required": ["type", "track_id", "outgoing_id", "incoming_id"], "properties": {
+        "type": {"const": "remove_audio_crossfade"}, "track_id": {"$ref": "#/$defs/track_id"},
+        "outgoing_id": {"$ref": "#/$defs/track_id"}, "incoming_id": {"$ref": "#/$defs/track_id"}
+    }},
     {"type": "object", "additionalProperties": false, "required": ["type", "asset_id", "path"], "properties": {
       "type": {"const": "relink_audio"}, "asset_id": {"$ref": "#/$defs/track_id"}, "path": {"type": "string", "minLength": 1}
     }},

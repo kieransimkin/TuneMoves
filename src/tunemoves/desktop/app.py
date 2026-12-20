@@ -163,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
             self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
             self.menu_action(edit, "Arrangement &sections...", "", self.edit_sections)
+            self.menu_action(edit, "Clip splits and &crossfades...", "", self.edit_clips)
             instruments = self.menuBar().addMenu("&Instruments")
             self.menu_action(instruments, "Assign &SoundFont…", "", self.assign_instrument)
             self.menu_action(instruments, "&VST3 instruments…", "", self.open_vst3)
@@ -641,6 +642,19 @@ def main(argv: list[str] | None = None) -> int:
                                  "changes": {"inserts": dialog.result_items}})
                 if self.edit(command, project.revision):
                     self.status("Insert rack updated. Render for playback to hear it.")
+
+        def edit_clips(self):
+            from tunemoves.desktop.clip_edits import ClipEditDialog
+
+            generation = self.controller.generation
+
+            def apply(command, revision):
+                if generation != self.controller.generation:
+                    self.status("The project changed. Reopen Clip splits and crossfades.", ok=False)
+                    return False
+                return self.edit(command, revision)
+
+            ClipEditDialog(self, lambda: self.controller.project, apply).exec()
 
         def edit_sections(self):
             from tunemoves.desktop.sections import SectionDialog

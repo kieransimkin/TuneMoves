@@ -203,14 +203,20 @@ def track_clips(track):
 
 
 def validate_arrangement(project):
+    from .crossfades import CROSSFADES, validate_crossfades
+
     assets = audio_assets(project)
     ids = set()
     for track in project.tracks:
         if CLIPS not in track.metadata:
+            if CROSSFADES in track.metadata:
+                validate_crossfades(track, ())
             continue
         if track.instrument is not None or any(not event.is_meta for event in track.events):
             raise ValueError("Audio tracks cannot also contain MIDI performance or instruments.")
-        for clip in track_clips(track):
+        clips = track_clips(track)
+        validate_crossfades(track, clips)
+        for clip in clips:
             if clip.id in ids or clip.asset_id not in assets:
                 raise ValueError("Duplicate clip ID or missing audio asset reference.")
             clip.validate(assets[clip.asset_id])
@@ -238,6 +244,8 @@ def _exact(command, required, optional=()):
 
 def apply_arrangement(project, command):
     """Called only on a detached ProjectSession candidate, without file I/O."""
+    from .crossfades import Crossfade, forget_clip, project_overlap, store_crossfades, track_crossfades
+
     kind = command["type"]
     if kind == "relink_audio":
         _exact(command, {"type", "asset_id", "path"})
@@ -253,6 +261,60 @@ def apply_arrangement(project, command):
     if track is None:
         raise ValueError("Unknown audio track ID.")
     clips = track_clips(track)
+    if kind in {"set_audio_crossfade", "remove_audio_crossfade"}:
+        keys = {"type", "track_id", "outgoing_id", "incoming_id"}
+        _exact(command, keys | ({"curve"} if kind == "set_audio_crossfade" else set()))
+        pair = command["outgoing_id"], command["incoming_id"]
+        rows = track_crossfades(track)
+        existing = next((i for i, item in enumerate(rows)
+                         if (item.outgoing_id, item.incoming_id) == pair), None)
+        if kind == "remove_audio_crossfade":
+            if existing is None:
+                raise ValueError("No crossfade for that clip pair.")
+            rows.pop(existing)
+        else:
+            item = Crossfade.from_dict({"outgoing_id": pair[0], "incoming_id": pair[1], "curve": command["curve"]})
+            by_id = {clip.id: clip for clip in clips}
+            if not by_id.keys() >= set(pair):
+                raise ValueError("Both crossfade clips must be on this audio track.")
+            if project_overlap(project, by_id[pair[0]], by_id[pair[1]], audio_assets(project)) is None:
+                raise ValueError("The incoming clip must start inside the outgoing clip and end after it.")
+            if existing is None:
+                rows.append(item)
+            else:
+                rows[existing] = item
+        store_crossfades(track, rows)
+        return
+    if kind == "split_audio_clip":
+        _exact(command, {"type", "track_id", "clip_id", "split_tick"}, {"right_id"})
+        index = next((i for i, clip in enumerate(clips) if clip.id == command["clip_id"]), None)
+        if index is None:
+            raise ValueError("Unknown audio clip ID.")
+        clip = clips[index]
+        tick = require_int(command["split_tick"], "split tick", clip.start_tick + 1, 2**53 - 1)
+        if any(row.links(clip.id) for row in track_crossfades(track)):
+            raise ValueError("Remove this clip's linked crossfade before splitting it.")
+        asset = audio_assets(project)[clip.asset_id]
+        clock, rate = project.tempo_map, project.sample_rate
+        split_sample = clock.to_samples(tick, rate)
+        start, end = clock.to_samples(clip.start_tick, rate), clip.end_sample(clock, asset, rate)
+        if not start < split_sample < end:
+            raise ValueError("Split inside the clip, leaving at least one output sample on each side.")
+        offset = round(Fraction((split_sample - start) * asset.sample_rate, rate))
+        if not 0 < offset < clip.frames:
+            raise ValueError("Split inside the clip, leaving at least one source frame on each side.")
+        if any(round(Fraction(frames * rate, asset.sample_rate)) == 0
+               for frames in (offset, clip.frames - offset)):
+            raise ValueError("A split piece would be inaudible at the project sample rate.")
+        if offset < clip.fade_in or clip.frames - offset < clip.fade_out:
+            raise ValueError("Choose a split outside the clip's existing fades.")
+        right_id = command.get("right_id", str(uuid4()))
+        _uuid(right_id, "Right clip ID")
+        cut = clip.source_start + offset
+        clips[index:index + 1] = [replace(clip, source_end=cut, fade_out=0),
+                                  replace(clip, id=right_id, start_tick=tick, source_start=cut, fade_in=0)]
+        track.metadata[CLIPS] = [item.to_dict() for item in clips]
+        return
     if kind == "move_audio_clip":
         _exact(command, {"type", "track_id", "clip_id", "target_track_id"}, {"start_tick"})
         target = next((t for t in project.tracks if t.id == command["target_track_id"]), None)
@@ -277,6 +339,7 @@ def apply_arrangement(project, command):
         if moved.end_seconds(project.tempo_map, asset) > 604800:
             raise ValueError("The moved clip must end within seven days.")
         clips.pop(index)
+        forget_clip(track, clip.id)
         track.metadata[CLIPS] = [item.to_dict() for item in clips]
         target.metadata[CLIPS] = [item.to_dict() for item in track_clips(target)] + [moved.to_dict()]
         return
@@ -296,6 +359,7 @@ def apply_arrangement(project, command):
         if index is None:
             raise ValueError("Unknown audio clip ID.")
         if kind == "remove_audio_clip":
+            forget_clip(track, clips[index].id)
             clips.pop(index)
         elif kind == "update_audio_clip":
             changes = command["changes"]
