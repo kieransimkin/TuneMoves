@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - reviewed mixed-meter suggestions
+
+- Propose sustained time-signature changes from recurring groups of
+  source-bound downbeats. Review the complete bar map and compare auditions
+  before applying tempo and meter together.
+
 ## Unreleased - reviewed time-signature suggestions
 
 - Suggest a constant signature from recurring source-bound downbeat groups,

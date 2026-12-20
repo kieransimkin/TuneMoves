@@ -121,8 +121,9 @@ and does not qualify device drivers or native instruments by itself.
    add bar positions and optional bar accents. Users can now place a reported
    StemLab downbeat at a reviewed score bar, fit quarters or changing authored
    beat units, and inspect disagreements. Constant-meter suggestions use
-   repeated report groups and an explicit beat unit. Automatic mixed-meter
-   detection and compound grouping remain open.
+   repeated report groups and an explicit beat unit. The opt-in mixed suggestion
+   requires sustained and unambiguous groups. Standalone detection, short meter
+   changes and inferred compound grouping remain open.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe

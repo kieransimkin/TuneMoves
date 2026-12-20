@@ -139,7 +139,7 @@ def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples,
 
 
 def plan_review(project, command):
-    from .downbeats import review_downbeats, suggest_constant_meter
+    from .downbeats import review_downbeats, suggest_changing_meter, suggest_constant_meter
     from .meter import MeterMap
 
     if ("anchor_bar" in command) != ("downbeat_source_samples" in command):
@@ -148,16 +148,23 @@ def plan_review(project, command):
             command["source_sha256"], command["source_samples"])
     notated = "beat_unit" in command
     meters = suggestion = None
+    allow_meter_changes = command.get("allow_meter_changes", False)
+    if type(allow_meter_changes) is not bool or ("allow_meter_changes" in command and "suggest_meter_unit" not in command):
+        raise ValueError("Allowing meter changes requires an explicit meter suggestion.")
     if "suggest_meter_unit" in command:
         if not notated or "anchor_bar" not in command:
             raise ValueError("A meter suggestion requires a reported downbeat, a score bar and notated fitting.")
         _source_times(*args)
         clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
-        proposed, groups = suggest_constant_meter(clip, asset, command["source_samples"],
-                                                  command["downbeat_source_samples"], command["suggest_meter_unit"])
-        meters = [proposed]
-        suggestion = {"numerator": proposed.numerator, "denominator": proposed.denominator,
-                      "complete_groups": groups, "replaces_entire_meter_map": True}
+        evidence = (clip, asset, command["source_samples"], command["downbeat_source_samples"],
+                    command["suggest_meter_unit"])
+        if allow_meter_changes:
+            meters, suggestion = suggest_changing_meter(project, *evidence, command["anchor_bar"])
+        else:
+            proposed, groups = suggest_constant_meter(*evidence)
+            meters = [proposed]
+            suggestion = {"numerator": proposed.numerator, "denominator": proposed.denominator,
+                          "complete_groups": groups, "replaces_entire_meter_map": True}
     if notated:
         if command["beat_unit"] != "notated" or "anchor_bar" not in command or "project_beat" in command:
             raise ValueError("Notated beat fitting requires a score bar instead of a quarter index.")

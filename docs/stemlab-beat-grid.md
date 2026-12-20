@@ -80,18 +80,23 @@ fail review. TuneMoves does not infer compound grouping: in 6/8, this mode
 fits written eighth notes, not dotted quarters. Use the manual mode or adjust
 the authored meter if that is not how the detector counted.
 
-## Suggest a constant time signature
+## Suggest time signatures
 
-In bar placement mode, turn on **Suggest a constant time signature from
-downbeats** and explicitly choose what written note one detector beat represents.
+In bar placement mode, turn on **Suggest time signatures from downbeats**
+and explicitly choose what written note one detector beat represents.
 Six reported beats per bar could mean 6/8 or 6/4; their timestamps alone do
 not tell TuneMoves what to write. The preview needs at least four matched
-downbeats, giving three complete and equal groups of 2–16 beats. Unmatched,
-duplicated or irregular groups block the suggestion; author a time-signature
-map yourself for mixed or ambiguous material.
+downbeats, giving three complete and equal groups of 2–16 beats. Unmatched, duplicated or irregular groups block a constant suggestion.
 
-The suggested denominator and inferred beat count define one signature from
-the start of the score. Current audition still uses the current meter;
+For mixed meter, turn on **Allow sustained time-signature changes**. A run of
+each suggested signature must have at least three consecutive complete bars.
+A one-off or unsupported final change is not smoothed away or guessed; author
+the changes manually if the report cannot support them. The preview lists
+every proposed run and its first score bar.
+
+The first suggested signature extends backward to the start of the score
+when the anchor is later than bar one. The last suggested signature continues
+after the fitted passage. Current audition still uses the current meter;
 proposed audition accents the suggested bars. Applying explicitly replaces
 the entire meter map and refits tempo in the same undoable edit, without
 moving the reference WAV. **Cancel** leaves both maps alone.
@@ -113,7 +118,9 @@ with `--project-bar BAR` in both review and apply. Add `--notated-beats` to
 both commands for authored beat-unit fitting. Alternatively, give both commands
 `--suggest-meter-unit 8` to review a constant signature where each detector
 beat is interpreted as an eighth note. Supported denominators are 2, 4, 8 and
-16; no meter is applied unless the exact suggestion is reviewed first.
+16; no meter is applied unless the exact suggestion is reviewed first. Add
+`--allow-meter-changes` to both commands to permit sustained mixed-meter
+suggestions.
 
 Use the returned `preview_sha256` as `SHA`. A changed project, report, candidate
 or phase requires a new preview. Apply writes only a new project file.

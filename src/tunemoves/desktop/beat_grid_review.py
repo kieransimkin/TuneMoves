@@ -2,7 +2,7 @@
 from fractions import Fraction
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QPlainTextEdit, QSpinBox
 
 from tunemoves.core.beat_grid import locked_clip
 from tunemoves.core.downbeats import MAX_BAR
@@ -43,7 +43,10 @@ class BeatGridDialog(QDialog):
         self.downbeat = QComboBox()
         self.bar = QSpinBox(minimum=1, maximum=MAX_BAR)
         self.notated_beats = QCheckBox("Fit the score’s notated beat units instead of quarters")
-        self.suggest_meter = QCheckBox("Suggest a constant time signature from downbeats")
+        self.suggest_meter = QCheckBox("Suggest time signatures from downbeats")
+        self.allow_meter_changes = QCheckBox("Allow sustained time-signature changes")
+        self.meter_segments = QPlainTextEdit(readOnly=True)
+        self.meter_segments.setMaximumHeight(100)
         self.detector_unit = QComboBox()
         self.detector_unit.addItem("Choose the detector beat unit", None)
         for label, unit in (("Half note", 2), ("Quarter note", 4), ("Eighth note", 8), ("Sixteenth note", 16)):
@@ -55,6 +58,8 @@ class BeatGridDialog(QDialog):
         layout.addRow(self.notated_beats)
         layout.addRow(self.suggest_meter)
         layout.addRow("Detector beat unit", self.detector_unit)
+        layout.addRow(self.allow_meter_changes)
+        layout.addRow("Proposed signatures", self.meter_segments)
         self.meter_label = QLabel()
         layout.addRow("Score position", self.meter_label)
         self.summary = QLabel()
@@ -79,6 +84,7 @@ class BeatGridDialog(QDialog):
         self.notated_beats.toggled.connect(self.change_beat_unit)
         self.suggest_meter.toggled.connect(self.change_meter_suggestion)
         self.detector_unit.currentIndexChanged.connect(self.refresh)
+        self.allow_meter_changes.toggled.connect(self.refresh)
         self.select_candidate()
 
     def select_candidate(self):
@@ -141,6 +147,8 @@ class BeatGridDialog(QDialog):
         active = self.bar_mode.isChecked()
         suggesting = active and self.suggest_meter.isChecked()
         self.apply_button.setText("Apply tempo and replace meter" if suggesting else "Apply tempo map")
+        self.layout_form.setRowVisible(self.allow_meter_changes, suggesting)
+        self.layout_form.setRowVisible(self.meter_segments, False)
         tick = self.meter.bar_start(self.bar.value()) if active else self.quarter.value() * self.project.ticks_per_beat
         position = self.meter.position(tick)
         extra = f" + {position.beat_fraction}" if position.beat_fraction else ""
@@ -159,7 +167,8 @@ class BeatGridDialog(QDialog):
                                                  None if active else self.quarter.value(), fingerprint=False,
                                                  project_bar=self.bar.value() if active else None,
                                                  notated_beats=active and self.notated_beats.isChecked(),
-                                                 suggest_meter_unit=unit)
+                                                 suggest_meter_unit=unit,
+                                                 allow_meter_changes=suggesting and self.allow_meter_changes.isChecked())
         except ValueError as error:
             if suggesting:
                 self.meter_label.setText("No reviewed meter suggestion yet")
@@ -178,10 +187,22 @@ class BeatGridDialog(QDialog):
             suggestion = preview.get("meter_suggestion")
             meter_text = ""
             if suggestion:
-                signature = f'{suggestion["numerator"]}/{suggestion["denominator"]}'
+                segments = suggestion.get("segments")
+                first = segments[0] if segments else suggestion
+                signature = f'{first["numerator"]}/{first["denominator"]}'
                 self.meter_label.setText(f"Bar {self.bar.value()}, beat 1 (suggested {signature})")
-                meter_text = (f'Suggested {signature} from {suggestion["complete_groups"]} complete groups. '
-                              'Applying replaces the entire current meter map. ')
+                if segments:
+                    self.meter_segments.setPlainText("\n".join(
+                        f'Bar {row["start_bar"]}: {row["numerator"]}/{row["denominator"]}, '
+                        f'{row["complete_groups"]} complete observed bars'
+                        for row in segments
+                    ))
+                    self.layout_form.setRowVisible(self.meter_segments, True)
+                    meter_text = (f'{len(segments)} meter runs from {suggestion["complete_groups"]} complete groups. '
+                                  'Applying replaces the entire current meter map. ')
+                else:
+                    meter_text = (f'Suggested {signature} from {suggestion["complete_groups"]} complete groups. '
+                                  'Applying replaces the entire current meter map. ')
             self.summary.setText(
                 meter_text +
                 f'{preview["beats"]} {unit} from {preview["first_project_seconds"]:.3f} s to '

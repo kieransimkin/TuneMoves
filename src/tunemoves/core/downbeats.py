@@ -1,6 +1,7 @@
 """Review source-bound downbeat estimates against the authored meter."""
 from bisect import bisect_left, bisect_right
 from fractions import Fraction
+from itertools import groupby
 
 from .meter import MeterMap
 from .timing import require_int
@@ -31,10 +32,9 @@ def anchor_choices(beats, downbeats, source_start, source_end, rate):
 
 
 
-def suggest_constant_meter(clip, asset, samples, estimates, denominator):
-    """Require recurring, unambiguous model downbeat groups; never guess the beat unit."""
+def _reported_bar_groups(clip, asset, samples, estimates, denominator):
+    """Extract only complete bar groups between unambiguous report events."""
     from .beat_grid import MAX_EVENTS
-    from .timing import MeterChange
 
     if type(denominator) is not int or denominator not in (2, 4, 8, 16):
         raise ValueError("Choose the detector beat unit explicitly: half, quarter, eighth or sixteenth.")
@@ -47,11 +47,53 @@ def suggest_constant_meter(clip, asset, samples, estimates, denominator):
     positions = [matched_beat(samples, sample, asset.sample_rate) for sample in estimates]
     if positions[0] != 0 or any(pos is None for pos in positions):
         raise ValueError("Cannot suggest a meter: one or more downbeats do not match the candidate grid.")
-    spans = [b - a for a, b in zip(positions, positions[1:])]
+    return [b - a for a, b in zip(positions, positions[1:])], len(samples) - 1 - positions[-1]
+
+
+def suggest_constant_meter(clip, asset, samples, estimates, denominator):
+    """Require recurring, unambiguous model downbeat groups; never guess the beat unit."""
+    from .timing import MeterChange
+
+    spans, _ = _reported_bar_groups(clip, asset, samples, estimates, denominator)
     if len(set(spans)) != 1 or not 2 <= spans[0] <= 16:
         raise ValueError("Cannot suggest a constant meter: reported downbeats do not form equal groups "
                          "of 2 to 16 beats. Keep or author a meter map instead.")
     return MeterChange(0, spans[0], denominator), len(spans)
+
+
+def suggest_changing_meter(project, clip, asset, samples, estimates, denominator, anchor_bar):
+    """Propose runs of complete bars without smoothing, filling or guessing outliers."""
+    from .timing import MeterChange
+
+    require_int(anchor_bar, "score bar", 1, MAX_BAR)
+    spans, trailing_beats = _reported_bar_groups(clip, asset, samples, estimates, denominator)
+    runs = [(count, sum(1 for _ in group)) for count, group in groupby(spans)]
+    if len(runs) > 64 or any(not 2 <= count <= 16 for count, _ in runs):
+        raise ValueError("A mixed-meter suggestion supports at most 64 runs of 2 to 16 beats per bar.")
+    if any(bars < 3 for _, bars in runs):
+        raise ValueError("Every suggested meter run needs at least three complete bars. "
+                         "A short or isolated change needs manual review.")
+    if trailing_beats >= runs[-1][0]:
+        raise ValueError("The grid continues for a full bar after its last reported downbeat. "
+                         "Trim or review the unmatched ending before suggesting mixed meter.")
+    unit = Fraction(4 * project.ticks_per_beat, denominator)
+    cursor = unit * (anchor_bar - 1) * runs[0][0]
+    if cursor.denominator != 1:
+        raise ValueError("The suggested anchor bar falls between MIDI ticks.")
+    meter, segments = [], []
+    bar = anchor_bar
+    for index, (count, length) in enumerate(runs):
+        if cursor.denominator != 1:
+            raise ValueError("A proposed time-signature boundary falls between MIDI ticks.")
+        tick = int(cursor) if index else 0
+        meter.append(MeterChange(tick, count, denominator))
+        segments.append({"start_bar": bar if index else 1, "start_tick": tick,
+                         "first_evidence_bar": bar, "complete_groups": length,
+                         "numerator": count, "denominator": denominator})
+        cursor += count * length * unit
+        bar += length
+    summary = {"segments": segments, "complete_groups": len(spans), "replaces_entire_meter_map": True}
+    return meter, summary
 
 
 def review_downbeats(project, clip, asset, samples, quarter, bar, estimates, *, ticks=None, meter=None):

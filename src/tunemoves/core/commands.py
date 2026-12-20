@@ -578,7 +578,8 @@ def _execute(project: Project, command: dict) -> None:
         from .beat_grid import apply_grid
         _shape(command, {"type", "track_id", "clip_id", "source_sha256", "source_samples",
                          "detector", "report_sha256"},
-               {"project_beat", "anchor_bar", "downbeat_source_samples", "beat_unit", "suggest_meter_unit"})
+               {"project_beat", "anchor_bar", "downbeat_source_samples", "beat_unit",
+                "suggest_meter_unit", "allow_meter_changes"})
         apply_grid(project, command)
     elif kind == "set_meter_map":
         from .meter import authored_changes

@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Sustained mixed-meter suggestions
+
+- Require three complete consecutive bar groups per proposed signature run.
+  Do not smooth isolated changes, fill absent downbeats, or guess grouping.
+- Record each proposed bar boundary and review the proposed click map. A
+  later source anchor inherits the first proposed signature in the lead-in.
+
 ## 2026-12-20 - Time-signature suggestions
 
 - Infer a beat count only from three or more complete, equal downbeat groups
