@@ -64,8 +64,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 
 1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,
    including selected banks, long projects, cancellation and saved sessions.
-2. Complete a supervised native Windows VST3 render with tempo changes, saved
-   state and tails, then add plugin discovery and missing-plugin recovery.
+2. Broaden native VST3 qualification beyond the verified Windows OB-Xf workflow.
+   Explicit desktop discovery, state capture and identical-bundle recovery are implemented;
+   native host transport, latency compensation and live device support remain open.
 3. Merge/release the canonical shared timeline extension and replace its pinned
    development package with that verified public release.
 4. Expand reusable clip/automation interactions and routing for Phase 2.

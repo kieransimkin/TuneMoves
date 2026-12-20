@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tunemoves.platform.process import run_process
 from tunemoves.platform.temporary import TemporaryDirectory
@@ -124,8 +124,15 @@ def worker_request(request, folder, scratch, *, python=None, timeout=60, cancell
     result = folder / 'result.json'
     job.write_text(json.dumps(request, allow_nan=False), encoding='utf-8')
     interpreter = Path(python or os.environ.get('TUNEMOVES_VST_PYTHON') or sys.executable).expanduser().absolute()
+    environment = scratch.environment()
+    # The desktop and native host can use different CPython ABIs. Never let
+    # the application's import paths or user site shadow the VST host's wheels.
+    for key in tuple(environment):
+        if key.upper() in {"PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE"}:
+            environment.pop(key)
+    environment["PYTHONNOUSERSITE"] = "1"
     response = run_process([interpreter, WORKER, job, result], cwd=folder,
-                           env=scratch.environment(), timeout_seconds=timeout, cancelled=cancelled)
+                           env=environment, timeout_seconds=timeout, cancelled=cancelled)
     if response.returncode or not result.is_file():
         raise InstrumentError(f'VST3 worker failed ({response.returncode}).\n{response.output_tail}')
     if result.stat().st_size > MAX_STATE * 2 + 65536:
@@ -136,16 +143,16 @@ def worker_request(request, folder, scratch, *, python=None, timeout=60, cancell
     return data
 
 
-def inspect_plugin(path, *, python=None, timeout=60):
+def inspect_plugin(path, *, python=None, timeout=60, cancelled=None):
     path = Path(path).expanduser().absolute()
     plugin_digest(path)
     scratch = TemporaryDirectory(prefix='tm-vst-scan-')
     with scratch as folder:
         return worker_request({'operation': 'scan', 'path': str(path)}, folder, scratch,
-                              python=python, timeout=timeout)
+                              python=python, timeout=timeout, cancelled=cancelled)
 
 
-def capture_instrument(path, plugin_name, *, preset=None, python=None, timeout=60):
+def capture_instrument(path, plugin_name, *, preset=None, python=None, timeout=60, cancelled=None):
     path = Path(path).expanduser().absolute()
     digest = plugin_digest(path)
     if preset is not None:
@@ -157,7 +164,43 @@ def capture_instrument(path, plugin_name, *, preset=None, python=None, timeout=6
         response = worker_request({'operation': 'capture', 'path': str(path),
                                    'plugin_name': plugin_name,
                                    'preset': str(Path(preset).expanduser().absolute()) if preset else None},
-                                  folder, scratch, python=python, timeout=timeout)
+                                  folder, scratch, python=python, timeout=timeout, cancelled=cancelled)
     assignment = {'kind': 'vst3', 'schema_version': 1, 'path': str(path), 'sha256': digest,
                   'plugin_name': plugin_name, 'state_b64': response.get('state_b64')}
     return VST3Instrument.from_dict(assignment).to_dict()
+
+
+
+def relink_instrument(assignment, candidate):
+    """Verify identical bytes without running code; retain all saved VST state."""
+    saved = VST3Instrument.from_dict(assignment, verify_asset=False)
+    path = Path(candidate).expanduser().absolute()
+    if plugin_digest(path) != saved.sha256:
+        raise InstrumentAssetError("The plug-in differs from the saved one. Use the identical bundle "
+                                   "to retain its state, or explicitly assign a new instrument.")
+    return replace(saved, path=path).to_dict()
+
+
+def instrument_status(project):
+    """Report missing/changed assets without invoking any installed plugin."""
+    records = []
+    checked = {}
+    for track in project.tracks:
+        if not isinstance(track.instrument, dict) or track.instrument.get("kind") != "vst3":
+            continue
+        saved = VST3Instrument.from_dict(track.instrument, verify_asset=False)
+        key = (saved.path, saved.sha256)
+        if key not in checked:
+            try:
+                saved.validate_asset()
+            except MissingInstrumentError:
+                checked[key] = "missing"
+            except InstrumentAssetError:
+                checked[key] = "changed-or-unsupported"
+            except OSError:
+                checked[key] = "unreadable"
+            else:
+                checked[key] = "verified"
+        records.append({"track_id": track.id, "track": track.name, "path": str(saved.path),
+                        "plugin_name": saved.plugin_name, "status": checked[key]})
+    return records

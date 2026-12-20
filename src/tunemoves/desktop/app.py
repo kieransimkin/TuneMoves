@@ -145,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
             self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
             instruments = self.menuBar().addMenu("&Instruments")
             self.menu_action(instruments, "Assign &SoundFont…", "", self.assign_instrument)
+            self.menu_action(instruments, "&VST3 instruments…", "", self.open_vst3)
             self.menu_action(instruments, "Track &level…", "", self.track_level)
             render = self.menuBar().addMenu("&Audio")
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
@@ -341,6 +342,18 @@ def main(argv: list[str] | None = None) -> int:
             names = [f"{index + 1}. {track.name or 'Untitled track'}" for index, track in enumerate(tracks)]
             selected, accepted = QInputDialog.getItem(self, "Track", "Choose a track:", names, 0, False)
             return tracks[names.index(selected)] if accepted else None
+
+        def open_vst3(self):
+            from tunemoves.desktop.vst3_editor import VST3Dialog
+
+            project = self.controller.project
+            generation = self.controller.generation
+            dialog = VST3Dialog(self, project)
+            if dialog.exec() and dialog.assignment is not None:
+                if generation != self.controller.generation:
+                    self.fail("The project changed. Reopen VST3 instruments before applying the edit.")
+                    return
+                self.edit(dialog.assignment, project.revision)
 
         def assign_instrument(self):
             from tunemoves.instruments import inspect_soundfont, soundfont_instrument

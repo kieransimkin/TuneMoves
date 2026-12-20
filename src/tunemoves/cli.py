@@ -81,6 +81,14 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--probe", action="store_true", help="Explicitly load each discovered plugin")
     scan.add_argument("--python", type=Path)
     scan.add_argument("--timeout", type=float, default=60)
+    status = commands.add_parser("vst-status", help="Check saved VST3 assignments without executing plugins")
+    status.add_argument("project", type=Path)
+    relink = commands.add_parser("relink-vst3", help="Relink a byte-identical VST3 while preserving state")
+    relink.add_argument("project", type=Path)
+    relink.add_argument("--track", required=True)
+    relink.add_argument("--plugin", required=True, type=Path)
+    relink.add_argument("--output", "-o", required=True, type=Path)
+    relink.add_argument("--force", action="store_true")
     vst = commands.add_parser("assign-vst3", help="Capture instrument state into a saved project")
     vst.add_argument("project", type=Path)
     vst.add_argument("--track", required=True)
@@ -263,6 +271,27 @@ def main(argv: list[str] | None = None) -> int:
                         record["error"] = str(error)
                 records.append(record)
             _output(records)
+        elif args.command == "vst-status":
+            from .instruments.vst3 import instrument_status
+
+            _output(instrument_status(load_project(args.project)))
+        elif args.command == "relink-vst3":
+            from .core.commands import ProjectSession
+            from .instruments.vst3 import relink_instrument
+
+            output, candidate = args.output.resolve(), args.plugin.resolve()
+            if output == args.project.resolve():
+                raise ValueError("Write the relinked project to a separate file.")
+            if output.is_relative_to(candidate):
+                raise ValueError("The output project cannot overwrite or be written inside the plugin.")
+            session = ProjectSession(load_project(args.project))
+            track = next((row for row in session.project.tracks if row.id == args.track), None)
+            if track is None:
+                raise ValueError("Track ID was not found in the project.")
+            replacement = relink_instrument(track.instrument, args.plugin)
+            session.apply({"type": "assign_instrument", "track_id": track.id,
+                           "instrument": replacement}, expected_revision=session.revision)
+            print(save_project(session.project, args.output, overwrite=args.force))
         elif args.command == "assign-vst3":
             from .core.commands import ProjectSession
             from .instruments.vst3 import capture_instrument

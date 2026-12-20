@@ -2,8 +2,8 @@
 
 The existing assigned-track renderer can now select either FluidSynth or a VST3
 instrument, and combine their stereo PCM tracks using the same mixer and atomic
-master publication. This is a **headless experimental integration**, not a
-qualified native Windows VST host or a release of version 0.3.
+master publication. This is an **offline Windows-qualified instrument workflow** for the reference synth below,
+not a general-purpose live VST host or a release of version 0.3.
 
 ## Installation on Windows
 
@@ -69,8 +69,33 @@ tracks; VST PCM/receipt pairs may be removed when not in use. Raw plugin state
 is kept out of render receipts and timeline snapshots; receipt identity includes
 its digest instead. Failure, cancellation and missing-plugin errors preserve an
 existing master. The desktop can use the existing background render service for
-saved assignments with the host environment configured; the built timeline still
-labels only SoundFont assignments and the VST assignment UI is not implemented.
+saved assignments with the host environment configured; use the Instruments menu for VST3 assignments and recovery.
+
+## Desktop workflow and moved plug-ins
+
+Open **Instruments → VST3 instruments**. Choose a MIDI track and a plug-in.
+Listing installations does not load code. **Scan selected plug-in** probes
+the explicitly chosen file or bundle in a bounded worker. Choose an
+instrument class, optionally choose a preset, then **Capture and assign**.
+A native editor window is not required.
+
+If the original file or bundle moved, select its new location and choose
+**Relink identical plug-in**. TuneMoves hashes the full original assignment
+type (whole bundle or standalone file) and updates only its path. It does
+not execute plug-in code, recapture the preset, accept a changed binary, or
+modify the saved project file automatically. If you intentionally upgraded
+to different bytes, capture a new assignment explicitly. The desktop edit
+can be undone. A missing audible plug-in still stops rendering rather than
+silently changing the mix.
+
+```powershell
+tunemoves vst-status original.tunemoves.json
+tunemoves relink-vst3 original.tunemoves.json --track TRACK_UUID --plugin 'D:\VST3\Synth.vst3' --output recovered.tunemoves.json
+```
+
+On Windows, the worker selects the host-architecture binary inside a standard
+bundle where present. The saved assignment and verification still refer to
+the full bundle.
 
 ## Qualification and outstanding work
 
@@ -86,7 +111,7 @@ $env:TUNEMOVES_TEST_VST3_NAME = 'Synth'
 uv run --no-sync python scripts/check.py -- tests/test_vst3.py
 ```
 
-Still outstanding: actual Windows instrument render/state round trip; class IDs
+Still outstanding: wider plugin and macOS qualification; class IDs
 beyond the host's name selector; native editor and parameter UI; plugin-side host
 BPM/PPQ transport (different from MIDI event timing), sample-accurate parameter
 automation, reported latency compensation, streaming long renders and native
@@ -104,3 +129,13 @@ cases comprise five missing FlowProviders dependency tests, four absent real
 FluidSynth tests, and one actual VST3 instrument qualification. This environment
 has no native Windows access, Qt desktop runtime or installed VST3 instrument.
 No new package release is claimed; version and core dependency lock are unchanged.
+
+### Windows reference proof
+
+Dragon, Windows x64, Python 3.12 and Pedalboard 0.9.23: the official portable
+[OB-Xf 1.0.3](https://github.com/surge-synthesizer/OB-Xf/releases/tag/v1.0.3)
+bundle scanned, captured a preset, reopened it from a saved project, and
+rendered an audible two-note score with a tempo change and a 0.3 s tail.
+An intentionally missing assignment preserved the existing WAV. A
+byte-identical relocated bundle rendered again with the saved state.
+This is a single plug-in qualification, not a compatibility guarantee.

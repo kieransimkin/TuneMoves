@@ -8,15 +8,29 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+import platform
 import sys
 import wave
+
+
+def native_plugin_path(path):
+    """Pedalboard/JUCE on Windows can require the module file, not its folder."""
+    bundle = Path(path)
+    architecture = {"amd64": "x86_64-win", "x86_64": "x86_64-win",
+                    "arm64": "arm64-win", "aarch64": "arm64-win",
+                    "x86": "x86-win", "i386": "x86-win"}.get(platform.machine().lower())
+    if sys.platform == "win32" and architecture and bundle.is_dir():
+        module = bundle / "Contents" / architecture / bundle.name
+        if module.is_file() and not module.is_symlink():
+            return str(module)
+    return path
 
 
 def execute(job, result):
     import pedalboard
 
     operation = job['operation']
-    path = job['path']
+    path = native_plugin_path(job['path'])
     if operation == 'scan':
         return {'names': pedalboard.VST3Plugin.get_plugin_names_for_file(path),
                 'host_version': pedalboard.__version__}
