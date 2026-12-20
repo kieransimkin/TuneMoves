@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { demo, validateSnapshot, editableNote } from "../src/snapshot.ts";
-import { commandPayload, secondsToTick, timelineEditCommand, nativeStatus, renderedAudio } from "../src/commands.ts";
+import { clipEditCommand, commandPayload, secondsToTick, timelineEditCommand, nativeStatus, renderedAudio } from "../src/commands.ts";
 
 function snapshot() { return structuredClone(demo); }
 test("validates the original demo and rejects prototype/script data instead of using it", () => {
@@ -88,4 +88,29 @@ test("verified audio clips project as bounded blocks without local source paths"
   assert.throws(() => validateSnapshot({ ...base, lanes: [
     { ...lane, audio_clips: [{ ...lane.audio_clips[0], end: 1 }] },
   ] }), /Invalid audio clip block/);
+});
+
+test("clip edits retain exact source bounds without letting a browser load a path", () => {
+  const base = snapshot();
+  const lane = { ...base.lanes[0], content: { type: "notes", items: [] }, audio_track: true,
+    audio_clips: [{ id: "take", label: "Take", start: 1, end: 1.1, start_tick: 960, source_start: 0,
+      source_end: 4800, source_frames: 5000, sample_rate: 48000, fade_in: 0, fade_out: 0,
+      gain_db: 0, path: "C:/private/take.wav" }] };
+  base.tempo_changes.push({ tick: 960, microseconds_per_beat: 1000000 });
+  const state = validateSnapshot({ ...base, lanes: [lane] });
+  const clip = state.lanes[0].audio_clips![0];
+  assert.ok(clip.edit); assert.equal(clip.edit.source_frames, 5000);
+  assert.ok(!JSON.stringify(state).includes("private"));
+  const fields = { beat: "3.5", first: "100", last: "4000", fadeIn: "50",
+    fadeOut: "80", gain: "-3", label: "Take A" };
+  const command = clipEditCommand(state, lane.id, clip, fields);
+  assert.deepEqual(command, { type: "update_audio_clip", track_id: lane.id, clip_id: "take",
+    changes: { start_tick: 1680, source_start: 100, source_end: 4000, fade_in: 50, fade_out: 80,
+      gain_db: -3, label: "Take A" } });
+  assert.throws(() => clipEditCommand(state, lane.id, clip, { ...fields, last: "5001" }), /source WAV/);
+  assert.throws(() => clipEditCommand(state, lane.id, clip, { ...fields, fadeIn: "3890" }), /overlapping/);
+  assert.throws(() => clipEditCommand(state, lane.id, clip, { ...fields, beat: "5000000" }), /seven days/);
+  assert.equal(clipEditCommand(state, lane.id, clip, { beat:"2", first:"0", last:"4800",
+    fadeIn:"0", fadeOut:"0", gain:"0", label:"Take" }), null);
+  assert.equal(validateSnapshot({ ...base, lanes: [{ ...lane, audio_clips: [] }] }).lanes[0].audio_track, true);
 });

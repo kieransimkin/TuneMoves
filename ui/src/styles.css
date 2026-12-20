@@ -80,3 +80,6 @@ button[aria-pressed="true"] { background:#77426c; border-color:#db89c1; }
 .tempo-panel input { width:100px; }
 @media(max-width:1050px) { .inspector-grid { grid-template-columns:1fr; } .tempo-panel { align-items:flex-start; flex-direction:column; } }
 @media(max-width:540px) { .note-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } .timeline-viewport { height:430px; } .inspector { padding:15px; } }
+
+.clip-form { margin-top:13px; }
+.timeline-viewport .tm-clip-selected { outline:2px solid #e6a4d5; outline-offset:-2px; }

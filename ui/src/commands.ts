@@ -1,4 +1,4 @@
-import type { ProjectSnapshot, EditableNoteItem } from "./snapshot";
+import type { AudioClipBlock, ClipEditData, ProjectSnapshot, EditableNoteItem } from "./snapshot";
 
 export type NoteReference = { track_id: string; note_id: string };
 export type NoteChanges = Partial<Pick<EditableNoteItem, "start_tick" | "end_tick" | "pitch" | "velocity" | "release_velocity" | "channel">>;
@@ -14,6 +14,8 @@ export type ProjectCommand =
   | { type: "transpose"; selection: NoteReference[]; semitones: number }
   | { type: "quantize"; selection: NoteReference[]; grid_ticks: number; mode: "start" | "both" }
   | { type: "set_tempo"; tick: number; bpm: number }
+  | { type: "update_audio_clip"; track_id: string; clip_id: string; changes: Omit<ClipEditData, "sample_rate" | "source_frames"> & { label: string } }
+  | { type: "remove_audio_clip"; track_id: string; clip_id: string }
   | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean };
 export interface CommandEnvelope { request_id: string; project_id: string; session_id: string; expected_revision: number; command: ProjectCommand }
 export function commandPayload(envelope: CommandEnvelope): string {
@@ -61,6 +63,28 @@ export function timelineEditCommand(project: ProjectSnapshot, trackId: string, o
   else if (kind === "end") end = Math.max(start + 1, secondsToTick(changed.end ?? original.end, project));
   return { type: "update_note", track_id: trackId, note_id: original.id,
     changes: { start_tick: start, end_tick: end, pitch: Math.max(0, Math.min(127, Math.round(changed.value))) } };
+}
+export function clipEditCommand(project: ProjectSnapshot, trackId: string, clip: AudioClipBlock,
+  fields: { beat: string; first: string; last: string; fadeIn: string; fadeOut: string; gain: string; label: string }): ProjectCommand | null {
+  const current = clip.edit;
+  if (!current) throw new Error("Clip editing needs the original project's source bounds.");
+  const numbers = [fields.beat, fields.first, fields.last, fields.fadeIn, fields.fadeOut, fields.gain];
+  if (numbers.some(value => !value.trim() || !Number.isFinite(Number(value)))) throw new Error("Enter a number in every clip field.");
+  const [beat, first, last, fadeIn, fadeOut, gain] = numbers.map(Number);
+  const startTick = Math.round(beat * project.ticks_per_beat);
+  if (beat < 0 || !Number.isSafeInteger(startTick)) throw new Error("Clip start must be a nonnegative beat.");
+  if (![first, last, fadeIn, fadeOut].every(Number.isSafeInteger) || first < 0 || last <= first || last > current.source_frames) {
+    throw new Error("Choose a nonempty sample range within the source WAV.");
+  }
+  if (fadeIn < 0 || fadeOut < 0 || fadeIn + fadeOut > last - first) throw new Error("The fades must fit without overlapping inside the trimmed clip.");
+  if (gain < -96 || gain > 12) throw new Error("Use a clip gain between -96 and 12 dB.");
+  const label = fields.label.trim();
+  if (!label || label.length > 512) throw new Error("Use a nonempty clip label of at most 512 characters.");
+  const latest = secondsToTick(604800 - (last - first) / current.sample_rate, project);
+  if (startTick >= latest) throw new Error("The edited clip must end within seven days.");
+  const next = { start_tick: startTick, source_start: first, source_end: last, fade_in: fadeIn, fade_out: fadeOut, gain_db: gain, label };
+  if (Object.entries(next).every(([key, value]) => key === "label" ? value === clip.label : value === current[key as keyof typeof current])) return null;
+  return { type: "update_audio_clip", track_id: trackId, clip_id: clip.id, changes: next };
 }
 export function nativeStatus(value: unknown): NativeStatus {
   if (!value || typeof value !== "object") throw new Error("Invalid command status.");

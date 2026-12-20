@@ -1,0 +1,60 @@
+import { useState, type FormEvent } from "react";
+import { clipEditCommand, type ProjectCommand } from "./commands";
+import type { AudioClipBlock, ProjectLane, ProjectSnapshot } from "./snapshot";
+
+export function ClipInspector({ project, lane, clip, enabled, select, send, error }: {
+  project: ProjectSnapshot; lane: ProjectLane; clip?: AudioClipBlock; enabled: boolean;
+  select: (id: string) => void; send: (command: ProjectCommand) => void; error: (message: string) => void;
+}) {
+  const edit = clip?.edit;
+  const [beat, setBeat] = useState(String(edit ? edit.start_tick / project.ticks_per_beat : 0));
+  const [first, setFirst] = useState(String(edit?.source_start ?? 0));
+  const [last, setLast] = useState(String(edit?.source_end ?? 0));
+  const [fadeIn, setFadeIn] = useState(String(edit?.fade_in ?? 0));
+  const [fadeOut, setFadeOut] = useState(String(edit?.fade_out ?? 0));
+  const [gain, setGain] = useState(String(edit?.gain_db ?? 0));
+  const [label, setLabel] = useState(clip?.label ?? "");
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!enabled || !clip || !edit) return;
+    try {
+      const command = clipEditCommand(project, lane.id, clip, {
+        beat, first, last, fadeIn, fadeOut, gain, label,
+      });
+      if (command) send(command);
+    } catch (reason) {
+      error(reason instanceof Error ? reason.message : "Invalid clip edit.");
+    }
+  }
+
+  return <section className="inspector" aria-labelledby="clip-heading">
+    <div className="panel-heading"><div><p className="eyebrow">AUDIO CLIP</p>
+      <h2 id="clip-heading">{clip?.label ?? "No clips on this track"}</h2></div>
+      {edit && <span>{edit.sample_rate.toLocaleString()} Hz source</span>}
+    </div>
+    {clip && <label>Clip <select value={clip.id} onChange={e => select(e.target.value)}>
+      {lane.audio_clips?.map((item, index) => <option key={item.id} value={item.id}>
+        {index + 1}. {item.label} ({item.start.toFixed(2)} s)
+      </option>)}
+    </select></label>}
+    {clip && edit && <form className="clip-form" onSubmit={submit}>
+      <fieldset disabled={!enabled} className="note-fields">
+        <label>Clip label <input value={label} onChange={e => setLabel(e.target.value)} maxLength={512} required /></label>
+        <label>Start in beats <input type="number" min="0" step="any" value={beat} onChange={e => setBeat(e.target.value)} required /></label>
+        <label>Clip gain (dB) <input type="number" min="-96" max="12" step="any" value={gain} onChange={e => setGain(e.target.value)} required /></label>
+        <label>Source in (samples) <input type="number" min="0" max={edit.source_frames - 1} step="1" value={first} onChange={e => setFirst(e.target.value)} required /></label>
+        <label>Source out (exclusive) <input type="number" min="1" max={edit.source_frames} step="1" value={last} onChange={e => setLast(e.target.value)} required /></label>
+        <label>Fade in (samples) <input type="number" min="0" max={edit.source_frames} step="1" value={fadeIn} onChange={e => setFadeIn(e.target.value)} required /></label>
+        <label>Fade out (samples) <input type="number" min="0" max={edit.source_frames} step="1" value={fadeOut} onChange={e => setFadeOut(e.target.value)} required /></label>
+        <div className="field-actions"><button className="primary" type="submit">Apply clip</button>
+          <button className="subtle-danger" type="button" onClick={() => send({
+            type: "remove_audio_clip", track_id: lane.id, clip_id: clip.id,
+          })}>Remove clip</button></div>
+      </fieldset>
+    </form>}
+    <p className="panel-help">{edit
+      ? "Start follows the tempo map. Source trims and fades use samples and never stretch or rewrite the WAV. You can undo every edit."
+      : clip ? "Open the original project in the desktop app to edit this take." : "Removing a clip leaves its original WAV untouched."}</p>
+  </section>;
+}

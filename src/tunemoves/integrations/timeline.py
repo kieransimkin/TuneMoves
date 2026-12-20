@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from tunemoves.core import Project, editable_notes, mixer_settings
-from tunemoves.core.arrangement import audio_assets, track_clips
+from tunemoves.core.arrangement import CLIPS, audio_assets, track_clips
 from tunemoves.core.spatial import SpatialSettings
 
 
@@ -34,7 +34,8 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         # Do not expose native source paths or let a browser load media directly.
         clip_blocks = [{**clip.to_dict(), "start": clock.to_seconds(clip.start_tick),
                         "end": float(clip.end_seconds(clock, assets[clip.asset_id])),
-                        "sample_rate": assets[clip.asset_id].sample_rate}
+                        "sample_rate": assets[clip.asset_id].sample_rate,
+                        "source_frames": assets[clip.asset_id].frames}
                        for clip in clips]
         instrument = deepcopy(track.instrument)
         if instrument and instrument.get("kind") == "vst3":
@@ -44,7 +45,7 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
             "meta": f"{len(notes)} notes · key-down preview",
             "instrument": instrument, "mixer": mixer_settings(track),
             "spatial": SpatialSettings.from_track(track).to_dict(),
-            **({"audio_clips": clip_blocks} if clip_blocks else {}),
+            **({"audio_track": True, "audio_clips": clip_blocks} if CLIPS in track.metadata else {}),
             "content": {"type": "notes", "items": [
                 {**note, "start": clock.to_seconds(note["start_tick"]),
                  "end": clock.to_seconds(note["end_tick"]),

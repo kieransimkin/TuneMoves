@@ -8,11 +8,16 @@ export interface EditableNoteItem extends NoteItem {
   velocity: number; release_velocity: number; channel: number;
 }
 export interface TempoChange { tick: number; microseconds_per_beat: number }
-export interface AudioClipBlock { id: string; start: number; end: number; label: string }
+export interface ClipEditData {
+  start_tick: number; source_start: number; source_end: number; source_frames: number;
+  sample_rate: number; fade_in: number; fade_out: number; gain_db: number;
+}
+export interface AudioClipBlock { id: string; start: number; end: number; label: string; edit?: ClipEditData }
 export interface ProjectLane {
   id: string; title: string; kind: "midi";
   content: { type: "notes"; items: NoteItem[] };
   instrument: { kind: string } | null;
+  audio_track?: boolean;
   audio_clips?: AudioClipBlock[];
   mixer: { gain_db: number; mute: boolean; solo: boolean };
 }
@@ -114,16 +119,30 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
       const start = number(clip.start, "audio clip start"), end = number(clip.end, "audio clip end");
       if (!id || clipIds.has(id) || end <= start || end > 604800) throw new Error("Invalid audio clip block.");
       clipIds.add(id);
-      return { id, start, end, label: clip.label === undefined ? "Audio" : text(clip.label, "audio clip label") };
+      let edit: ClipEditData | undefined;
+      if (clip.source_frames !== undefined) {
+        const length = integer(clip.source_frames, "source WAV length", 1, 2147483625);
+        const first = integer(clip.source_start, "source in", 0, length - 1);
+        const last = integer(clip.source_end, "source out", first + 1, length);
+        const fadeIn = integer(clip.fade_in, "fade in", 0, last - first);
+        const fadeOut = integer(clip.fade_out, "fade out", 0, last - first - fadeIn);
+        const gain = clip.gain_db;
+        if (typeof gain !== "number" || !Number.isFinite(gain) || gain < -96 || gain > 12) throw new Error("Invalid clip gain.");
+        edit = { start_tick: integer(clip.start_tick, "clip start tick"), source_frames: length,
+          sample_rate: integer(clip.sample_rate, "clip sample rate", 8000, 384000), source_start: first,
+          source_end: last, fade_in: fadeIn, fade_out: fadeOut, gain_db: gain };
+      }
+      return { id, start, end, label: clip.label === undefined ? "Audio" : text(clip.label, "audio clip label"), ...(edit ? { edit } : {}) };
     });
-    if (clips.length && items.length) throw new Error("Audio clips and MIDI notes must use separate lanes.");
+    const audioTrack = clips.length > 0 || (lane.audio_track === undefined ? false : bool(lane.audio_track, "audio track"));
+    if (audioTrack && items.length) throw new Error("Audio clips and MIDI notes must use separate lanes.");
     const instrumentData = lane.instrument == null ? null : record(lane.instrument);
     const instrument = instrumentData ? { kind: instrumentData.kind === undefined ? "unknown" : text(instrumentData.kind, "instrument kind") } : null;
     const mixerData = lane.mixer === undefined ? {} : record(lane.mixer);
     const gain = mixerData.gain_db ?? 0;
     if (typeof gain !== "number" || !Number.isFinite(gain) || gain < -96 || gain > 12) throw new Error("Invalid track gain.");
     const mixer = { gain_db: gain, mute: mixerData.mute === undefined ? false : bool(mixerData.mute, "mute"), solo: mixerData.solo === undefined ? false : bool(mixerData.solo, "solo") };
-    return { id, title: text(lane.title, "lane title"), kind: "midi", content: { type: "notes", items }, instrument, mixer, ...(clips.length ? { audio_clips: clips } : {}) };
+    return { id, title: text(lane.title, "lane title"), kind: "midi", content: { type: "notes", items }, instrument, mixer, ...(audioTrack ? { audio_track: true, audio_clips: clips } : {}) };
   });
   const grid = array(data.grid, 20000, "grid").map(entry => {
     const marker = record(entry); const time = number(marker.time, "grid time");

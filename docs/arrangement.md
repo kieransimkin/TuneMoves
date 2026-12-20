@@ -1,11 +1,9 @@
 # Offline audio arrangement (development increment)
 
 TuneMoves now mixes authored audio clips with assigned MIDI instruments in the
-same offline master. This increment is CLI-first; the current bundled desktop
-workspace remains the MIDI-note editor. The native desktop renderer can render a
-saved arrangement, but clip blocks are not yet drawn/edited in the web workspace.
-The shared timeline snapshot includes additive `audio_clips` presentation data
-without source paths for the next canonical shared-timeline integration.
+same offline master. Audio clips appear in the shared desktop timeline; the
+Audio clip panel edits positions and source ranges without exposing source
+paths in the timeline snapshot.
 
 ## Import and render
 
@@ -34,7 +32,17 @@ recording's source length remains in seconds and **does not time-stretch** on
 tempo changes. A sample-rate conversion changes playback sampling, not pitch or
 musical tempo.
 
-### Non-destructive edits
+### Edit a take in the desktop timeline
+
+Choose its **Active track**, then select the take in the **Audio clip** panel.
+Set its start in quarter-note beats; the source in/out and fades use sample
+frames at the rate shown. The source-out position is exclusive. Changing the
+trim never moves the start or rewrites the WAV. **Apply clip** makes one
+undoable edit; **Remove clip** removes only the timeline reference. Render for
+playback again after editing. The current shared timeline draws audio blocks
+but does not support dragging or resizing audio blocks.
+
+### Non-destructive CLI edits
 
 Create `edit.json` with the actual IDs returned by `show` (example values only):
 
@@ -110,8 +118,8 @@ rendering; the arrangement duration still includes the authored clip ends.
 
 ## Remaining gates
 
-Graphical clip blocks and interactions in the canonical shared timeline, audio
-track menus, waveform display from Stemlab, recording, sample-anchored clips,
+Direct clip dragging/resizing on the shared timeline, audio track menus,
+waveform display from Stemlab, recording, sample-anchored clips,
 production resampling, insert effects, buses, automation, pan, freeze, persistent
 history and native Windows/macOS interactive qualification remain open. Native
 VST3 instrument qualification is still outstanding from the previous increment.

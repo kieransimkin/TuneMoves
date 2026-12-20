@@ -4,6 +4,7 @@ import { TimelineSequence, type TimelineLane, type TimelineNote, type TimelineNo
 import "react-timeline-sequence/styles.css";
 import { demo, editableNote, validateSnapshot, type EditableNoteItem, type ProjectLane, type ProjectSnapshot } from "./snapshot";
 import { commandPayload, nativeStatus, renderedAudio, timelineEditCommand, type CommandEnvelope, type ProjectCommand } from "./commands";
+import { ClipInspector } from "./ClipInspector";
 import "./styles.css";
 
 type Selection = { trackId: string; noteId: string } | null;
@@ -65,7 +66,7 @@ function TrackInspector({ lane, enabled, send }: { lane?: ProjectLane; enabled: 
         <button type="button" aria-pressed={lane?.mixer.mute ?? false} onClick={() => lane && send({ type: "set_mixer", track_id: lane.id, mute: !lane.mixer.mute })}>Mute</button>
         <button type="button" aria-pressed={lane?.mixer.solo ?? false} onClick={() => lane && send({ type: "set_mixer", track_id: lane.id, solo: !lane.mixer.solo })}>Solo</button>
       </form>
-      <div className="toolbar"><button onClick={() => lane && send({ type: "split_track_channels", track_id: lane.id })}>Split MIDI channels</button><button className="subtle-danger" onClick={() => lane && send({ type: "remove_track", track_id: lane.id })}>Remove track</button></div>
+      <div className="toolbar"><button disabled={lane?.audio_track} onClick={() => lane && send({ type: "split_track_channels", track_id: lane.id })}>Split MIDI channels</button><button className="subtle-danger" onClick={() => lane && send({ type: "remove_track", track_id: lane.id })}>Remove track</button></div>
     </fieldset>
     <p className="panel-help">Choose instruments and render the project from the desktop menus. A changed note or mixer setting invalidates the last render.</p>
   </section>;
@@ -78,6 +79,7 @@ function App() {
   const [pending, setPending] = useState<string | null>(null);
   const pendingRef = useRef<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
+  const [clipId, setClipId] = useState("");
   const [trackId, setTrackId] = useState(demo.lanes[0]?.id ?? "");
   const [audio, setAudio] = useState<AudioSource | null>(null);
   const [error, setError] = useState("");
@@ -101,7 +103,7 @@ function App() {
         const previous = projectRef.current;
         projectRef.current = snapshot; setProject(snapshot);
         if (previous.project_id !== snapshot.project_id || previous.revision !== snapshot.revision || previous.session_id !== snapshot.session_id) { setAudio(null); setSelection(null); }
-        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) { pendingRef.current = null; setPending(null); }
+        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) { pendingRef.current = null; setPending(null); setClipId(""); }
         setTrackId(current => snapshot.lanes.some(lane => lane.id === current) ? current : snapshot.lanes[0]?.id ?? "");
         setError("");
         setNotice(snapshot.editing.enabled && window.tunemovesNative ? "Project ready. Edits use the desktop project history; save from the File menu." : "Read-only snapshot. Open a project in the desktop app to edit and render.");
@@ -148,7 +150,12 @@ function App() {
     catch { setError("Cannot read this timeline snapshot JSON. Export a snapshot using TuneMoves first."); }
   }
   function saveSnapshot() {
-    const exportData = { ...project, editing: { enabled: false, can_undo: false, can_redo: false } };
+    const { session_id: _session, ...snapshot } = project;
+    const exportData = { ...snapshot, editing: { enabled: false, can_undo: false, can_redo: false },
+      lanes: snapshot.lanes.map(track => track.audio_track ? { ...track,
+        audio_clips: track.audio_clips?.map(({ edit, ...block }) => ({ ...block, ...edit })),
+      } : track),
+    };
     const url = URL.createObjectURL(new Blob([JSON.stringify(exportData, null, 2) + "\n"], { type: "application/json" }));
     const a = document.createElement("a"); a.href = url; a.download = "tunemoves-timeline.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -162,10 +169,12 @@ function App() {
     const original = track.content.items.find(item => item.id === edited.id);
     if (enabled && original && editableNote(original)) send(timelineEditCommand(projectRef.current, track.id, original, edited, kind));
   }
-  const lanes: TimelineLane[] = project.lanes.map(track => track.audio_clips?.length ? {
+  const clip = lane?.audio_clips?.find(item => item.id === clipId) ?? lane?.audio_clips?.[0];
+  const lanes: TimelineLane[] = project.lanes.map(track => track.audio_track ? {
     id: track.id, title: track.title, kind: "audio",
-    meta: `${track.audio_clips.length} audio ${track.audio_clips.length === 1 ? "clip" : "clips"}${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
-    content: { type: "blocks", items: track.audio_clips.map(({ start, end, label }) => ({ start, end, label })) },
+    meta: `${track.audio_clips?.length ?? 0} audio ${track.audio_clips?.length === 1 ? "clip" : "clips"}${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
+    content: { type: "blocks", items: track.audio_clips?.map(({ id, start, end, label }) => ({ start, end, label,
+      className: track.id === lane?.id && id === clip?.id ? "tm-clip-selected" : undefined })) ?? [] },
   } : ({ ...track,
     meta: `${track.content.items.length} notes${track.mixer.mute ? " · muted" : ""}${track.mixer.solo ? " · solo" : ""}`,
     content: { ...track.content, valueScale: "midi", editable: enabled,
@@ -186,7 +195,7 @@ function App() {
       {error && <div role="alert" className="error">{error}</div>}
       <section className="edit-toolbar" aria-label="Composition actions">
         <div className="toolbar"><button disabled={!enabled || !project.editing.can_undo} onClick={() => send({ type: "undo" })}>Undo</button><button disabled={!enabled || !project.editing.can_redo} onClick={() => send({ type: "redo" })}>Redo</button></div>
-        <label>Active track <select value={trackId} onChange={event => { setTrackId(event.target.value); setSelection(null); }}>{!project.lanes.length && <option value="">No tracks</option>}{project.lanes.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}</select></label>
+        <label>Active track <select value={trackId} onChange={event => { setTrackId(event.target.value); setSelection(null); setClipId(""); }}>{!project.lanes.length && <option value="">No tracks</option>}{project.lanes.map(track => <option key={track.id} value={track.id}>{track.title}</option>)}</select></label>
         <form className="inline-form" onSubmit={event => { event.preventDefault(); if (newTrackName.trim()) send({ type: "add_track", name: newTrackName.trim() }); }}><input aria-label="New track name" maxLength={512} value={newTrackName} onChange={event => setNewTrackName(event.target.value)} disabled={!enabled}/><button disabled={!enabled} type="submit">Add track</button></form>
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
@@ -194,10 +203,10 @@ function App() {
         <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={Math.max(project.duration_seconds + 2, 8)} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}
           labelWidth={170} laneControls wheelNavigation followPlayheadByDefault={false} onPlaybackError={() => setError(audio ? "This audio could not be played. Try rendering or opening a PCM WAV file." : "Render the project from the desktop menu, or open a local audio file first.")} /></div>
-        <div className="transform-toolbar"><span>{note ? "Selected note" : "Active track notes"}</span><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: -1 })}>−1 semitone</button><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: 1 })}>+1 semitone</button><label>Grid <select value={gridBeats} onChange={event => setGridBeats(event.target.value)}><option value="1">Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.3333333333333333">Eighth triplet</option></select></label><button disabled={!enabled || !affected.length} onClick={() => send({ type: "quantize", selection: affected, grid_ticks: Math.max(1, Math.round(Number(gridBeats) * project.ticks_per_beat)), mode: "both" })}>Quantize</button>{note && <button onClick={() => setSelection(null)}>Clear selection</button>}</div>
+        {!lane?.audio_track && <div className="transform-toolbar"><span>{note ? "Selected note" : "Active track notes"}</span><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: -1 })}>−1 semitone</button><button disabled={!enabled || !affected.length} onClick={() => send({ type: "transpose", selection: affected, semitones: 1 })}>+1 semitone</button><label>Grid <select value={gridBeats} onChange={event => setGridBeats(event.target.value)}><option value="1">Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.3333333333333333">Eighth triplet</option></select></label><button disabled={!enabled || !affected.length} onClick={() => send({ type: "quantize", selection: affected, grid_ticks: Math.max(1, Math.round(Number(gridBeats) * project.ticks_per_beat)), mode: "both" })}>Quantize</button>{note && <button onClick={() => setSelection(null)}>Clear selection</button>}</div>}
       </section>
       <p className="notice" role="status">{notice}</p>
-      <div className="inspector-grid"><NoteInspector key={`note:${project.project_id}:${project.revision}:${trackId}:${note?.id ?? "new"}`} project={project} lane={lane} note={note} enabled={enabled && !lane?.audio_clips?.length} send={send} error={setError}/><TrackInspector key={`track:${project.project_id}:${project.revision}:${trackId}`} lane={lane} enabled={enabled} send={send}/></div>
+      <div className="inspector-grid">{lane?.audio_track ? <ClipInspector key={`clip:${project.session_id}:${project.revision}:${trackId}:${clip?.id}`} project={project} lane={lane} clip={clip} enabled={enabled} select={setClipId} send={send} error={setError}/> : <NoteInspector key={`note:${project.project_id}:${project.revision}:${trackId}:${note?.id ?? "new"}`} project={project} lane={lane} note={note} enabled={enabled} send={send} error={setError}/>}<TrackInspector key={`track:${project.project_id}:${project.revision}:${trackId}`} lane={lane} enabled={enabled} send={send}/></div>
       <section className="tempo-panel inspector"><div><p className="eyebrow">TEMPO MAP</p><h2>{project.tempo_changes.length} tempo {project.tempo_changes.length === 1 ? "point" : "points"}</h2><p className="panel-help">Insert or replace a tempo at a quarter-note beat. The score keeps its tick positions.</p></div><form className="inline-form" onSubmit={event => { event.preventDefault(); const bpm = Number(tempo), beat = Number(tempoBeat); if (!tempo.trim() || !tempoBeat.trim() || !Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(beat) || beat < 0) { setError("Enter a positive tempo and a nonnegative beat."); return; } send({ type: "set_tempo", tick: Math.round(beat * project.ticks_per_beat), bpm }); }}><label>At beat <input type="number" min="0" step="any" value={tempoBeat} onChange={event => setTempoBeat(event.target.value)} disabled={!enabled}/></label><label>BPM <input type="number" min="1" step="any" value={tempo} onChange={event => setTempo(event.target.value)} disabled={!enabled}/></label><button disabled={!enabled}>Set tempo</button></form></section>
       <p className="panel-help">Arrow keys on a focused note move time or pitch; Shift makes horizontal steps finer. Saves, MIDI import/export, instruments and offline rendering use the desktop menus. Playback auditions an audio file; it is not a live instrument engine.</p>
     </main><footer className="app-footer"><span>TuneMoves · 0.2 composition milestone</span><span>Local files stay on this device</span></footer>
