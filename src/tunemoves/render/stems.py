@@ -7,13 +7,13 @@ import math
 from pathlib import Path
 import re
 import shutil
-import struct
 import sys
 from typing import BinaryIO
 
 from tunemoves.platform.files import publish_staged_file, write_json_atomic
 from tunemoves.platform.temporary import TemporaryDirectory, ordinary_directory
 from .project import RenderError, _cancel, render_project
+from .stereo_wav import file_size, header
 
 MAX_STEMS = 128
 MANIFEST = "mix-stems.json"
@@ -37,14 +37,6 @@ class StemExport:
             "sample_rate": self.sample_rate, "frames": self.frames, "channels": self.channels,
             "stem_count": self.stem_count, "clipped_samples": self.clipped_samples,
         }
-
-
-def _wave_header(rate, frames):
-    size = frames * 8  # stereo, four bytes per sample
-    # IEEE float WAVE (format 3); non-PCM includes a fact chunk.
-    return struct.pack("<4sI4s4sIHHIIHHH4sII4sI", b"RIFF", size + 50, b"WAVE",
-                       b"fmt ", 18, 3, 2, rate, rate * 8, 8, 32, 0,
-                       b"fact", 4, frames, b"data", size)
 
 
 def _hashed(path, cancelled, *, header=b"", size=None):
@@ -81,11 +73,9 @@ class _Capture:
     def prepare(self, routes, rate, frames):
         if not 1 <= len(routes) <= MAX_STEMS:
             raise ValueError(f"Export requires 1 to {MAX_STEMS} audible master paths.")
-        if frames * 8 + 50 > 0xFFFFFFFF:
-            raise ValueError("The requested range exceeds the size limit for 32-bit float WAV.")
         self.frames = frames
-        self.header = _wave_header(rate, frames)
-        min_space = len(routes) * (len(self.header) + frames * 8) + frames * 4
+        self.header = header("float32", rate, frames)
+        min_space = len(routes) * file_size("float32", frames) + file_size("pcm16", frames)
         if shutil.disk_usage(self.folder).free < min_space + 64 * 1024**2:
             raise ValueError("Not enough free disk space for the requested mix stems and master.")
         for number, (kind, identity, label) in enumerate(routes, start=1):

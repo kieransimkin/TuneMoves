@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-20 - High-resolution stereo delivery
+
+- Quantize only at the stereo master output, not by transcoding the existing
+  PCM16 export. Keep float over-range samples and report the pre-output peak.
+- Keep the audition, instrument caches, source import and spatial formats separate.
+
 ## 2026-12-20 - Render readiness
 
 - Read-only checks use the renderer's audible track selection and sample clock.

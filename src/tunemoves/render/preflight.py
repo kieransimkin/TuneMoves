@@ -20,6 +20,7 @@ from .project import (
     _cancel, _guard_soundfont_channels, _guard_sysex, _instrument, _number, _output_identity,
     _protect_instrument, _render_frames, _section_window, _track_scope,
 )
+from .stereo_wav import ENCODINGS, file_size
 from .vst3 import MAX_VST_FRAMES
 
 
@@ -41,6 +42,7 @@ class Preflight:
     tracks: tuple[dict[str, Any], ...]
     findings: tuple[Finding, ...]
     section: dict | None
+    wav_encoding: str
     output: dict | None
 
     @property
@@ -77,11 +79,14 @@ def inspect_render(
     project: Project, *, sample_rate: int | None = None, tail_seconds: float = 2.0,
     section_id: str | None = None, destination: str | Path | None = None,
     cache_dir: str | Path | None = None, executable: str | Path | None = None,
-    vst_python: str | Path | None = None, overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
+    vst_python: str | Path | None = None, overwrite: bool = False, encoding: str = "pcm16",
+    cancelled: Callable[[], bool] | None = None,
 ):
     """Report actionable blockers against the same scope as a subsequent stereo render."""
     rate = require_int(project.sample_rate if sample_rate is None else sample_rate, "sample_rate", 8000, 96000)
     tail = _number(tail_seconds, "tail_seconds", 0, 120)
+    if encoding not in ENCODINGS:
+        raise ValueError("Choose pcm16, pcm24 or float32 for stereo WAV.")
     _cancel(cancelled)
     project = Project.from_dict(project.to_dict())
     findings = []
@@ -201,12 +206,11 @@ def inspect_render(
                 severity="info")
         if frames is not None and frames > MAX_VST_FRAMES:
             add("vst3-length", "The full backing clock exceeds the VST3 render buffer limit (also for sections).")
+    size = None if output_frames is None else attempt("encoding-length", lambda: file_size(encoding, output_frames))
     output = None
     if target is not None:
-        output = {"path": str(target), "estimated_wav_bytes": None, "free_bytes": None}
-        if output_frames is not None:
-            size = 44 + 4 * output_frames
-            output["estimated_wav_bytes"] = size
+        output = {"path": str(target), "estimated_wav_bytes": size, "free_bytes": None}
+        if size is not None:
             disk = attempt("output-space-unverified", lambda: shutil.disk_usage(_nearest_directory(target.parent)),
                            severity="warning")
             if disk is not None:
@@ -215,4 +219,4 @@ def inspect_render(
                     add("output-space", f"The destination has {disk.free:,} bytes free; the staged WAV needs {size:,}.")
     _cancel(cancelled)
     return Preflight(project.id, project.revision, rate, output_frames, tuple(tracks),
-                     tuple(findings), section_range, output)
+                     tuple(findings), section_range, encoding, output)

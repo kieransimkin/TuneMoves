@@ -172,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
             self.render_check_action = self.menu_action(render, "Check render readiness...", "", self.check_render)
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
+            self.hires_action = self.menu_action(render, "Export high-resolution WAV...", "", self.export_hires)
             self.section_export_action = self.menu_action(render, "Export &section WAV...", "", self.export_section)
             self.stems_action = self.menu_action(render, "Export mix s&tems...", "", self.export_stems)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
@@ -762,6 +763,34 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError, RuntimeError) as error:
                 self.fail(error)
 
+        def export_hires(self):
+            from tunemoves.core.sections import sections
+
+            if self.job is not None:
+                return
+            identity = self.active_identity()
+            formats = {"24-bit PCM (DAW or mastering delivery)": "pcm24",
+                       "32-bit float (preserve headroom above 0 dBFS)": "float32"}
+            label, accepted = QInputDialog.getItem(
+                self, "High-resolution WAV", "Stereo output format:", list(formats), 0, False)
+            if not accepted:
+                return
+            ranges = {"Full mix (including tail)": None}
+            ranges.update({f"{i}. {item.name} [{item.start_tick}, {item.end_tick})": item.id
+                           for i, item in enumerate(sections(self.controller.project), 1)})
+            scope, accepted = QInputDialog.getItem(
+                self, "High-resolution WAV", "Range:", list(ranges), 0, False)
+            if not accepted:
+                return
+            name, _ = QFileDialog.getSaveFileName(self, "Export high-resolution stereo WAV",
+                                                   "master.wav", "Stereo WAV (*.wav)")
+            if name and identity == self.active_identity():
+                path = Path(name)
+                if path.suffix.lower() != ".wav":
+                    path = path.with_name(path.name + ".wav")
+                self.start_render(path, overwrite=False, audition=False, announce=True,
+                                  section_id=ranges[scope], encoding=formats[label])
+
         def export_audio(self):
             name, _ = QFileDialog.getSaveFileName(self, "Render and export audio", "project.wav", "Stereo PCM WAV (*.wav)")
             if name:
@@ -776,7 +805,7 @@ def main(argv: list[str] | None = None) -> int:
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
-                           self.restore_action, self.render_check_action):
+                           self.restore_action, self.render_check_action, self.hires_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -994,7 +1023,7 @@ def main(argv: list[str] | None = None) -> int:
             dialog.exec()
 
         def start_render(self, destination, overwrite, *, spatial_format=None, audition=True,
-                         announce=False, section_id=None):
+                         announce=False, section_id=None, encoding="pcm16"):
             if self.job is not None:
                 self.status("An audio job is already running. Cancel it or wait for completion.", ok=False)
                 return
@@ -1014,6 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
                                         sample_rate=project.sample_rate, tail_seconds=2.0,
                                         overwrite=overwrite, cancelled=self.cancelled.is_set,
                                         spatial_format=spatial_format,
+                                        **({"encoding": encoding} if encoding != "pcm16" else {}),
                                         **({"section_id": section_id} if section_id else {}))
             self.update_job_actions()
             self.status("Rendering assigned instruments in the background…")
@@ -1081,7 +1111,12 @@ def main(argv: list[str] | None = None) -> int:
             project = self.controller.project
             if not self.job_audition:
                 warning = f" {result.clipped_samples} samples clipped." if result.clipped_samples else ""
-                label = "Section export" if getattr(result, "section_range", None) else "Spatial export"
+                encoding = getattr(result, "wav_encoding", None)
+                label = ("Section export" if getattr(result, "section_range", None)
+                         else "Stereo export" if encoding else "Spatial export")
+                peak = (getattr(result, "signal_levels", None) or {}).get("peak_dbfs")
+                if encoding == "float32" and peak is not None and peak > 0:
+                    warning += f" Peak: +{peak:.1f} dBFS (preserved in float)."
                 self.status(f"{label}: {result.path} • receipt: {result.receipt_path}.{warning}")
                 return
             if identity != (project.id, project.revision, self.controller.generation):

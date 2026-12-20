@@ -33,6 +33,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   mixer evaluates each transition at the current output sample rate.
 - Render readiness: desktop and CLI check audible sources, frozen prints, instrument
   files and known stereo render limits without executing the instruments.
+- High-resolution WAV: offline stereo exports to 24-bit PCM or 32-bit float
+  directly from the mixer, with encoding and sample-peak evidence in the receipt.
 - Mix stem export: desktop and CLI print aligned stereo float contributions
   from direct tracks and group/return buses, with the reference PCM master
   from the same pass. Full-mix and named-section exports are verified on

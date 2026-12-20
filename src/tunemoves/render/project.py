@@ -40,6 +40,7 @@ from tunemoves.platform.process import ProcessCancelled, run_process
 from tunemoves.platform.temporary import TemporaryDirectory
 
 from .fluidsynth import FluidSynthRenderer, RenderError, _publish, _validate_wave
+from .stereo_wav import ENCODINGS, StereoSignal, StereoWriter, file_size, verify_stereo
 
 RENDER_SCHEMA = 1
 CHANNEL_MESSAGES = {"note_on", "note_off", "polytouch", "control_change",
@@ -127,6 +128,8 @@ class ProjectRenderResult:
     spatial: dict | None = None
     stereo_routing: dict | None = None
     section_range: dict | None = None
+    wav_encoding: str | None = None
+    signal_levels: dict | None = None
 
     @property
     def duration_seconds(self) -> float:
@@ -142,6 +145,9 @@ class ProjectRenderResult:
             result.pop("stereo_routing")
         if self.section_range is None:
             result.pop("section_range")
+        if self.wav_encoding is None:
+            result.pop("wav_encoding")
+            result.pop("signal_levels")
         return result
 
 
@@ -304,14 +310,14 @@ def _render_track(project, track, instrument, mix, *, cache, backend, executable
 
 
 def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate: int,
-             frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None, stems=None) -> int:
-    clipped = 0
+             frames: int, master_gain_db: float, cancelled, audio_clips=(), *, window=None, stems=None,
+             encoding="pcm16") -> StereoSignal:
     with ExitStack() as stack:
         readers = [stack.enter_context(wave.open(str(item.path), "rb")) for item in receipts]
         audio = AudioMixer(audio_clips, sample_rate, stack, master_gain_db, lambda: _cancel(cancelled))
-        writer = stack.enter_context(wave.open(str(destination), "wb"))
+        stream = stack.enter_context(destination.open("xb"))
         start, end = window or (0, frames)
-        writer.setparams((2, 2, sample_rate, end - start, "NONE", "not compressed"))
+        writer = StereoWriter(stream, encoding, sample_rate, end - start)
         for reader in readers:
             if start:
                 reader.setpos(start)
@@ -337,18 +343,10 @@ def _mixdown(receipts: list[TrackRenderReceipt], destination: Path, sample_rate:
             if contributions is not None:
                 for tid, data in contributions.items():
                     stems.write("track", tid, data)
-            output = array("h")
-            for value in total:
-                value = round(value)
-                if value > 32767 or value < -32768:
-                    clipped += 1
-                output.append(max(-32768, min(32767, value)))
-            if sys.byteorder != "little":
-                output.byteswap()
-            writer.writeframesraw(output.tobytes())
+            writer.write(total)
             remaining -= count
         audio.verify()
-    return clipped
+        return writer.finish()
 
 
 def _guard_sysex(project):
@@ -442,7 +440,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                    master_gain_db: float = 0.0,
                    vst_python: str | Path | None = None,
                    spatial_format: str | None = None,
-                   section_id: str | None = None, _stems=None) -> ProjectRenderResult:
+                   section_id: str | None = None, encoding: str = "pcm16", _stems=None) -> ProjectRenderResult:
     """Render assigned tracks to a bounded-tail stereo WAV and a durable receipt.
 
     Mute/solo/gain come from ``track.metadata['mixer']``. Cache reuse still
@@ -463,6 +461,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             raise ValueError("Unsupported spatial output format.")
         if spatial_format in ADM_FORMATS and sample_rate != 48000:
             raise ValueError("ADM interchange requires 48 kHz.")
+    if encoding not in ENCODINGS:
+        raise ValueError("Choose pcm16, pcm24 or float32 for stereo WAV.")
+    if encoding != "pcm16" and (spatial_format is not None or _stems is not None):
+        raise ValueError("Select WAV encoding for an ordinary stereo master, not spatial output or the stem reference.")
     if _stems is not None and spatial_format is not None:
         raise ValueError("Mix stems support stereo WAV only.")
     _cancel(cancelled)
@@ -500,6 +502,9 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     clips = placed_clips(project, selected_audio, sample_rate)
     clips.extend(placed for placed, _ in selected_frozen)
     frames = _render_frames(project, sample_rate, tail_seconds, (placed.end for placed, _ in selected_frozen))
+    if spatial_format is None:
+        first, last = window or (0, frames)
+        file_size(encoding, last - first)
     if _stems is not None:
         active = {track.id for track, _, _ in selected} | {clip.track_id for clip in clips}
         direct = [("track", t.id, t.name) for t in project.tracks if t.id in active and strips[t.id].bus_id is None]
@@ -544,19 +549,21 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             _cancel(cancelled)
             master = Path(folder) / "master.wav"
             spatial = None
+            signal = None
             channels = 2
             if spatial_format is None:
                 if routed:
                     from .mix_routing import mix_stereo
 
-                    clipped = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
-                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window, stems=_stems)
+                    signal = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
+                                        frames, master_gain_db, lambda: _cancel(cancelled), window=window,
+                                        stems=_stems, encoding=encoding)
                 else:
-                    clipped = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
-                                       clips, window=window, stems=_stems)
+                    signal = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
+                                      clips, window=window, stems=_stems, encoding=encoding)
                 expected_frames = window[1] - window[0] if window else frames
-                if _validate_wave(master, sample_rate) != (expected_frames, 2):
-                    raise RenderError("The rendered stereo WAV does not match the requested frame count.")
+                verify_stereo(master, encoding, sample_rate, expected_frames, lambda: _cancel(cancelled))
+                clipped = signal.clipped_samples
             else:
                 from .spatial import render_spatial
                 clipped, channels, spatial = render_spatial(
@@ -580,7 +587,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                          **({"insert_order": "track pre-fader, then bus pre-fader; dry instrument caches"}
                             if any(strip.inserts for strip in strips.values())
                             or any(bus.inserts for bus in buses.values()) else {})} if routed else None,
-                        section_range)
+                        section_range, encoding if signal is not None else None,
+                        signal.to_dict() if signal is not None else None)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,
                 "kind": "tunemoves-render-receipt", **result.to_dict(), "backend_identity": backend,
                 "master_gain_db": master_gain_db, "skipped_tracks": skipped,

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - high-resolution WAV
+
+- Export full mixes or sections as 24-bit PCM or 32-bit float stereo WAV.
+- Report the selected encoding, sample peak and clipped samples.
+
 ## Unreleased - stereo render readiness
 
 - Check sources, frozen prints, instrument files and basic output constraints

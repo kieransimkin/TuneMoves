@@ -85,6 +85,12 @@ Dolby Atmos delivery. Test reference renderer interchange and physical speaker
 routing separately from offline PCM unit tests. The desktop panner now edits
 per-track tick keyframes and exports offline PCM without replacing the audition.
 
+## High-resolution delivery
+
+[High-resolution WAV exports](high-resolution-wav.md) preserve the offline
+mixer's precision and, in float, headroom above full scale. This advances
+Phase 6 export handoff without changing source or instrument-render formats.
+
 ## Render readiness
 
 [Project render checks](render-check.md) identify missing sources and other

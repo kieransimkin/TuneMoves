@@ -44,8 +44,8 @@ def producer(*, desktop: bool):
 
 
 def publish_audio(service, path, *, frames, sample_rate, channels, kind, name=None,
-                  cancelled=None) -> bool:
-    """Read every PCM frame before offering the file to the asset receiver."""
+                  cancelled=None, wav_encoding=None) -> bool:
+    """Read every sample frame before offering the file to the asset receiver."""
     try:
         if service is None or (cancelled is not None and cancelled()):
             return False
@@ -56,19 +56,27 @@ def publish_audio(service, path, *, frames, sample_rate, channels, kind, name=No
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".wav":
             return False
         before = path.stat()
-        with wave.open(str(path), "rb") as audio:
-            if frames <= 0 or (audio.getnframes(), audio.getframerate(),
-                               audio.getnchannels()) != (frames, sample_rate, channels):
+        if wav_encoding is not None:
+            from tunemoves.render.project import _cancel
+            from tunemoves.render.stereo_wav import verify_stereo
+
+            if channels != 2:
                 return False
-            stride = channels * audio.getsampwidth()
-            remaining = frames
-            while remaining:
-                if cancelled is not None and cancelled():
+            verify_stereo(path, wav_encoding, sample_rate, frames, lambda: _cancel(cancelled))
+        else:
+            with wave.open(str(path), "rb") as audio:
+                if frames <= 0 or (audio.getnframes(), audio.getframerate(),
+                                   audio.getnchannels()) != (frames, sample_rate, channels):
                     return False
-                count = min(remaining, 65536)
-                if len(audio.readframes(count)) != count * stride:
-                    return False
-                remaining -= count
+                stride = channels * audio.getsampwidth()
+                remaining = frames
+                while remaining:
+                    if cancelled is not None and cancelled():
+                        return False
+                    count = min(remaining, 65536)
+                    if len(audio.readframes(count)) != count * stride:
+                        return False
+                    remaining -= count
         after = path.stat()
         if (before.st_size, before.st_mtime_ns, before.st_ino) != (
             after.st_size, after.st_mtime_ns, after.st_ino
@@ -86,7 +94,8 @@ def run_render(render, *args, desktop: bool, cancelled=None, **kwargs):
     with producer(desktop=desktop) as service:
         result = render(*args, **kwargs)
         publish_audio(service, result.path, frames=result.frames, sample_rate=result.sample_rate,
-                      channels=result.channels, kind="audio-render", cancelled=cancelled)
+                      channels=result.channels, kind="audio-render", cancelled=cancelled,
+                      wav_encoding=getattr(result, "wav_encoding", None))
         return result
 
 

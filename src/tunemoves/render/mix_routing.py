@@ -9,6 +9,7 @@ import wave
 from .arrangement import AudioMixer
 from .fluidsynth import RenderError
 from .inserts import InsertChain
+from .stereo_wav import StereoWriter
 
 
 class GainCurve:
@@ -47,7 +48,7 @@ def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
 
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
-               master_gain_db, cancel, *, window=None, stems=None):
+               master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16"):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -76,14 +77,13 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
     bus_fx = {bid: InsertChain(buses[bid].inserts, rate) for bid in bus_curves}
     needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values()))
     scale = 10 ** (master_gain_db / 20)
-    clipped = 0
     with ExitStack() as stack:
         audio = AudioMixer(placements, rate, stack, 0, cancel)
         readers = {tid: stack.enter_context(wave.open(str(r.path), "rb"))
                    for tid, r in instrument_items.items()}
-        writer = stack.enter_context(wave.open(str(destination), "wb"))
+        stream = stack.enter_context(destination.open("xb"))
         first, end = window or (0, frames)
-        writer.setparams((2, 2, rate, end - first, "NONE", "not compressed"))
+        writer = StereoWriter(stream, encoding, rate, end - first)
         processing_start = 0 if needs_preroll else first
         for reader in readers.values():
             if processing_start:
@@ -133,18 +133,9 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                 _add(master, data, bus_curves[bid].block(start, count), stem=stem)
                 if stem is not None:
                     stems.write("bus", bid, stem[offset:], gain=scale)
-            output = array("h")
             # Process earlier samples to build effect state, but do not publish
             # them or count any clipping outside the requested section.
-            if offset >= len(master):
-                continue
-            for value in master[offset:] if offset else master:
-                sample = round(value * scale)
-                if sample > 32767 or sample < -32768:
-                    clipped += 1
-                output.append(max(-32768, min(32767, sample)))
-            if sys.byteorder != "little":
-                output.byteswap()
-            writer.writeframesraw(output.tobytes())
+            if offset < len(master):
+                writer.write(master[offset:] if offset else master, gain=scale)
         audio.verify()
-    return clipped
+        return writer.finish()

@@ -115,6 +115,8 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--cache-dir", type=Path, help="Assigned-instrument render cache directory")
     from .render.spatial import FORMATS
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
+    from .render.stereo_wav import ENCODINGS
+    render.add_argument("--encoding", choices=ENCODINGS, default="pcm16")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
@@ -124,6 +126,7 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--force", action="store_true", help="Allow an existing non-source WAV in the check")
     check.add_argument("--sample-rate", type=int, choices=(44100, 48000, 88200, 96000), default=48000)
     check.add_argument("--tail", type=float, default=2.0)
+    check.add_argument("--encoding", choices=ENCODINGS, default="pcm16")
     check.add_argument("--section")
     check.add_argument("--cache-dir", type=Path)
     check.add_argument("--fluidsynth", type=Path)
@@ -471,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
                 load_project(args.project), sample_rate=args.sample_rate, tail_seconds=args.tail,
                 section_id=args.section, destination=args.output, cache_dir=args.cache_dir,
                 executable=args.fluidsynth, vst_python=args.vst_python, overwrite=args.force,
+                encoding=args.encoding,
             )
             _output(result.to_dict())
             return 0 if result.ready else 2
@@ -491,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
 
             project = load_project(args.project)
             if args.soundfont is not None:
+                if args.encoding != "pcm16":
+                    raise ValueError("High-resolution export requires assigned tracks; omit --soundfont.")
                 if args.section is not None:
                     raise ValueError("Section export requires assigned-track rendering; omit --soundfont.")
                 from .core.freeze import FROZEN
@@ -520,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
                                         tail_seconds=args.tail, timeout_seconds=args.timeout,
                                         overwrite=args.force, vst_python=args.vst_python,
                                         spatial_format=args.spatial, master_gain_db=args.master_gain_db,
+                                        encoding=args.encoding,
                                         **({"section_id": args.section} if args.section is not None else {}))
                 _output(result.to_dict())
         elif args.command in {"freeze-track", "thaw-track", "relink-frozen"}:
