@@ -579,6 +579,10 @@ def _execute(project: Project, command: dict) -> None:
         _shape(command, {"type", "track_id", "clip_id", "source_sha256", "source_samples",
                          "project_beat", "detector", "report_sha256"})
         apply_grid(project, command)
+    elif kind == "set_meter_map":
+        from .meter import authored_changes
+        _shape(command, {"type", "changes"})
+        project.meter_changes = authored_changes(command["changes"], project.ticks_per_beat)
     elif kind == "set_tempo":
         _shape(command, {"type", "tick"}, {"bpm", "microseconds_per_beat"})
         tick = require_int(command["tick"], "tempo tick", 0)

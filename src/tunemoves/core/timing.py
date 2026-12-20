@@ -100,6 +100,10 @@ class TempoMap:
         return float(self.seconds_fraction(tick))
 
     def to_tick(self, seconds: int | float | Fraction) -> int:
+        return round(self.tick_fraction(seconds))
+
+    def tick_fraction(self, seconds: int | float | Fraction) -> Fraction:
+        """Exact inverse of seconds_fraction, before any PPQ tick rounding."""
         remaining = _fraction(seconds, "seconds")
         for index, change in enumerate(self.changes):
             seconds_per_tick = Fraction(change.microseconds_per_beat, self.ticks_per_beat * 1_000_000)
@@ -109,7 +113,7 @@ class TempoMap:
                 if remaining >= duration:
                     remaining -= duration
                     continue
-            return round(change.tick + remaining / seconds_per_tick)
+            return change.tick + remaining / seconds_per_tick
         raise AssertionError("A validated tempo map always has a final segment.")
 
     def to_samples(self, tick: int | float | Fraction, sample_rate: int = 48_000) -> int:

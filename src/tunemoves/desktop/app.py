@@ -164,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
             self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
             self.menu_action(edit, "Arrangement &sections...", "", self.edit_sections)
+            self.meter_action = self.menu_action(edit, "Time &signatures...", "", self.edit_meter)
             self.menu_action(edit, "Clip splits and &crossfades...", "", self.edit_clips)
             instruments = self.menuBar().addMenu("&Instruments")
             self.menu_action(instruments, "Assign &SoundFont…", "", self.assign_instrument)
@@ -678,6 +679,21 @@ def main(argv: list[str] | None = None) -> int:
                 return self.edit(command, revision)
 
             ClipEditDialog(self, lambda: self.controller.project, apply).exec()
+
+        def edit_meter(self):
+            from tunemoves.desktop.meter import MeterDialog
+
+            identity = self.active_identity()
+            try:
+                dialog = MeterDialog(self, self.controller.project)
+            except ValueError as error:
+                self.fail(error)
+                return
+            if dialog.exec() and dialog.command is not None:
+                if identity != self.active_identity():
+                    self.status("The score changed. Reopen Time signatures.", ok=False)
+                elif self.edit(dialog.command, expected_revision=identity[1]):
+                    self.status("Meter map applied. Note and audio timing are unchanged. Undo is available.")
 
         def edit_sections(self):
             from tunemoves.desktop.sections import SectionDialog

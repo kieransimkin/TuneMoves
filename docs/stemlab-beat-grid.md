@@ -18,8 +18,10 @@ until you choose **Apply tempo map**.
    reference window around the selected event. All start at the same sample,
    up to two seconds before the event, and play up to six seconds after it,
    limited by the clip trim. The source is played at reduced level for click
-   headroom, before clip/mixer effects. Each grid uses quarter-note clicks,
-   not inferred downbeats. Stop, changing the selection or closing the dialog
+   headroom, before clip/mixer effects. Quarter clicks are the default; enable
+   **Follow time signatures and accent bar starts** to hear notated beats and
+   authored bar starts. The score-position readout shows the chosen quarter's
+   bar and beat. Neither option infers downbeats. Stop, changing the selection or closing the dialog
    ends audition. Playback uses the default audio output; review and Apply
    still work without an output device.
 5. Apply once satisfied. Undo reverses the entire change, and Save is separate.

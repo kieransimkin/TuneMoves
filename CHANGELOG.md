@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - authored time signatures
+
+- Stage and apply a mixed-meter map as one undoable desktop or CLI edit.
+- Show the bar and beat in StemLab review, with optional time-signature clicks
+  and bar-start accents. Meter edits do not retime any notes or audio.
+
 ## Unreleased - beat-grid comparison audition
 
 - Listen to source-only, current-grid and proposed-grid versions of the same

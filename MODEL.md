@@ -18,7 +18,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Music analysis: StemLab in a separate environment. Reviewed transcription
   imports MIDI; source-bound rhythm evidence can replace a tempo map after
   explicit phase review. The desktop auditions current and proposed quarter
-  clicks over the same source samples. Downbeats/meter are not inferred.
+  clicks over the same source samples. Authored time signatures can be edited
+  as one transaction and are reflected in the review's bar readout and optional
+  metric click. Downbeats/meter are not inferred from audio.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.

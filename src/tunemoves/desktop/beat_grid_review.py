@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
 
 from tunemoves.core.beat_grid import locked_clip
+from tunemoves.core.meter import MeterMap
 from tunemoves.desktop.beat_audition import BeatAuditionControls
 from tunemoves.integrations.stemlab_beat_grid import preview_grid
 
@@ -16,6 +17,7 @@ class BeatGridDialog(QDialog):
         self.track_id, self.clip_id, self.evidence = track_id, clip_id, evidence
         self.clip, self.asset = locked_clip(project, track_id, clip_id)
         self.command = None
+        self.meter = MeterMap(project.meter_changes, project.ticks_per_beat)
         self.setWindowTitle("Review StemLab beat grid")
         self.resize(650, 320)
         layout = QFormLayout(self)
@@ -36,6 +38,8 @@ class BeatGridDialog(QDialog):
         self.quarter.setRange(0, 1_000_000)
         layout.addRow("First source event (0-based)", self.event)
         layout.addRow("Project quarter index (0 is time zero)", self.quarter)
+        self.meter_label = QLabel()
+        layout.addRow("Score position", self.meter_label)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addRow(self.summary)
@@ -66,6 +70,10 @@ class BeatGridDialog(QDialog):
         self.refresh()
 
     def refresh(self):
+        position = self.meter.position(self.quarter.value() * self.project.ticks_per_beat)
+        extra = f" + {position.beat_fraction}" if position.beat_fraction else ""
+        self.meter_label.setText(f"Bar {position.bar}, beat {position.beat}{extra} "
+                                 f"({position.numerator}/{position.denominator})")
         self.command = None
         try:
             preview, self.command = preview_grid(self.project, self.track_id, self.clip_id, self.evidence,

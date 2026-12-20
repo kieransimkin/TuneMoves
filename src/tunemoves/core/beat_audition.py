@@ -8,6 +8,7 @@ import sys
 import wave
 
 from .beat_grid import locked_clip, plan_grid
+from .meter import MeterMap
 from .timing import TempoMap, require_int
 from .wave_source import open_source
 
@@ -24,6 +25,7 @@ class BeatAudition:
     first_source_sample: int
     frames: int
     click_samples: tuple[int, ...]
+    accented_samples: tuple[int, ...] = ()
 
 
 def _click_positions(tempo, ppq, start, rate, frames, check):
@@ -44,7 +46,23 @@ def _click_positions(tempo, ppq, start, rate, frames, check):
     return tuple(positions)
 
 
-def render_audition(project, track_id, clip_id, event_sample, mode, command=None, *, check=lambda: None):
+def _meter_click_positions(tempo, meter, start, rate, frames, check):
+    half_sample = Fraction(1, 2 * rate)
+    left = tempo.tick_fraction(max(0, start - half_sample))
+    right = tempo.tick_fraction(start + Fraction(frames, rate))
+    positions = {}
+    for index, (tick, accent) in enumerate(meter.beats(left, right)):
+        check()
+        if index >= MAX_CLICKS:
+            raise ValueError("The meter grid is too dense to audition in this window.")
+        sample = round((tempo.seconds_fraction(tick) - start) * rate)
+        if 0 <= sample < frames:
+            positions[sample] = positions.get(sample, False) or accent
+    return tuple(positions), tuple(sample for sample, accent in positions.items() if accent)
+
+
+def render_audition(project, track_id, clip_id, event_sample, mode, command=None, *,
+                    meter_clicks=False, check=lambda: None):
     """Render one bounded window; no playback, edits or files are created."""
     if mode not in MODES:
         raise ValueError("Choose source, current or proposed beat-grid audition.")
@@ -55,7 +73,7 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
     end = min(clip.source_end, event_sample + AFTER_SECONDS * rate)
     frames = end - first
     start = clip.sample_anchor.seconds + Fraction(first - clip.source_start, rate)
-    positions = ()
+    positions = accents = ()
     if mode != "source":
         tempo = project.tempo_map
         if mode == "proposed":
@@ -65,7 +83,11 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
             changes, _ = plan_grid(project, track_id, clip_id, command["source_sha256"],
                                    command["source_samples"], command["project_beat"])
             tempo = TempoMap(changes, project.ticks_per_beat)
-        positions = _click_positions(tempo, project.ticks_per_beat, start, rate, frames, check)
+        if meter_clicks:
+            meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+            positions, accents = _meter_click_positions(tempo, meter, start, rate, frames, check)
+        else:
+            positions = _click_positions(tempo, project.ticks_per_beat, start, rate, frames, check)
 
     check()
     path = asset.verify(check=check)
@@ -77,6 +99,9 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
     fade = max(1, min(round(.004 * rate), frames // 2))
     pulse = [8500 * math.sin(2 * math.pi * 1450 * i / rate) *
              min(1, i / attack) * (1 - i / click_width) ** 2 for i in range(click_width)]
+    accent_pulse = [10000 * math.sin(2 * math.pi * 1920 * i / rate) *
+                    min(1, i / attack) * (1 - i / click_width) ** 2 for i in range(click_width)] if accents else pulse
+    accent_set = frozenset(accents)
     click_index = 0
     pcm = array("h")
     with open_source(path) as reader:
@@ -90,7 +115,10 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
                 while click_index + 1 < len(positions) and positions[click_index + 1] <= frame:
                     click_index += 1
                 age = frame - positions[click_index] if positions else -1
-                click = pulse[age] if 0 <= age < click_width else 0
+                click = 0
+                if 0 <= age < click_width:
+                    voice = accent_pulse if positions[click_index] in accent_set else pulse
+                    click = voice[age]
                 envelope = min(1, frame / fade, (frames - 1 - frame) / fade)
                 for channel in range(channels):
                     sample = max(-32768, min(32767, dry[index * channels + channel]))
@@ -102,4 +130,4 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
     with wave.open(output, "wb") as wav:
         wav.setparams((channels, 2, rate, frames, "NONE", "not compressed"))
         wav.writeframes(pcm.tobytes())
-    return BeatAudition(output.getvalue(), rate, first, frames, positions)
+    return BeatAudition(output.getvalue(), rate, first, frames, positions, accents)

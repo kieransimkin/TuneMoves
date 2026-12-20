@@ -241,6 +241,8 @@ then review and place the MIDI. Existing native reports still open through
 grid** to fit a project tempo map to a source-bound rhythm comparison against a
 sample-locked clip. Listen to the current and proposed quarter clicks over the
 same audio before applying. See [StemLab beat-grid review](docs/stemlab-beat-grid.md).
+Use **Edit > Time signatures** to author mixed meter without moving notes or
+audio. See [Time signatures](docs/time-signatures.md).
 
 ### Existing timeline UI
 

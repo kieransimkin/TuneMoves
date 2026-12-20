@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QObject, Qt, QTimer, QUrl
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from tunemoves.core.beat_audition import render_audition
 from tunemoves.platform.process import ProcessCancelled
@@ -38,6 +38,9 @@ class BeatAuditionControls(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
+        self.meter_clicks = QCheckBox("Follow time signatures and accent bar starts")
+        self.meter_clicks.toggled.connect(lambda _enabled: self.stop(self.idle_note))
+        layout.addWidget(self.meter_clicks)
         layout.addWidget(self.note)
         self.idle_note = "Listen up to 2 s before and 6 s after the selected event."
         self.note.setText(self.idle_note)
@@ -74,7 +77,8 @@ class BeatAuditionControls(QWidget):
                 raise ProcessCancelled("Beat audition stopped.")
 
         self.mode = mode
-        self.future = self.pool.submit(render_audition, *self.context, self.sample, mode, self.command, check=check)
+        self.future = self.pool.submit(render_audition, *self.context, self.sample, mode, self.command,
+                                       meter_clicks=self.meter_clicks.isChecked(), check=check)
         self.timer.start()
         self.update_buttons()
 
@@ -87,7 +91,13 @@ class BeatAuditionControls(QWidget):
             rendered = future.result()
             label = self.buttons[self.mode].text()
             duration = rendered.frames / rendered.sample_rate
-            suffix = f"; {len(rendered.click_samples)} quarter clicks" if self.mode != "source" else ""
+            count = len(rendered.click_samples)
+            if self.mode == "source":
+                suffix = ""
+            elif self.meter_clicks.isChecked():
+                suffix = f"; {count} meter clicks, {len(rendered.accented_samples)} bar starts"
+            else:
+                suffix = f"; {count} quarter clicks"
             self.note.setText(f"Playing {label.lower()} ({duration:.2f} s{suffix}).")
             self.playback.play(rendered.wav)
         except (ValueError, OSError, RuntimeError) as error:

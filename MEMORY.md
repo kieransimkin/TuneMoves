@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Authored meter
+
+- Start a new bar at each explicit time-signature change, counting any
+  partial preceding bar once. Keep fractional beat positions exact at odd PPQ.
+- Meter edits replace only the meter map. Keep source MIDI and all note, tempo
+  and sample positions intact; audible bar accents are opt-in for review.
+
 ## 2026-12-20 - Beat-grid audition
 
 - Compare exactly the same bounded, in-memory reference window with either
