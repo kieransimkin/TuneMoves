@@ -163,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             self.menu_action(render, "Play to MIDI &device…", "", self.play_midi)
+            self.menu_action(render, "Record audio &take…", "", self.record_audio)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
             generation = self.menuBar().addMenu("&Generate")
@@ -472,6 +473,24 @@ def main(argv: list[str] | None = None) -> int:
             from tunemoves.desktop.midi_playback import MidiPlaybackDialog
 
             MidiPlaybackDialog(self, self.controller.project).exec()
+
+        def record_audio(self):
+            from tunemoves.desktop.audio_record import AudioRecordDialog
+
+            project, generation = self.controller.project, self.controller.generation
+            path = self.controller.path
+
+            def can_insert():
+                return (generation == self.controller.generation
+                        and project.revision == self.controller.session.revision)
+
+            dialog = AudioRecordDialog(self, project, base_folder=path.parent if path else None,
+                                       can_insert=can_insert)
+            if dialog.exec() and dialog.command is not None:
+                if not can_insert():
+                    self.fail("The score changed. The WAV was saved but not inserted.")
+                    return
+                self.edit(dialog.command, expected_revision=project.revision)
 
         def record_midi(self):
             from tunemoves.desktop.midi_record import MidiRecordDialog

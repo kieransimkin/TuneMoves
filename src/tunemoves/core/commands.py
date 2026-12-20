@@ -326,6 +326,25 @@ def _execute(project: Project, command: dict) -> None:
     if kind in {"add_audio_clip", "update_audio_clip", "remove_audio_clip", "move_audio_clip", "relink_audio"}:
         from .arrangement import apply_arrangement
         apply_arrangement(project, command)
+    elif kind == "import_recorded_audio":
+        from .arrangement import AudioAsset, AudioClip, apply_arrangement, audio_assets
+
+        _shape(command, {"type", "track_id", "name", "asset", "clip"})
+        asset = AudioAsset.from_dict(command["asset"])
+        clip = AudioClip.from_dict(command["clip"])
+        if any(track.id == command["track_id"] for track in project.tracks):
+            raise CommandError("A recording must use a new audio track ID.")
+        if (asset.id in audio_assets(project) or clip.asset_id != asset.id or clip.source_start != 0
+                or clip.source_end != asset.frames or clip.generated_take is not None):
+            raise CommandError("A recording must reference a new, full-length captured WAV.")
+        if clip.end_seconds(project.tempo_map, asset) > 604800:
+            raise CommandError("The recording must end within seven days of project time.")
+        _execute(project, {"type": "add_audio_track", "name": command["name"], "track_id": command["track_id"]})
+        apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],
+                                    "asset": command["asset"], "clip": command["clip"]})
+        _track(project, command["track_id"]).metadata["recorded_audio"] = {
+            "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
+        }
     elif kind == "import_recorded_midi":
         from tunemoves.midi.recording import MAX_EVENTS, _CHANNEL
 

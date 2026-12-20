@@ -82,8 +82,9 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
 
 Phase 3 now includes bounded, explicitly armed MIDI input capture into an
 undoable editable take, plus external MIDI playback and scoped note cleanup.
-Live software monitoring, recording audio, synchronized device transport and
-sustained hardware qualification are still open. Independent adapter work
+The desktop also records, reviews and inserts bounded PCM WAV takes. Live
+software monitoring, compensated overdubbing, synchronized device transport
+and sustained hardware qualification are still open. Independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
 rather than phase numbers alone, determine release order.
 

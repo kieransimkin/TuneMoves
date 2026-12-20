@@ -16,6 +16,7 @@ import wave
 from tunemoves.core import Project
 from tunemoves.core.timing import require_int
 from tunemoves.midi import export_midi
+from tunemoves.platform.files import publish_staged_file as _publish
 from tunemoves.platform.process import run_process
 from tunemoves.platform.temporary import TemporaryDirectory
 
@@ -45,22 +46,6 @@ def _validate_wave(path: Path, sample_rate: int) -> tuple[int, int]:
             return frames, source.getnchannels()
     except (OSError, EOFError, wave.Error) as exc:
         raise RenderError(f"FluidSynth did not produce a valid WAV file: {exc}") from exc
-
-
-def _publish(staged: Path, destination: Path, overwrite: bool) -> None:
-    if destination.is_symlink():
-        raise ValueError("Refusing a symbolic-link render destination.")
-    with staged.open("rb+") as stream:
-        os.fsync(stream.fileno())
-    if overwrite:
-        os.replace(staged, destination)
-    elif os.name == "nt":
-        # Windows rename fails if the destination already exists.
-        os.rename(staged, destination)
-    else:
-        # Creating the final name atomically must not overwrite a concurrent file.
-        os.link(staged, destination)
-        staged.unlink()
 
 
 class FluidSynthRenderer:

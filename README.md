@@ -160,7 +160,8 @@ For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
 `uv run --locked --extra midi-devices tunemoves midi-ports`. To use the desktop
 recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
 Record MIDI take**. See [MIDI recording](docs/midi-recording.md). You can also [play the score to a MIDI output](docs/midi-playback.md).
-Live software monitoring and audio recording are separate.
+You can also [record an audio take](docs/audio-recording.md) in the desktop app.
+Live software monitoring and latency-compensated overdubbing are separate.
 
 ## Local AI generation
 

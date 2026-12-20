@@ -34,3 +34,20 @@ def write_bytes_atomic(path: str | Path, data: bytes) -> Path:
 def write_json_atomic(path: str | Path, value: Any) -> Path:
     data = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
     return write_bytes_atomic(path, data.encode("utf-8"))
+
+
+def publish_staged_file(staged: Path, destination: Path, overwrite: bool) -> None:
+    """Durably flush and atomically publish a local staged file."""
+    if destination.is_symlink():
+        raise ValueError("Refusing a symbolic-link destination.")
+    with staged.open("rb+") as stream:
+        os.fsync(stream.fileno())
+    if overwrite:
+        os.replace(staged, destination)
+    elif os.name == "nt":
+        # Windows rename fails if the destination already exists.
+        os.rename(staged, destination)
+    else:
+        # Creating the final name atomically must not overwrite a concurrent file.
+        os.link(staged, destination)
+        staged.unlink()

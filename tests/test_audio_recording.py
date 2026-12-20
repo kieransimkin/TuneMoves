@@ -1,0 +1,260 @@
+"""Test split PCM frames, safe publication and real Qt controls with a fake input."""
+from array import array
+import json
+from pathlib import Path
+import struct
+import time
+from types import SimpleNamespace
+import wave
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from tunemoves.core import new_project, save_project
+from tunemoves.core.arrangement import track_clips
+from tunemoves.core.audio_recording import PcmDraft, recording_command
+from tunemoves.core.commands import ProjectSession, RevisionConflictError
+from tunemoves.render import render_project
+
+
+def test_split_frames_and_concurrent_destination_never_overwrite(tmp_path):
+    output = tmp_path / "recording.wav"
+    bytes_in = struct.pack("<hhhh", -100, 200, -32768, 5)
+    draft = PcmDraft(output, rate=8000, channels=2, seconds=1)
+    try:
+        assert not draft.append(bytes_in[:3])
+        assert draft.frames == 0
+        assert not draft.append(bytes_in[3:6])
+        assert draft.frames == 1
+        assert not draft.append(bytes_in[6:] + b"x")
+        assert draft.frames == 2 and draft.peak == 32768
+        staged = draft.finish()
+        assert not output.exists()
+        with wave.open(str(staged), "rb") as wav:
+            assert wav.getparams()[:4] == (2, 2, 8000, 2)
+            assert wav.readframes(3) == bytes_in
+        output.write_bytes(b"other owner")
+        with pytest.raises(FileExistsError):
+            draft.publish()
+        assert output.read_bytes() == b"other owner" and staged.is_file()
+        alternative = tmp_path / "saved-new.wav"
+        draft.set_destination(alternative)
+        asset = draft.publish()
+        assert asset.path == str(alternative) and asset.frames == 2
+    finally:
+        draft.discard()
+    assert alternative.is_file() and output.read_bytes() == b"other owner"
+    assert not list(tmp_path.glob("tm-record-*"))
+
+
+def test_cap_no_empty_wave_and_low_disk_guard(tmp_path, monkeypatch):
+    blank = PcmDraft(tmp_path / "blank.wav", rate=8000, channels=1, seconds=1)
+    try:
+        with pytest.raises(ValueError, match="No complete"):
+            blank.finish()
+        with pytest.raises(ValueError, match="nonempty"):
+            blank.publish()
+    finally:
+        blank.discard()
+    assert not (tmp_path / "blank.wav").exists()
+    capped = PcmDraft(tmp_path / "cap.wav", rate=8000, channels=1, seconds=1)
+    try:
+        assert capped.append(b"\x01\x02" * 8300)
+        capped.finish()
+        assert capped.publish().frames == 8000
+    finally:
+        capped.discard()
+    monkeypatch.setattr("tunemoves.core.audio_recording.shutil.disk_usage",
+                        lambda folder: SimpleNamespace(free=1024))
+    with pytest.raises(OSError, match="Not enough space"):
+        PcmDraft(tmp_path / "small.wav", rate=8000, channels=1, seconds=1)
+
+
+def test_recorded_take_renders_at_exact_offset_and_is_one_undo_step(tmp_path):
+    draft = PcmDraft(tmp_path / "take.wav", rate=8000, channels=2, seconds=1)
+    original = struct.pack("<hh", 1000, -900) * 80
+    try:
+        draft.append(original)
+        draft.finish()
+        asset = draft.publish()
+    finally:
+        draft.discard()
+    project = new_project("Source project")
+    project_path = save_project(project, tmp_path / "original.tunemoves.json")
+    previous = project_path.read_bytes()
+    command = recording_command(asset, 480, "Take A")
+    schema = Path(__file__).resolve().parents[1] / "schemas/command.schema.json"
+    Draft202012Validator(json.loads(schema.read_text(encoding="utf-8"))).validate(command)
+    session = ProjectSession(project)
+    with pytest.raises(RevisionConflictError):
+        session.apply(command, expected_revision=1)
+    placed = session.apply(command, expected_revision=0)
+    assert placed.tracks[0].metadata["recorded_audio"] == {"sample_rate": 8000, "channels": 2, "frames": 80}
+    result = render_project(placed, tmp_path / "mix.wav", cache_dir=tmp_path / "cache", sample_rate=8000, tail_seconds=0)
+    with wave.open(str(result.path), "rb") as mix:
+        assert mix.getnframes() == 4080
+        assert mix.readframes(4000) == b"\0" * 16000
+        assert mix.readframes(80) == original
+    assert not session.undo(expected_revision=1).tracks
+    assert project_path.read_bytes() == previous and Path(asset.path).is_file()
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, disconnect):
+    pytest.importorskip("PySide6.QtMultimedia")
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtGui import QAction
+    from PySide6.QtMultimedia import QAudioFormat, QtAudio
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+
+    from tunemoves.desktop.app import main
+    from tunemoves.desktop import audio_record
+
+    app = QApplication.instance() or QApplication(["audio-record-test"])
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    output = tmp_path / "take.wav"
+    waveform = struct.pack("<hh", 1100, -1200) * 125
+    source_ports = []
+    played = []
+
+    class FakeInput:
+        def description(self):
+            return "PCM fixture input"
+
+        def preferredFormat(self):
+            fmt = QAudioFormat()
+            fmt.setChannelCount(2)
+            fmt.setSampleRate(48000)
+            fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+            return fmt
+
+        def isFormatSupported(self, fmt):
+            return fmt.sampleRate() == 48000 and fmt.channelCount() == 2
+
+    class Stream(QObject):
+        readyRead = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.data = b""
+
+        def bytesAvailable(self):
+            return len(self.data)
+
+        def read(self, size):
+            head, self.data = self.data[:size], self.data[size:]
+            return head
+
+        def feed(self, values):
+            self.data += values
+            self.readyRead.emit()
+
+    class Input(QObject):
+        stateChanged = Signal(object)
+
+        def __init__(self, device, fmt, parent):
+            super().__init__(parent)
+            assert device.description() == "PCM fixture input" and fmt.sampleRate() == 48000
+            source_ports.append(self)
+            self.stream = Stream()
+            self.stopped = False
+
+        def setBufferSize(self, size):
+            assert size == 65536
+
+        def start(self):
+            return self.stream
+
+        def stop(self):
+            self.stopped = True
+            self.stateChanged.emit(QtAudio.State.StoppedState)
+
+        def error(self):
+            return QtAudio.Error.NoError
+
+    class Player(QObject):
+        errorOccurred = Signal(object, str)
+
+        def setAudioOutput(self, output):
+            pass
+
+        def setSource(self, url):
+            self.source = url
+
+        def stop(self):
+            pass
+
+        def play(self):
+            played.append(self.source.toLocalFile())
+
+    monkeypatch.setattr(audio_record, "QMediaDevices", SimpleNamespace(audioInputs=lambda: [FakeInput()]))
+    monkeypatch.setattr(audio_record, "QAudioSource", Input)
+    monkeypatch.setattr(audio_record, "QMediaPlayer", Player)
+    monkeypatch.setattr(audio_record, "QAudioOutput", lambda parent: object())
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(output), ""))
+    project = new_project("Original score")
+    path = save_project(project, tmp_path / "original.tunemoves.json")
+    before = path.read_bytes()
+
+    def wait_for(check):
+        end = time.monotonic() + 8
+        while not check():
+            assert time.monotonic() < end, "Timed out waiting for the audio recorder"
+            QTest.qWait(15)
+
+    def dialog_exec(dialog):
+        assert not source_ports and not dialog.record.isEnabled()
+        dialog.device.setCurrentIndex(1)
+        dialog.choose.click()
+        dialog.seconds.setValue(1)
+        dialog.start_tick.setValue(480)
+        assert dialog.record.isEnabled() and not source_ports
+        dialog.record.click()
+        port, = source_ports
+        port.stream.feed(waveform[:3])
+        port.stream.feed(waveform[3:])
+        if disconnect:
+            port.stateChanged.emit(QtAudio.State.StoppedState)
+            assert "unexpectedly" in dialog.note.text()
+        else:
+            dialog.stop_button.click()
+        assert port.stopped and dialog.phase == "review"
+        assert not output.exists() and not played
+        dialog.audition.click()
+        assert len(played) == 1 and Path(played[0]).name == "review.wav"
+        dialog.save_button.click()
+        wait_for(lambda: dialog.phase == "saved")
+        with wave.open(str(output), "rb") as wav:
+            assert tuple(array("h", wav.readframes(1))) == (1100, -1200)
+            assert wav.getnframes() == 125
+        assert not dialog.parent().controller.project.tracks
+        guard = dialog.can_insert
+        dialog.can_insert = lambda: False
+        dialog.insert.click()
+        assert dialog.command is None and output.exists()
+        assert "WAV is safe" in dialog.note.text()
+        dialog.can_insert = guard
+        dialog.insert.click()
+        assert dialog.command["clip"]["start_tick"] == 480
+        return 1
+
+    def app_exec(_):
+        window, = [widget for widget in app.topLevelWidgets()
+                   if isinstance(widget, QMainWindow) and widget.isVisible()]
+        try:
+            action, = [item for item in window.findChildren(QAction) if "Record audio" in item.text()]
+            action.trigger()
+            clip, = track_clips(window.controller.project.tracks[0])
+            assert (clip.start_tick, clip.source_end) == (480, 125)
+            assert window.edit({"type": "undo"}) and not window.controller.project.tracks
+            assert path.read_bytes() == before and output.exists()
+        finally:
+            window.controller.open(path)
+            window.close()
+        return 0
+
+    monkeypatch.setattr(audio_record.AudioRecordDialog, "exec", dialog_exec)
+    monkeypatch.setattr(QApplication, "exec", app_exec)
+    assert main([str(path)]) == 0
