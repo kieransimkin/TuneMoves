@@ -118,6 +118,10 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
     render.add_argument("--section", help="Export this arrangement section UUID as exact stereo PCM")
+    commands.add_parser("recovery-list", help="List local unsaved project checkpoints")
+    recovered = commands.add_parser("recovery-restore", help="Save a checkpoint as a new project file")
+    recovered.add_argument("session")
+    recovered.add_argument("--output", "-o", required=True, type=Path)
     bundle_pack = commands.add_parser("bundle-pack", help="Create a portable ZIP of the project and its media")
     bundle_pack.add_argument("project", type=Path)
     bundle_pack.add_argument("archive", type=Path)
@@ -403,6 +407,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.output.exists() and not args.force:
                 raise FileExistsError(args.output)
             print(write_json_atomic(args.output, project_snapshot(load_project(args.project))))
+        elif args.command in {"recovery-list", "recovery-restore"}:
+            from .core.recovery import default_store
+
+            store = default_store()
+            if args.command == "recovery-list":
+                items, invalid = store.list()
+                _output({"checkpoints": [item.to_dict() for item in items], "unreadable": invalid})
+            else:
+                _output({"project": str(store.save_copy(args.session, args.output))})
         elif args.command in {"bundle-pack", "bundle-verify", "bundle-restore"}:
             from .core.bundle import pack_bundle, restore_bundle, verify_bundle
 

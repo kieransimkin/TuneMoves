@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import threading
+import time
 from uuid import uuid4
 
 
@@ -31,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from tunemoves.core import create_demo_project, new_project
     from tunemoves.desktop.controller import ProjectController
+    from tunemoves.core.recovery import default_store
     from tunemoves.midi import export_midi, import_midi
     from tunemoves.platform.paths import cache_directory
 
@@ -76,6 +78,17 @@ def main(argv: list[str] | None = None) -> int:
             self.take_parent = None
             self.cancelled = threading.Event()
             self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tunemoves-render")
+            self.recovery_store = default_store()
+            self.recovery_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tunemoves-recovery")
+            self.recovery_job = None
+            self.recovery_cleanups = []
+            self.recovery_sent = None
+            self.recovery_retry = 0.0
+            self.discard_generation = None
+            self.recovery_timer = QTimer(self)
+            self.recovery_timer.setInterval(750)
+            self.recovery_timer.timeout.connect(self.poll_recovery)
+            self.recovery_timer.start()
             self.resize(1280, 900)
             self.view = QWebEngineView(self)
             self.profile = QWebEngineProfile(self)
@@ -139,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             ]:
                 self.menu_action(menu, title, shortcut, callback)
             menu.addSeparator()
+            self.menu_action(menu, "&Recover unsaved project...", "", self.recover_project)
             self.pack_action = self.menu_action(menu, "Pack project &bundle...", "", self.pack_project)
             self.restore_action = self.menu_action(menu, "&Restore project bundle...", "", self.restore_project)
             self.cancel_bundle_action = self.menu_action(menu, "Cancel bundle job", "", self.cancel_render)
@@ -218,6 +232,9 @@ def main(argv: list[str] | None = None) -> int:
                 self.fail("The local workspace could not load. Rebuild with python scripts/build_ui.py.")
 
         def send_project(self):
+            if self.discard_generation is not None and self.discard_generation != self.controller.generation:
+                self.clear_recovery(self.discard_generation)
+                self.discard_generation = None
             project = self.controller.project
             self.setWindowTitle(f"{project.title} — TuneMoves" + (" *" if self.controller.dirty else ""))
             self.undo_action.setEnabled(self.controller.session.can_undo)
@@ -245,12 +262,76 @@ def main(argv: list[str] | None = None) -> int:
                 return False
 
         def can_replace(self):
+            self.discard_generation = None
             if not self.controller.dirty:
                 return True
             result = QMessageBox.question(self, "Unsaved project", "Save the current project before continuing?",
                                           QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
                                           | QMessageBox.StandardButton.Cancel)
-            return self.save() if result == QMessageBox.StandardButton.Save else result == QMessageBox.StandardButton.Discard
+            if result == QMessageBox.StandardButton.Save:
+                return self.save()
+            if result == QMessageBox.StandardButton.Discard:
+                self.discard_generation = self.controller.generation
+                return True
+            return False
+
+        def poll_recovery(self):
+            pending = []
+            for cleanup in self.recovery_cleanups:
+                if cleanup.done():
+                    try:
+                        cleanup.result()
+                    except (OSError, ValueError, RuntimeError) as error:
+                        self.status(f"An old recovery checkpoint could not be retired: {error}", ok=False)
+                else:
+                    pending.append(cleanup)
+            self.recovery_cleanups = pending
+            if self.recovery_job is not None:
+                if not self.recovery_job.done():
+                    return
+                try:
+                    self.recovery_job.result()
+                except (OSError, ValueError, RuntimeError) as error:
+                    self.status(f"Unsaved recovery checkpoint failed: {error}", ok=False)
+                    self.recovery_sent = None
+                    self.recovery_retry = time.monotonic() + 10
+                self.recovery_job = None
+            if not self.controller.dirty or time.monotonic() < self.recovery_retry:
+                return
+            key = (self.controller.generation, self.controller.session.revision)
+            if key == self.recovery_sent:
+                return
+            self.recovery_sent = key
+            source = self.controller.path or self.controller.recovery_origin
+            self.recovery_job = self.recovery_pool.submit(
+                self.recovery_store.checkpoint, key[0], self.controller.project, source,
+            )
+
+        def clear_recovery(self, generation):
+            # Serialized behind any running checkpoint so a save/discard cannot
+            # race with and resurrect an older autosave.
+            self.recovery_cleanups.append(self.recovery_pool.submit(self.recovery_store.discard, generation))
+
+        def recover_project(self):
+            from tunemoves.desktop.recovery import RecoveryDialog
+
+            try:
+                dialog = RecoveryDialog(self, self.recovery_store, self.controller.generation)
+                if not dialog.exec() or dialog.result_record is None:
+                    return
+                selected = dialog.result_record
+                current, project = self.recovery_store.load(selected.session_id)
+                if selected.sha256 != current.sha256:
+                    raise ValueError("This checkpoint changed. Reopen the recovery list.")
+                if not self.can_replace():
+                    return
+                self.controller.restore_recovery(project, current.original)
+                self.last_render = None
+                self.interceptor.audio_paths = frozenset()
+                self.send_project()
+                self.status("Recovered an unsaved copy. Use Save As to keep it; the original was not changed.")
+            except (OSError, ValueError, RuntimeError) as error:
+                self.fail(error)
 
         def new(self):
             if self.can_replace():
@@ -283,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         def write_project(self, path):
             try:
                 self.controller.save(path)
+                self.clear_recovery(self.controller.generation)
+                self.discard_generation = None
                 self.send_project()
                 return True
             except (OSError, ValueError, TypeError) as error:
@@ -943,6 +1026,10 @@ def main(argv: list[str] | None = None) -> int:
                 self.status("Closing will be available when the cancelled worker has stopped.")
                 event.ignore()
                 return
+            self.recovery_timer.stop()
+            if self.discard_generation is not None:
+                self.clear_recovery(self.discard_generation)
+            self.recovery_pool.shutdown(wait=False, cancel_futures=False)
             self.pool.shutdown(wait=False, cancel_futures=True)
             event.accept()
 

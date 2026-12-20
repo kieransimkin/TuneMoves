@@ -65,6 +65,13 @@ instrument freezes into a verified local ZIP. SoundFont banks are optional;
 VST3 assignments retain their state and identity for relinking. This is a
 portable project handoff, not plugin installation or public sharing.
 
+## Save and recovery
+
+[Desktop recovery checkpoints](recovery.md) preserve recent unsaved arrangement
+edits through an app crash and let the user restore an independent copy.
+Recovery is distinct from exporting media bundles and does not store audio bytes
+or persistent Undo history.
+
 ## Spatial audio / Atmos extension
 
 The [spatial guide](spatial-audio.md) records the native offline spatial PCM

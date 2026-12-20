@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
-import errno
 import logging
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ from uuid import UUID, uuid4
 from platformdirs import user_state_path
 
 from tunemoves.core.takes import inspect_take
+from tunemoves.platform.lease import file_lease as _lease
 from tunemoves.platform.process import ProcessCancelled, ProcessTimeout
 
 log = logging.getLogger(__name__)
@@ -40,32 +40,6 @@ def _time():
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
-@contextmanager
-def _lease(path):
-    """Use an OS-owned lock, not PID or timer heuristics."""
-    with path.open("a+b", buffering=0) as lock:
-        if lock.tell() == 0:
-            lock.write(b"\0")
-        lock.seek(0)
-        if os.name == "nt":
-            import msvcrt
-
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as error:
-                if error.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                    raise
-                yield False
-                return
-        else:
-            import fcntl
-
-            try:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                yield False
-                return
-        yield True
 
 
 class JobHistory:

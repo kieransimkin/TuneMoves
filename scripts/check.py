@@ -43,7 +43,8 @@ def main(argv=None):
     with owner as scratch:
         print(f"Scratch preflight passed: {scratch}", flush=True)
         env = owner.environment()
-        env.update(VIBEFLOW_AUTOSTART="0", RASTERMOVES_TRAY_AUTOSTART="0", QT_QPA_PLATFORM="offscreen")
+        env.update(VIBEFLOW_AUTOSTART="0", RASTERMOVES_TRAY_AUTOSTART="0", QT_QPA_PLATFORM="offscreen",
+                   TUNEMOVES_RECOVERY_DIR=str(Path(scratch) / "recovery"))
         if args.installed:
             env.pop("PYTHONPATH", None)
         else:

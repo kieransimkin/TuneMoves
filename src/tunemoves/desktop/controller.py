@@ -45,6 +45,8 @@ class ProjectController:
         self.generation = uuid4().hex
         self.path = Path(path) if path is not None else None
         self._saved_revision = None if dirty else self.session.revision
+        self.recovering = False
+        self.recovery_origin = None
 
     @property
     def project(self) -> Project:
@@ -58,11 +60,20 @@ class ProjectController:
         project = load_project(path)
         self.replace(project, path=path)
 
+    def restore_recovery(self, project: Project, original: str | None) -> None:
+        self.replace(project, dirty=True)
+        self.recovering = True
+        self.recovery_origin = Path(original) if original is not None else None
+
     def save(self, path: Path | None = None) -> Path:
         target = path if path is not None else self.path
         if target is None:
             raise ValueError("Choose a project path before saving.")
-        result = save_project(self.project, target, overwrite=True)
+        if self.recovery_origin is not None and Path(target).resolve() == self.recovery_origin.resolve():
+            raise ValueError("Save the recovered score to a different file.")
+        result = save_project(self.project, target, overwrite=not self.recovering)
+        self.recovering = False
+        self.recovery_origin = None
         self.path = Path(result)
         self._saved_revision = self.session.revision
         return self.path
