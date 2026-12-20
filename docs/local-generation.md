@@ -10,9 +10,17 @@ in its own Python environment. Make sure its checkout already has the
 `checkpoints/vae` weights. TuneMoves uses one sample per job without the
 optional language-model planner. It requests CUDA with CPU offload by default;
 it does not silently fall back to a CPU-only run. Use `--device cpu` deliberately
-or `--no-offload` when qualification supports it.
+or `--no-offload` when qualification supports it. Use `--offload-dit` on lower
+memory CUDA GPUs to release the diffusion model before decoding. TuneMoves
+checks the three installed components and skips upstream automatic provisioning
+of the unused language-model planner.
+
+Start with `probe-local`. It reports missing components, runtime import
+errors, available CUDA memory and disk space without loading models, writing
+a take or downloading assets. Passing preflight is not a generation benchmark.
 
 ```powershell
+tunemoves probe-local .\generated\take-001 --python C:\ACE-Step\.venv\Scripts\python.exe --ace-root C:\ACE-Step
 tunemoves generate-local .\generated\take-001 --python C:\ACE-Step\.venv\Scripts\python.exe --ace-root C:\ACE-Step --caption "Sparse UK garage instrumental, bright Rhodes, shuffled drums" --seconds 15 --bpm 132 --seed 42
 tunemoves import-audio project.tunemoves.json .\generated\take-001\take.wav --output project-with-take.tunemoves.json
 ```

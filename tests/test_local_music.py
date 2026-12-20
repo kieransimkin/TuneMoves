@@ -119,7 +119,11 @@ def test_worker_calls_ace_step_with_seed_and_writes_pcm16(monkeypatch, tmp_path)
 
         def initialize_service(self, **settings):
             calls["initialize"] = settings
-            return "ready", True
+            failure = self._ensure_models_present(
+                checkpoint_path=tmp_path / "checkpoints", config_path=settings["config_path"],
+                vae_variant=settings["vae_checkpoint"],
+            )
+            return failure or ("ready", True)
 
     def generate(handler, lm, params, config, **kwargs):
         calls.update(lm=lm, params=params, config=config)
@@ -145,11 +149,45 @@ def test_worker_calls_ace_step_with_seed_and_writes_pcm16(monkeypatch, tmp_path)
         vars(module).update(values)
         monkeypatch.setitem(sys.modules, name, module)
 
+    for name in local_music.REQUIRED_CHECKPOINTS:
+        folder = tmp_path / "checkpoints" / name
+        folder.mkdir(parents=True)
+        (folder / "fixture.safetensors").write_bytes(b"test-only")
     spec, output, receipt = (tmp_path / name for name in ("request.json", "take.wav", "worker.json"))
-    spec.write_text(json.dumps(MusicRequest("Rhodes", bpm=132, seed=19).__dict__), encoding="utf-8")
+    spec.write_text(json.dumps(MusicRequest("Rhodes", bpm=132, seed=19, offload_dit=True).__dict__), encoding="utf-8")
     assert ace_step_worker.main([str(tmp_path), str(spec), str(output), str(receipt)]) == 0
     assert calls["config"].seeds == [19] and not calls["config"].use_random_seed
     assert calls["params"].bpm == 132 and calls["params"].instrumental
     assert calls["params"].inference_steps == 8 and not calls["params"].thinking and calls["lm"] is None
     assert calls["initialize"]["device"] == "cuda"
+    assert calls["initialize"]["offload_dit_to_cpu"] is True
+    (tmp_path / "checkpoints" / "vae" / "fixture.safetensors").unlink()
+    with pytest.raises(RuntimeError, match="Missing local ACE-Step component"):
+        ace_step_worker.main([str(tmp_path), str(spec), str(output), str(receipt)])
     assert json.loads(receipt.read_text(encoding="utf-8"))["effective_seed"] == 19
+
+
+def test_preflight_reports_missing_without_creating_output(tmp_path, capsys):
+    target = tmp_path / "new" / "take1"
+    status = main(["probe-local", str(target), "--ace-root", str(tmp_path / "model"),
+                   "--python", str(tmp_path / "missing-python")])
+    assert status == 2
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["issues"]) == 4 and report["runtime"] is None
+    assert report["output_free_bytes"] > 0 and not target.parent.exists()
+    assert report["preflight_passed"] is False and report["model_loaded"] is False
+
+
+def test_preflight_parses_bounded_cuda_report(runtime, tmp_path, monkeypatch):
+    from tunemoves.platform.process import ProcessResult
+
+    def probe(command, **kwargs):
+        assert command[-2:] == ["--probe", "cuda"]
+        assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
+        result = {"cuda_available": True, "cuda_free_bytes": 6 * 1024**3}
+        return ProcessResult(0, "library log\nTUNEMOVES_PROBE " + json.dumps(result), 1)
+
+    monkeypatch.setattr(local_music, "run_process", probe)
+    report = local_music.probe_local_music(output=tmp_path / "new", **runtime)
+    assert report["preflight_passed"] and not report["model_loaded"]
+    assert not (tmp_path / "new").exists()

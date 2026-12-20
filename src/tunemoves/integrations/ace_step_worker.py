@@ -18,11 +18,29 @@ def main(argv):
 
     if spec["device"] == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available in the ACE-Step environment.")
-    handler = AceStepHandler()
+    class LocalOnlyHandler(AceStepHandler):
+        def _ensure_models_present(self, *, checkpoint_path, config_path,
+                                   prefer_source=None, vae_variant=None):
+            # Upstream's default guard also requires the 1.7B planner and
+            # downloads it even for a job with no planner. Verify the actual
+            # three local assets here, without calling a downloader at all.
+            if config_path != MODEL or vae_variant not in (None, "official"):
+                return "TuneMoves requires the local Turbo model and official VAE.", False
+            for name in (MODEL, "Qwen3-Embedding-0.6B", "vae"):
+                folder = Path(checkpoint_path) / name
+                if not folder.is_dir() or not any(
+                    path.is_file() and path.suffix in {".safetensors", ".pt", ".bin"}
+                    and path.stat().st_size for path in folder.iterdir()
+                ):
+                    return f"Missing local ACE-Step component: {folder}", False
+            return None
+
+    handler = LocalOnlyHandler()
     message, ok = handler.initialize_service(
         project_root=str(root), config_path=MODEL, device=spec["device"],
         offload_to_cpu=spec["offload"] and spec["device"] == "cuda",
-        use_flash_attention=False,
+        use_flash_attention=False, offload_dit_to_cpu=spec["offload_dit"],
+        vae_checkpoint="official",
     )
     if not ok:
         raise RuntimeError(f"ACE-Step initialization failed: {message}")
@@ -61,9 +79,32 @@ def main(argv):
         "model": MODEL, "runtime_version": installed, "device": selected_device,
         "effective_seed": reported_seed if type(reported_seed) is int else None,
         "planner": "disabled", "inference_steps": 8,
+        "offload_dit_to_cpu": spec["offload_dit"],
     }, allow_nan=False), encoding="utf-8")
     return 0
 
 
+def probe(device):
+    info = {"python": sys.version.split()[0], "cuda_available": False}
+    try:
+        import torch
+        import soundfile
+        from acestep.handler import AceStepHandler
+        from acestep.inference import generate_music
+
+        info.update(torch=str(torch.__version__), soundfile=soundfile.__version__,
+                    ace_api=bool(callable(AceStepHandler) and callable(generate_music)))
+        if device == "cuda" and torch.cuda.is_available():
+            free, total = torch.cuda.mem_get_info()
+            info.update(cuda_available=True, gpu=torch.cuda.get_device_name(),
+                        cuda_free_bytes=free, cuda_total_bytes=total)
+    except Exception as exc:
+        info["error"] = f"{type(exc).__name__}: {exc}"
+    print("TUNEMOVES_PROBE " + json.dumps(info))
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--probe":
+        raise SystemExit(probe(sys.argv[2]))
     raise SystemExit(main(sys.argv[1:]))

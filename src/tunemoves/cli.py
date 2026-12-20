@@ -102,6 +102,11 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--spatial", choices=FORMATS, help="24-bit spatial PCM or experimental ADM object interchange")
     render.add_argument("--master-gain-db", type=float, default=0.0)
     render.add_argument("--force", action="store_true")
+    probe = commands.add_parser("probe-local", help="Check local ACE-Step without loading weights")
+    probe.add_argument("output", type=Path, help="Prospective new take directory")
+    probe.add_argument("--python", type=Path, required=True)
+    probe.add_argument("--ace-root", type=Path, required=True)
+    probe.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     local = commands.add_parser("generate-local", help="Generate one local ACE-Step music take")
     local.add_argument("output", type=Path, help="New take directory")
     local.add_argument("--python", type=Path, required=True, help="ACE-Step environment Python")
@@ -113,6 +118,8 @@ def _parser() -> argparse.ArgumentParser:
     local.add_argument("--bpm", type=int)
     local.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     local.add_argument("--no-offload", action="store_true")
+    local.add_argument("--offload-dit", action="store_true",
+                       help="Load the diffusion model onto CUDA only for its generation stage")
     local.add_argument("--timeout", type=float, default=900)
     stemlab = commands.add_parser("stemlab-command", help="Print the reviewed argv for a separate Stemlab worker")
     stemlab.add_argument("source", type=Path)
@@ -272,6 +279,13 @@ def main(argv: list[str] | None = None) -> int:
                                         overwrite=args.force, vst_python=args.vst_python,
                                         spatial_format=args.spatial, master_gain_db=args.master_gain_db)
                 _output(result.to_dict())
+        elif args.command == "probe-local":
+            from .integrations.local_music import probe_local_music
+
+            result = probe_local_music(python=args.python, ace_root=args.ace_root,
+                                       output=args.output, device=args.device)
+            _output(result)
+            return 0 if result["preflight_passed"] else 2
         elif args.command == "generate-local":
             from .integrations.local_music import MusicRequest, generate_local_music
 
@@ -284,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
                 lyrics = data.decode("utf-8-sig")
             take = generate_local_music(
                 MusicRequest(args.caption, lyrics, args.seconds, args.seed, args.bpm,
-                             args.device, not args.no_offload),
+                             args.device, not args.no_offload, args.offload_dit),
                 args.output, python=args.python, ace_root=args.ace_root, timeout=args.timeout,
             )
             _output(take)

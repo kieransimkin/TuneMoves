@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import json
 import os
+import shutil
 from pathlib import Path
 
 from tunemoves.core.arrangement import inspect_audio
@@ -17,6 +18,60 @@ MODEL = "acestep-v15-turbo"
 REQUIRED_CHECKPOINTS = (MODEL, "Qwen3-Embedding-0.6B", "vae")
 
 
+def _missing_checkpoints(root: Path) -> list[Path]:
+    missing = []
+    for name in REQUIRED_CHECKPOINTS:
+        folder = root / "checkpoints" / name
+        if not folder.is_dir() or not any(
+            item.is_file() and item.suffix in {".safetensors", ".pt", ".bin"} and item.stat().st_size
+            for item in folder.iterdir()
+        ):
+            missing.append(folder)
+    return missing
+
+
+def probe_local_music(*, python: Path, ace_root: Path, output: Path, device: str = "cuda") -> dict:
+    """Check an existing environment without loading weights or creating a take."""
+    if device not in ("cuda", "cpu"):
+        raise ValueError("Choose an explicit CUDA or CPU device.")
+    executable = Path(python).expanduser().absolute()
+    root = Path(ace_root).expanduser().absolute()
+    target = Path(output).expanduser().absolute()
+    parent = next(p for p in target.parents if p.is_dir())
+    model_volume = next(p for p in (root, *root.parents) if p.is_dir())
+    missing = _missing_checkpoints(root)
+    issues = [f"Missing checkpoint: {path}" for path in missing]
+    if target.exists() or target.is_symlink():
+        issues.append("Take directory already exists.")
+    runtime = None
+    if not executable.is_file():
+        issues.append("ACE-Step environment Python was not found.")
+    else:
+        environment = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+                           HF_HUB_DISABLE_TELEMETRY="1")
+        worker = Path(__file__).with_name("ace_step_worker.py")
+        result = run_process([executable, "-I", "-B", worker, "--probe", device],
+                             cwd=parent, env=environment, timeout_seconds=45)
+        try:
+            line = next(line for line in reversed(result.output_tail.splitlines())
+                        if line.startswith("TUNEMOVES_PROBE "))
+            runtime = json.loads(line.removeprefix("TUNEMOVES_PROBE "))
+            if result.returncode or not isinstance(runtime, dict):
+                raise ValueError
+        except (StopIteration, ValueError):
+            issues.append("The ACE-Step runtime probe did not return a valid report.")
+        else:
+            if runtime.get("error"):
+                issues.append(runtime["error"])
+            if device == "cuda" and not runtime.get("cuda_available") and not runtime.get("error"):
+                issues.append("CUDA is not available in the selected Python environment.")
+    return {"backend": BACKEND, "model": MODEL, "device": device,
+            "checkpoint_root": str(root), "runtime": runtime, "issues": issues,
+            "output_free_bytes": shutil.disk_usage(parent).free,
+            "checkpoint_free_bytes": shutil.disk_usage(model_volume).free,
+            "preflight_passed": not issues, "model_loaded": False}
+
+
 @dataclass(frozen=True)
 class MusicRequest:
     caption: str
@@ -26,6 +81,7 @@ class MusicRequest:
     bpm: int | None = None
     device: str = "cuda"
     offload: bool = True
+    offload_dit: bool = False
 
     def validate(self):
         if not isinstance(self.caption, str) or not 1 <= len(self.caption.strip()) <= 4000:
@@ -36,8 +92,11 @@ class MusicRequest:
         require_int(self.seed, "seed", 0, 2**32 - 1)
         if self.bpm is not None:
             require_int(self.bpm, "requested BPM", 30, 300)
-        if self.device not in ("cuda", "cpu") or type(self.offload) is not bool:
+        if (self.device not in ("cuda", "cpu") or type(self.offload) is not bool
+                or type(self.offload_dit) is not bool):
             raise ValueError("Choose an explicit CUDA or CPU device and an offload setting.")
+        if self.offload_dit and (not self.offload or self.device != "cuda"):
+            raise ValueError("DiT offload requires CUDA with CPU offloading enabled.")
 
 
 def generate_local_music(
@@ -54,13 +113,9 @@ def generate_local_music(
     output = Path(output).expanduser().absolute()
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"Choose a new take directory: {output}")
-    for name in REQUIRED_CHECKPOINTS:
-        checkpoint = root / "checkpoints" / name
-        if not checkpoint.is_dir() or not any(
-            p.is_file() and p.suffix in {".safetensors", ".pt", ".bin"} and p.stat().st_size
-            for p in checkpoint.iterdir()
-        ):
-            raise FileNotFoundError(f"Missing local ACE-Step checkpoint: {checkpoint}")
+    missing = _missing_checkpoints(root)
+    if missing:
+        raise FileNotFoundError("Missing local ACE-Step checkpoint: " + ", ".join(map(str, missing)))
     if cancelled is not None and cancelled():
         raise ProcessCancelled("Local generation cancelled before starting.")
 
@@ -73,7 +128,10 @@ def generate_local_music(
         info = scratch / "worker.json"
         environment = owner.environment()
         environment.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-                           HF_HUB_DISABLE_TELEMETRY="1")
+                           HF_HUB_DISABLE_TELEMETRY="1",
+                           ACESTEP_CHECKPOINTS_DIR=str(root / "checkpoints"))
+        # Do not inherit a machine-wide alternate VAE into a recorded take.
+        environment.pop("ACESTEP_VAE_CHECKPOINT", None)
         worker = Path(__file__).with_name("ace_step_worker.py")
         result = run_process(
             [executable, "-I", worker, root, request_path, audio, info],

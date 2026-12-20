@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — ACE-Step qualification preparation
+
+- Add a local runtime, checkpoint and space preflight before loading weights.
+- Avoid upstream auto-provisioning of the unused planner and add opt-in
+  diffusion-model offload.
+
 ## Unreleased — local music generation and spatial motion
 
 - Scrub interpolated panner motion against the render clock without editing
