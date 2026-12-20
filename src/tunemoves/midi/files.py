@@ -44,7 +44,12 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
     path = Path(path)
     if path.stat().st_size > MAX_MIDI_BYTES:
         raise ValueError("MIDI input exceeds the 32 MiB import limit.")
-    data = path.read_bytes()
+    return decode_midi(path.read_bytes(), name=path.name, text_encoding=text_encoding)
+
+
+def decode_midi(data: bytes, *, name: str, text_encoding: str = "latin1") -> Project:
+    """Decode an already read MIDI snapshot without opening the source again."""
+    text_encoding = _text_encoding(text_encoding)
     if len(data) > MAX_MIDI_BYTES:
         raise ValueError("MIDI input exceeds the 32 MiB import limit.")
     if len(data) < 14 or data[:4] != b"MThd":
@@ -65,7 +70,7 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
         raise ValueError("MIDI file has no tracks.")
     if midi.type == 0 and len(midi.tracks) != 1:
         raise ValueError("SMF Type 0 must contain exactly one track.")
-    project = Project(title=path.stem, ticks_per_beat=midi.ticks_per_beat)
+    project = Project(title=Path(name).stem, ticks_per_beat=midi.ticks_per_beat)
     tempo = []
     meters = []
     for index, source_track in enumerate(midi.tracks):
@@ -86,7 +91,7 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
         project.tracks.append(track)
     project.tempo_changes = _unique_changes(tempo, TempoChange(), "tempo")
     project.meter_changes = _unique_changes(meters, MeterChange(), "time-signature")
-    project.source_midi = MidiSource(path.name, hashlib.sha256(data).hexdigest(),
+    project.source_midi = MidiSource(name, hashlib.sha256(data).hexdigest(),
                                      base64.b64encode(data).decode("ascii"), midi.type)
     project.metadata = {"importer": "mido", "source_format": "SMF", "source_midi_type": midi.type,
                         "midi_text_encoding": text_encoding}

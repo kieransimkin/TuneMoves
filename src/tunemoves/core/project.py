@@ -379,7 +379,7 @@ def save_project(project: Project, path: str | Path, *, overwrite: bool = False)
     data = project.to_dict()
     if len((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")) > MAX_PROJECT_BYTES:
         raise ValueError("Project exceeds the 64 MiB schema-1 document limit.")
-    write_json_atomic(path, data)
+    write_json_atomic(path, data, overwrite=overwrite)
     return path
 
 

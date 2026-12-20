@@ -1,0 +1,892 @@
+diff --git a/README.md b/README.md
+index 858e796..cb74927 100644
+--- a/README.md
++++ b/README.md
+@@ -44,7 +44,7 @@ development alpha; source commits do not imply a published package release.
+ | Timeline | Canonical `react-timeline-sequence` with controlled note editing and MIDI pitch scale | Native-clock transport, arrangement clips and automation |
+ | Rendering | SoundFont/VST3 workers, PCM WAV clips, mixed stereo output, tails, receipts and verified instrument caches | VST3 native qualification, CLAP, routing, inserts and live audio |
+ | Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
+-| Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
++| Analysis | Verified StemLab MIDI candidate review and undoable placement | Supervised analysis jobs and remaining evidence types |
+ | Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |
+ 
+ Optional native integrations require their corresponding installations. The
+@@ -214,9 +214,10 @@ uv run --locked tunemoves stemlab-command recording.wav analysis/new-song --prof
+ ```
+ 
+ This command prints a reviewable argument vector and **does not run analysis**.
+-It uses the inspected Stemlab CLI and requests `--no-bootstrap`; backend/model
+-provisioning remains explicit work in the Stemlab environment. A supervised
+-execution and result-import path is tracked in the roadmap.
++It uses the inspected StemLab CLI and requests `--no-bootstrap`. For transcription,
++run native `stemlab midi` first, then use **Audio > Review StemLab transcription**
++to verify and bring one model candidate into the current score. See
++[StemLab MIDI review](docs/stemlab-midi.md).
+ 
+ ### Existing timeline UI
+ 
+diff --git a/docs/roadmap.md b/docs/roadmap.md
+index b9c8f29..6d1fd03 100644
+--- a/docs/roadmap.md
++++ b/docs/roadmap.md
+@@ -73,7 +73,8 @@ per-track tick keyframes and exports offline PCM without replacing the audition.
+ 5. Close the Phase 1 platform gates with representative project/export receipts.
+ 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
+    artifacts; implement missing protocol behavior upstream.
+-7. Integrate Stemlab's actual supported analysis interface and review/apply flow.
++7. [StemLab MIDI review and explicit score placement](stemlab-midi.md) now use native reports.
++   Supervised in-app analysis, audition comparisons and wider model qualification remain open.
+ 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
+    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
+    installed weights. VibeFlow completion, take editing and the restart-safe
+diff --git a/docs/stemlab-midi.md b/docs/stemlab-midi.md
+new file mode 100644
+index 0000000..f2eb00d
+--- /dev/null
++++ b/docs/stemlab-midi.md
+@@ -0,0 +1,51 @@
++# Review a StemLab transcription
++
++StemLab performs the analysis; TuneMoves does not install or run a model during
++review. Record or select the exact source WAV (or another StemLab-supported
++audio file). Run the native StemLab MIDI worker in its compatible environment,
++targeting that file rather than a mix or a different stem. On Dragon, use the
++qualified project launcher to select the installed Basic Pitch worker:
++
++```powershell
++& 'Z:\My Songs\Tools\StemLab.ps1' midi recording.wav --output take-analysis --model basic_pitch --device cpu --no-plots --strict
++```
++
++Elsewhere use the installed `stemlab midi` CLI and its documented
++`--backend-python` option if the selected model needs another environment.
++Use a new output directory. No model download is needed for this review.
++Keep `report.json`, `manifest.json`, and the candidate's native MIDI together.
++
++1. Open **Audio > Review StemLab transcription**. Choose `report.json`, an
++   individual completed candidate and the exact audio that candidate analyzed.
++2. Click **Verify source and review notes**. The result shows detected pitches,
++   velocities and source seconds for up to 200 notes. Candidates are estimates.
++   If using a stem from a multi-model report, select that exact stem, not the mix.
++3. Enter the project tick where the analyzed file starts. For a full-length
++   recorded clip use its start tick. This does not compensate for recording
++   latency or infer where trimmed audio belongs. Click **Insert reviewed MIDI**.
++4. Audition and correct the new tracks in the score, assign an instrument, and
++   export or render normally. A single Undo removes the whole insertion.
++
++The importer checks the report and native MIDI bytes against the local StemLab
++manifest and verifies the candidate's audio hash. The manifest is an integrity
++check, not a signature or proof that a model is accurate. Preserve those files
++if you want to revisit the reference. Inserted tracks retain candidate, audio,
++report and MIDI fingerprints and the original audio clock. MIDI channel
++performance (notes, programs, pitch bends, pedals and other channel controls)
++is mapped by elapsed source time into the **existing** TuneMoves tempo map;
++the generated MIDI's tempo is not treated as detected musical tempo. No global
++time signature, source audio, project file, or analysis artifact is changed.
++SysEx and non-channel metadata are not inserted. Placement rounds to the nearest
++project tick with a minimum one-tick note. Short tails beyond the source are
++flagged and retained; unsupported or inconsistent MIDI is rejected, not repaired.
++
++The CLI first lists candidates and the report fingerprint, then creates a new
++project only after explicit selection. Replace REPORT_SHA with the listed value:
++
++```sh
++tunemoves stemlab-midi-review take-analysis/report.json
++tunemoves stemlab-midi-import song.tunemoves.json take-analysis/report.json --source recording.wav --candidate 0 --report-sha REPORT_SHA --start-tick 0 -o reviewed.tunemoves.json
++```
++
++Native model execution is separate. This is not live conversion, audio/score
++alignment, confidence-based correction, or a guarantee of transcription accuracy.
+diff --git a/src/tunemoves/cli.py b/src/tunemoves/cli.py
+index e9b50b5..b696ad1 100644
+--- a/src/tunemoves/cli.py
++++ b/src/tunemoves/cli.py
+@@ -156,6 +156,16 @@ def _parser() -> argparse.ArgumentParser:
+     stemlab.add_argument("output", type=Path)
+     stemlab.add_argument("--python", type=Path)
+     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
++    review = commands.add_parser("stemlab-midi-review", help="List completed candidates without changing a score")
++    review.add_argument("report", type=Path)
++    apply = commands.add_parser("stemlab-midi-import", help="Insert an explicitly reviewed MIDI candidate")
++    apply.add_argument("project", type=Path)
++    apply.add_argument("report", type=Path)
++    apply.add_argument("--source", required=True, type=Path, help="Exact audio transcribed by StemLab")
++    apply.add_argument("--candidate", required=True, type=int, help="Candidate index shown by stemlab-midi-review")
++    apply.add_argument("--report-sha", required=True, help="Report SHA shown by stemlab-midi-review")
++    apply.add_argument("--start-tick", required=True, type=int)
++    apply.add_argument("--output", "-o", required=True, type=Path, help="New project file; never overwritten")
+     play = commands.add_parser("play-midi", help="Send project MIDI to an explicitly selected output")
+     play.add_argument("project", type=Path)
+     play.add_argument("--output", required=True, help="Exact MIDI port name")
+@@ -407,6 +417,26 @@ def main(argv: list[str] | None = None) -> int:
+             from .integrations.stemlab import StemlabBridge
+             _output({"argv": StemlabBridge(args.python).analyze_command(
+                 args.source, args.output, profile=args.profile), "executed": False})
++        elif args.command == "stemlab-midi-review":
++            from dataclasses import asdict
++            from .integrations.stemlab_midi import report_candidates
++
++            sha, candidates = report_candidates(args.report)
++            _output({"report_sha256": sha, "candidates": [asdict(candidate) for candidate in candidates]})
++        elif args.command == "stemlab-midi-import":
++            from .core.commands import ProjectSession
++            from .integrations.stemlab_midi import review
++
++            if (args.output.exists() or args.output.is_symlink()
++                    or not args.output.name.lower().endswith(".tunemoves.json")):
++                raise ValueError("Choose a new .tunemoves.json project for the reviewed transcription.")
++            project = load_project(args.project)
++            reviewed = review(args.report, args.source, args.candidate, expected_report=args.report_sha)
++            command = reviewed.command(project, args.start_tick)
++            result = ProjectSession(project).apply(command, expected_revision=project.revision)
++            _output({"project": str(save_project(result, args.output)),
++                     "notes": reviewed.note_count, "tracks": len(command["tracks"]),
++                     "extends_source": reviewed.extends_source})
+         elif args.command == "play-midi":
+             from dataclasses import asdict
+             from .midi.playback import plan_playback, play_live
+diff --git a/src/tunemoves/core/commands.py b/src/tunemoves/core/commands.py
+index 4581b9c..9341f4e 100644
+--- a/src/tunemoves/core/commands.py
++++ b/src/tunemoves/core/commands.py
+@@ -345,6 +345,28 @@ def _execute(project: Project, command: dict) -> None:
+         _track(project, command["track_id"]).metadata["recorded_audio"] = {
+             "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
+         }
++    elif kind == "import_stemlab_midi":
++        from tunemoves.integrations.stemlab_midi import CHANNEL, MAX_EVENTS, ORIGIN, validate_origin
++
++        _shape(command, {"type", "tracks"})
++        rows = command["tracks"]
++        if not isinstance(rows, list) or not 1 <= len(rows) <= 128:
++            raise CommandError("Select one bounded StemLab MIDI candidate.")
++        tracks = [Track.from_dict(row) for row in rows]
++        ids = {row.id for row in project.tracks}
++        count = sum(len(track.events) for track in tracks)
++        if not 1 <= count <= MAX_EVENTS or not any(track.notes() for track in tracks):
++            raise CommandError("A transcription must contain reviewed MIDI notes.")
++        origin = tracks[0].metadata.get(ORIGIN)
++        validate_origin(origin)
++        for track in tracks:
++            if (track.id in ids or track.instrument is not None or track.metadata != {ORIGIN: origin}
++                    or not track.events or any(event.is_meta or event.message["type"] not in CHANNEL
++                                               or event.tick < origin["start_tick"]
++                                               for event in track.events)):
++                raise CommandError("StemLab imports must use new, unassigned channel MIDI tracks.")
++            ids.add(track.id)
++        project.tracks.extend(tracks)
+     elif kind == "import_recorded_midi":
+         from tunemoves.midi.recording import MAX_EVENTS, _CHANNEL
+ 
+diff --git a/src/tunemoves/core/project.py b/src/tunemoves/core/project.py
+index bc3533d..c54d195 100644
+--- a/src/tunemoves/core/project.py
++++ b/src/tunemoves/core/project.py
+@@ -379,7 +379,7 @@ def save_project(project: Project, path: str | Path, *, overwrite: bool = False)
+     data = project.to_dict()
+     if len((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")) > MAX_PROJECT_BYTES:
+         raise ValueError("Project exceeds the 64 MiB schema-1 document limit.")
+-    write_json_atomic(path, data)
++    write_json_atomic(path, data, overwrite=overwrite)
+     return path
+ 
+ 
+diff --git a/src/tunemoves/desktop/app.py b/src/tunemoves/desktop/app.py
+index 0462591..38a3479 100644
+--- a/src/tunemoves/desktop/app.py
++++ b/src/tunemoves/desktop/app.py
+@@ -166,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
+             self.menu_action(render, "Record audio &take…", "", self.record_audio)
+             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
+ 
++            self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
++
+             generation = self.menuBar().addMenu("&Generate")
+             self.generate_action = self.menu_action(
+                 generation, "&Generate local audio…", "", self.open_generation
+@@ -506,6 +508,25 @@ def main(argv: list[str] | None = None) -> int:
+                     return
+                 self.edit(dialog.command, expected_revision=project.revision)
+ 
++        def review_stemlab(self):
++            from tunemoves.desktop.stemlab_review import StemlabReviewDialog
++
++            name, _ = QFileDialog.getOpenFileName(self, "Open StemLab MIDI report", "",
++                                                   "StemLab report (report.json)")
++            if not name:
++                return
++            project, identity = self.controller.project, self.active_identity()
++
++            def can_insert():
++                return identity == self.active_identity()
++
++            try:
++                dialog = StemlabReviewDialog(self, project, Path(name), can_insert=can_insert)
++                if dialog.exec() and dialog.command is not None and can_insert():
++                    self.edit(dialog.command, expected_revision=project.revision)
++            except (OSError, ValueError, RuntimeError) as error:
++                self.fail(error)
++
+         def open_generation(self):
+             from tunemoves.desktop.generation_dialog import GenerationDialog
+ 
+diff --git a/src/tunemoves/desktop/stemlab_review.py b/src/tunemoves/desktop/stemlab_review.py
+new file mode 100644
+index 0000000..5f62637
+--- /dev/null
++++ b/src/tunemoves/desktop/stemlab_review.py
+@@ -0,0 +1,137 @@
++"""Native review of completed StemLab MIDI evidence. No analysis is launched here."""
++from __future__ import annotations
++
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++from PySide6.QtCore import QTimer
++from PySide6.QtWidgets import (
++    QComboBox, QDialog, QFileDialog, QFormLayout, QLabel, QLineEdit,
++    QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
++)
++
++from tunemoves.integrations.stemlab_midi import report_candidates, review
++
++
++class StemlabReviewDialog(QDialog):
++    def __init__(self, parent: QWidget, project, report: Path, *, can_insert):
++        super().__init__(parent)
++        self.setWindowTitle("Review StemLab transcription")
++        self.resize(620, 470)
++        self.command = None
++        self.project, self.report, self.can_insert = project, report, can_insert
++        self.report_sha, candidates = report_candidates(report)
++        self.reviewed = None
++        self.future = None
++        self.pool = ThreadPoolExecutor(max_workers=1)
++        self.timer = QTimer(self, interval=75)
++        self.timer.timeout.connect(self.poll)
++        outer = QVBoxLayout(self)
++        form = QFormLayout()
++        outer.addLayout(form)
++        self.choice = QComboBox()
++        self.choice.addItem("Choose a model candidate", None)
++        for item in candidates:
++            self.choice.addItem(f"{item.index}: {item.model} / {item.stem} ({item.notes:,} notes)", item.index)
++        self.choice.currentIndexChanged.connect(self.invalidate)
++        form.addRow("Candidate", self.choice)
++        self.audio = QPushButton("Choose the exact source audio...")
++        self.audio.clicked.connect(self.select_audio)
++        form.addRow("Source audio", self.audio)
++        self.source = None
++        self.start = QLineEdit("0")
++        form.addRow("Place original audio time zero at project tick", self.start)
++        self.verify = QPushButton("Verify source and review notes")
++        self.verify.clicked.connect(self.start_review)
++        outer.addWidget(self.verify)
++        self.summary = QLabel("Transcription estimates only. The score is not changed until you insert.")
++        self.summary.setWordWrap(True)
++        outer.addWidget(self.summary)
++        self.preview = QPlainTextEdit()
++        self.preview.setReadOnly(True)
++        self.preview.setPlaceholderText("Verified note positions will appear here.")
++        outer.addWidget(self.preview)
++        self.insert = QPushButton("Insert reviewed MIDI")
++        self.insert.clicked.connect(self.insert_reviewed)
++        outer.addWidget(self.insert)
++        close = QPushButton("Close without inserting")
++        close.clicked.connect(self.reject)
++        outer.addWidget(close)
++        self.actions()
++
++    def actions(self):
++        idle = self.future is None
++        self.choice.setEnabled(idle)
++        self.audio.setEnabled(idle)
++        self.verify.setEnabled(idle and self.source is not None and self.choice.currentData() is not None)
++        self.insert.setEnabled(idle and self.reviewed is not None)
++
++    def invalidate(self):
++        self.reviewed = None
++        self.preview.clear()
++        self.summary.setText("Verify this selection before inserting.")
++        self.actions()
++
++    def select_audio(self):
++        name, _ = QFileDialog.getOpenFileName(self, "Choose the unchanged StemLab source audio",
++                                              str(self.report.parent), "Audio (*.wav *.flac *.aif *.aiff *.mp3 *.ogg *.m4a);;All files (*)")
++        if name:
++            self.source = Path(name)
++            self.audio.setText(self.source.name)
++            self.invalidate()
++
++    def start_review(self):
++        if not self.verify.isEnabled():
++            return
++        self.invalidate()
++        self.future = self.pool.submit(review, self.report, self.source, self.choice.currentData(),
++                                       expected_report=self.report_sha)
++        self.summary.setText("Verifying source and decoding candidate...")
++        self.actions()
++        self.timer.start()
++
++    def poll(self):
++        if self.future is None or not self.future.done():
++            return
++        future, self.future = self.future, None
++        self.timer.stop()
++        try:
++            self.reviewed = future.result()
++            performance = self.reviewed.performance
++            clock = performance.tempo_map
++            rows = ["Start (s)     End (s)    MIDI note    Velocity    Track"]
++            for track in performance.tracks:
++                for note in track.notes():
++                    if len(rows) == 201:
++                        break
++                    rows.append(f"{clock.to_seconds(note.start_tick):9.3f}   "
++                                f"{clock.to_seconds(note.end_tick):9.3f}   "
++                                f"{note.pitch:9d}   {note.velocity:8d}    {track.name}")
++            self.preview.setPlainText(chr(10).join(rows))
++            self.summary.setText(
++                f"Verified {self.reviewed.note_count:,} notes. "
++                + ("Showing the first 200. " if self.reviewed.note_count > 200 else "")
++                + ("Some events extend beyond source audio. " if self.reviewed.extends_source else "")
++                + "Your tempo map stays unchanged. Listen and correct notes in the score after inserting."
++            )
++        except (OSError, ValueError, RuntimeError) as error:
++            self.summary.setText(str(error))
++        self.actions()
++
++    def insert_reviewed(self):
++        if self.reviewed is None or self.future is not None:
++            return
++        if not self.can_insert():
++            self.summary.setText("The score changed. Reopen the review to place this candidate.")
++            return
++        try:
++            self.command = self.reviewed.command(self.project, int(self.start.text()))
++        except ValueError as error:
++            self.summary.setText(str(error))
++            return
++        self.accept()
++
++    def done(self, status):
++        self.timer.stop()
++        self.pool.shutdown(wait=False, cancel_futures=True)
++        super().done(status)
+diff --git a/src/tunemoves/integrations/stemlab_midi.py b/src/tunemoves/integrations/stemlab_midi.py
+new file mode 100644
+index 0000000..dedede5
+--- /dev/null
++++ b/src/tunemoves/integrations/stemlab_midi.py
+@@ -0,0 +1,211 @@
++"""Import a reviewed StemLab MIDI candidate without adopting its tempo grid."""
++from __future__ import annotations
++
++import hashlib
++import json
++import re
++from bisect import bisect_right
++from collections import deque
++from dataclasses import dataclass
++from fractions import Fraction
++from pathlib import Path, PurePosixPath, PureWindowsPath
++
++from tunemoves.core.project import MidiEvent, Project, Track
++from tunemoves.core.timing import TempoMap, require_int
++from tunemoves.midi.files import decode_midi
++
++ORIGIN = "stemlab_transcription"
++MAX_EVENTS = 100_000
++CHANNEL = {"note_on", "note_off", "control_change", "program_change",
++           "pitchwheel", "aftertouch", "polytouch"}
++_FIELDS = {"model", "analysis_index", "report_sha256", "midi_sha256", "source_sha256",
++           "source_sample_rate", "source_frames", "start_tick"}
++
++
++def validate_origin(raw: object) -> None:
++    if not isinstance(raw, dict) or set(raw) != _FIELDS:
++        raise ValueError("Invalid StemLab transcription provenance.")
++    for key in ("report_sha256", "midi_sha256", "source_sha256"):
++        _digest(raw[key])
++    if not isinstance(raw["model"], str) or not re.fullmatch(r"[a-z0-9_]{1,64}", raw["model"]):
++        raise ValueError("Invalid StemLab model identifier.")
++    require_int(raw["analysis_index"], "analysis index", 0, 1023)
++    require_int(raw["source_sample_rate"], "source sample rate", 1, 384_000)
++    require_int(raw["source_frames"], "source frames", 1, 2**53 - 1)
++    require_int(raw["start_tick"], "placement tick", 0, 2**53 - 1)
++
++
++def _digest(value: object) -> str:
++    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
++        raise ValueError("The StemLab result has a missing or invalid SHA-256.")
++    return value
++
++
++def _hash(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def _read(path: Path, limit: int) -> bytes:
++    with path.open("rb") as handle:
++        data = handle.read(limit + 1)
++    if not 0 < len(data) <= limit:
++        raise ValueError(f"{path.name} is empty or exceeds the review size limit.")
++    return data
++
++
++def _json(data: bytes) -> dict:
++    obj = json.loads(data)
++    if not isinstance(obj, dict):
++        raise ValueError("Expected a StemLab JSON object.")
++    return obj
++
++
++def _local(root: Path, name: object) -> Path:
++    if not isinstance(name, str) or not name or chr(92) in name or ":" in name:
++        raise ValueError("StemLab artifacts must use relative paths inside the result.")
++    path = PurePosixPath(name)
++    if path.is_absolute() or PureWindowsPath(name).drive or ".." in path.parts:
++        raise ValueError("StemLab artifacts must use relative paths inside the result.")
++    result = (root / path).resolve(strict=True)
++    if not result.is_relative_to(root) or not result.is_file():
++        raise ValueError("StemLab artifact is not a file inside the result.")
++    return result
++
++
++@dataclass(frozen=True)
++class Candidate:
++    index: int
++    model: str
++    stem: str
++    notes: int
++    sha: str
++
++
++def report_candidates(report: Path) -> tuple[str, list[Candidate]]:
++    raw = _read(report, 8 * 1024**2)
++    obj = _json(raw)
++    if obj.get("schema") != "stemlab.midi-analysis.v1" or obj.get("status") not in {
++        "completed", "completed_with_errors",
++    }:
++        raise ValueError("Choose a completed native StemLab MIDI report.json.")
++    rows = obj.get("analyses")
++    if not isinstance(rows, list) or len(rows) > 1024:
++        raise ValueError("Invalid or oversized StemLab candidate list.")
++    result = []
++    for index, row in enumerate(rows):
++        if not isinstance(row, dict):
++            raise ValueError("Invalid StemLab candidate entry.")
++        count = row.get("note_count")
++        if row.get("status") == "completed" and type(count) is int and count > 0:
++            result.append(Candidate(index, str(row.get("model", ""))[:64],
++                                    str(row.get("source_stem", ""))[:80],
++                                    count, _digest(row.get("source_sha256"))))
++    if not result:
++        raise ValueError("No completed candidate in this report contains notes.")
++    return _hash(raw), result
++
++
++class _IndexedClock:
++    """Exact stepped-tempo lookup for the bulk transfer of channel events."""
++
++    def __init__(self, tempo: TempoMap):
++        self.ticks = [change.tick for change in tempo.changes]
++        self.rates = [Fraction(change.microseconds_per_beat, tempo.ticks_per_beat * 1_000_000)
++                      for change in tempo.changes]
++        self.seconds = [Fraction(0)]
++        for i in range(1, len(self.ticks)):
++            self.seconds.append(self.seconds[-1] + (self.ticks[i] - self.ticks[i - 1]) * self.rates[i - 1])
++
++    def to_seconds(self, tick: int) -> Fraction:
++        i = bisect_right(self.ticks, tick) - 1
++        return self.seconds[i] + (tick - self.ticks[i]) * self.rates[i]
++
++    def to_tick(self, moment: Fraction) -> int:
++        i = bisect_right(self.seconds, moment) - 1
++        return round(self.ticks[i] + (moment - self.seconds[i]) / self.rates[i])
++
++
++@dataclass(frozen=True)
++class Reviewed:
++    performance: Project
++    origin: dict
++    note_count: int
++    extends_source: bool
++
++    def command(self, project: Project, start_tick: int) -> dict:
++        require_int(start_tick, "placement tick", 0, 2**53 - 1)
++        source_map = _IndexedClock(self.performance.tempo_map)
++        destination_map = _IndexedClock(project.tempo_map)
++        offset = destination_map.to_seconds(start_tick)
++        tracks = []
++        for original in self.performance.tracks:
++            events = []
++            active: dict[tuple[int, int], deque[int]] = {}
++            for event in original.events:
++                msg = event.message
++                kind = msg["type"]
++                if event.is_meta or kind not in CHANNEL:
++                    continue
++                tick = destination_map.to_tick(offset + source_map.to_seconds(event.tick))
++                key = (msg.get("channel", 0), msg.get("note", 0))
++                if kind == "note_on" and msg["velocity"] > 0:
++                    active.setdefault(key, deque()).append(tick)
++                elif kind in {"note_on", "note_off"} and active.get(key):
++                    tick = max(tick, active[key].popleft() + 1)
++                require_int(tick, "transcription event tick", 0, 2**53 - 1)
++                events.append(MidiEvent(tick, dict(msg)))
++            if events:
++                name = f"{self.origin['model']} | {original.name}"[:128]
++                tracks.append(Track(name=name, events=sorted(events, key=lambda e: e.tick),
++                                    metadata={ORIGIN: dict(self.origin, start_tick=start_tick)}).to_dict())
++        return {"type": "import_stemlab_midi", "tracks": tracks}
++
++
++def review(report: Path, source: Path, index: int, *, expected_report: str | None = None) -> Reviewed:
++    require_int(index, "analysis index", 0, 1023)
++    report = report.resolve(strict=True)
++    root = report.parent
++    report_bytes = _read(report, 8 * 1024**2)
++    report_sha, candidates = report_candidates(report)
++    if report_sha != _hash(report_bytes) or (expected_report is not None and expected_report != report_sha):
++        raise ValueError("StemLab report changed. Reload it before reviewing.")
++    selected = next((item for item in candidates if item.index == index), None)
++    if selected is None:
++        raise ValueError("Select an explicit completed candidate with notes.")
++    entry = _json(report_bytes)["analyses"][index]
++    files = entry.get("files")
++    relative = files.get("midi") if isinstance(files, dict) else None
++    midi_path = _local(root, relative)
++    manifest_path = _local(root, "manifest.json")
++    manifest = _json(_read(manifest_path, 8 * 1024**2)).get("files")
++    if not isinstance(manifest, list):
++        raise ValueError("StemLab file manifest is missing.")
++    midi_bytes = _read(midi_path, 4 * 1024**2)
++    midi_sha = _hash(midi_bytes)
++    for name, data, sha in ((report.name, report_bytes, report_sha),
++                            (relative, midi_bytes, midi_sha)):
++        rows = [row for row in manifest if isinstance(row, dict) and row.get("path") == name]
++        if len(rows) != 1 or rows[0].get("bytes") != len(data) or rows[0].get("sha256") != sha:
++            raise ValueError("StemLab report or MIDI does not match its file manifest.")
++    with source.open("rb") as handle:
++        if hashlib.file_digest(handle, "sha256").hexdigest() != selected.sha:
++            raise ValueError("The selected audio is not the exact source of this candidate.")
++    origin = {
++        "model": entry.get("model"), "analysis_index": index, "report_sha256": report_sha,
++        "midi_sha256": midi_sha, "source_sha256": selected.sha, "start_tick": 0,
++        "source_sample_rate": entry.get("sample_rate"), "source_frames": entry.get("source_frames"),
++    }
++    validate_origin(origin)
++    performance = decode_midi(midi_bytes, name=midi_path.name)
++    events = [e for track in performance.tracks for e in track.events
++              if not e.is_meta and e.message["type"] in CHANNEL]
++    if not events or len(events) > MAX_EVENTS or len(performance.tracks) > 128:
++        raise ValueError("Candidate is empty or exceeds the 128-track / 100,000-event review limit.")
++    note_count = sum(len(track.notes()) for track in performance.tracks)
++    if note_count != selected.notes:
++        raise ValueError("MIDI note count disagrees with the report; review the native MIDI separately.")
++    last = performance.tempo_map.seconds_fraction(max(e.tick for e in events))
++    source_length = Fraction(origin["source_frames"], origin["source_sample_rate"])
++    if last > min(Fraction(604800), source_length + 10):
++        raise ValueError("Candidate extends more than 10 seconds beyond its source or exceeds seven days.")
++    return Reviewed(performance, origin, note_count, last > source_length)
+diff --git a/src/tunemoves/midi/files.py b/src/tunemoves/midi/files.py
+index 91edfbb..bab1812 100644
+--- a/src/tunemoves/midi/files.py
++++ b/src/tunemoves/midi/files.py
+@@ -44,7 +44,12 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
+     path = Path(path)
+     if path.stat().st_size > MAX_MIDI_BYTES:
+         raise ValueError("MIDI input exceeds the 32 MiB import limit.")
+-    data = path.read_bytes()
++    return decode_midi(path.read_bytes(), name=path.name, text_encoding=text_encoding)
++
++
++def decode_midi(data: bytes, *, name: str, text_encoding: str = "latin1") -> Project:
++    """Decode an already read MIDI snapshot without opening the source again."""
++    text_encoding = _text_encoding(text_encoding)
+     if len(data) > MAX_MIDI_BYTES:
+         raise ValueError("MIDI input exceeds the 32 MiB import limit.")
+     if len(data) < 14 or data[:4] != b"MThd":
+@@ -65,7 +70,7 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
+         raise ValueError("MIDI file has no tracks.")
+     if midi.type == 0 and len(midi.tracks) != 1:
+         raise ValueError("SMF Type 0 must contain exactly one track.")
+-    project = Project(title=path.stem, ticks_per_beat=midi.ticks_per_beat)
++    project = Project(title=Path(name).stem, ticks_per_beat=midi.ticks_per_beat)
+     tempo = []
+     meters = []
+     for index, source_track in enumerate(midi.tracks):
+@@ -86,7 +91,7 @@ def import_midi(path: str | Path, *, text_encoding: str = "latin1") -> Project:
+         project.tracks.append(track)
+     project.tempo_changes = _unique_changes(tempo, TempoChange(), "tempo")
+     project.meter_changes = _unique_changes(meters, MeterChange(), "time-signature")
+-    project.source_midi = MidiSource(path.name, hashlib.sha256(data).hexdigest(),
++    project.source_midi = MidiSource(name, hashlib.sha256(data).hexdigest(),
+                                      base64.b64encode(data).decode("ascii"), midi.type)
+     project.metadata = {"importer": "mido", "source_format": "SMF", "source_midi_type": midi.type,
+                         "midi_text_encoding": text_encoding}
+diff --git a/src/tunemoves/platform/files.py b/src/tunemoves/platform/files.py
+index d61d42f..a9acd83 100644
+--- a/src/tunemoves/platform/files.py
++++ b/src/tunemoves/platform/files.py
+@@ -9,7 +9,7 @@ from typing import Any
+ from .temporary import allocate_file
+ 
+ 
+-def write_bytes_atomic(path: str | Path, data: bytes) -> Path:
++def write_bytes_atomic(path: str | Path, data: bytes, *, overwrite: bool = True) -> Path:
+     """Replace one file after flushing and closing an owned sibling file.
+ 
+     Callers decide their overwrite policy before calling. On failure an existing
+@@ -23,17 +23,15 @@ def write_bytes_atomic(path: str | Path, data: bytes) -> Path:
+     try:
+         with os.fdopen(descriptor, "wb") as stream:
+             stream.write(data)
+-            stream.flush()
+-            os.fsync(stream.fileno())
+-        os.replace(scratch, path)
++        publish_staged_file(scratch, path, overwrite)
+     finally:
+         scratch.unlink(missing_ok=True)
+     return path
+ 
+ 
+-def write_json_atomic(path: str | Path, value: Any) -> Path:
++def write_json_atomic(path: str | Path, value: Any, *, overwrite: bool = True) -> Path:
+     data = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+-    return write_bytes_atomic(path, data.encode("utf-8"))
++    return write_bytes_atomic(path, data.encode("utf-8"), overwrite=overwrite)
+ 
+ 
+ def publish_staged_file(staged: Path, destination: Path, overwrite: bool) -> None:
+diff --git a/tests/test_stemlab_midi_review.py b/tests/test_stemlab_midi_review.py
+new file mode 100644
+index 0000000..9b004ff
+--- /dev/null
++++ b/tests/test_stemlab_midi_review.py
+@@ -0,0 +1,225 @@
++"""Native StemLab candidate review, timing transfer and the desktop entry point."""
++import hashlib
++import json
++import os
++import time
++import wave
++from pathlib import Path
++
++import mido
++import pytest
++
++from tunemoves.cli import main as cli
++from tunemoves.core import TempoChange, load_project, new_project, save_project
++from tunemoves.core.commands import ProjectSession
++from tunemoves.integrations.stemlab_midi import ORIGIN, report_candidates, review
++
++
++def digest(path):
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++def put(path, payload):
++    path.write_text(json.dumps(payload), encoding="utf-8")
++
++
++def manifest(root, *paths):
++    put(root / "manifest.json", {"files": [
++        {"path": path.relative_to(root).as_posix(), "bytes": path.stat().st_size,
++         "sha256": digest(path)} for path in paths
++    ]})
++
++
++@pytest.fixture
++def evidence(tmp_path):
++    source = tmp_path / "source.wav"
++    with wave.open(str(source), "wb") as stream:
++        stream.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
++        stream.writeframes(bytes(32000))
++    folder = tmp_path / "result"
++    folder.mkdir()
++    midi = folder / "transcription.mid"
++    score = mido.MidiFile(type=1, ticks_per_beat=480)
++    score.add_track().extend((mido.MetaMessage("set_tempo", tempo=500000),
++                              mido.MetaMessage("set_tempo", tempo=1000000, time=480)))
++    score.add_track("Estimated piano").extend((
++        mido.Message("program_change", channel=2, program=0),
++        mido.Message("note_on", note=60, velocity=70, channel=2, time=240),
++        mido.Message("control_change", control=64, value=90, channel=2, time=240),
++        mido.Message("pitchwheel", channel=2, pitch=42, time=240),
++        mido.Message("note_off", note=60, velocity=12, channel=2, time=240),
++        mido.Message("control_change", control=64, value=0, channel=2),
++    ))
++    score.save(midi)
++    report = folder / "report.json"
++    put(report, {"schema": "stemlab.midi-analysis.v1", "status": "completed_with_errors",
++                 "analyses": [{"status": "failed"}, {"status": "completed", "note_count": 1,
++                    "source_sha256": digest(source), "sample_rate": 8000, "source_frames": 16000,
++                    "model": "piano_transcription", "source_stem": "keys",
++                    "files": {"midi": midi.name}}]})
++    manifest(folder, midi, report)
++    return report, source, midi
++
++
++def test_review_clock_provenance_edit_undo_and_export(evidence, tmp_path):
++    from tunemoves.midi import export_midi
++
++    report, source, midi = evidence
++    sha, (candidate,) = report_candidates(report)
++    assert (candidate.index, candidate.model, candidate.notes) == (1, "piano_transcription", 1)
++    original = new_project("Destination", bpm=60)
++    original.tempo_changes.append(TempoChange(480, 500000))
++    session = ProjectSession(original)
++    checked = review(report, source, 1, expected_report=sha)
++    inserted = session.apply(checked.command(original, 360), expected_revision=original.revision)
++    assert inserted.tempo_changes == original.tempo_changes
++    track = inserted.tracks[-1]
++    assert track.instrument is None
++    note, = track.notes()
++    assert (note.start_tick, note.end_tick, note.pitch, note.channel) == (480, 1680, 60, 2)
++    assert [event.tick for event in track.events if event.message["type"] == "pitchwheel"] == [1200]
++    assert track.metadata[ORIGIN]["source_sha256"] == digest(source)
++    assert track.metadata[ORIGIN]["midi_sha256"] == digest(midi)
++    save_project(inserted, tmp_path / "verified.tunemoves.json")
++    assert load_project(tmp_path / "verified.tunemoves.json").tracks[-1].metadata == track.metadata
++    export_midi(inserted, tmp_path / "export.mid")
++    assert {msg.type for t in mido.MidiFile(tmp_path / "export.mid").tracks for msg in t} >= {
++        "note_on", "note_off", "pitchwheel", "control_change", "set_tempo"}
++    session.undo(expected_revision=inserted.revision)
++    assert session.project.tracks == original.tracks
++
++
++def test_review_requires_exact_candidate_source_and_manifest(evidence):
++    report, source, midi = evidence
++    sha, _ = report_candidates(report)
++    with pytest.raises(ValueError, match="explicit completed"):
++        review(report, source, 0)
++    with pytest.raises(ValueError, match="report changed"):
++        review(report, source, 1, expected_report="0" * 64)
++    source.write_bytes(source.read_bytes() + b"not the same master")
++    with pytest.raises(ValueError, match="not the exact source"):
++        review(report, source, 1)
++    midi.write_bytes(midi.read_bytes() + b"altered")
++    with pytest.raises(ValueError, match="file manifest"):
++        review(report, source, 1, expected_report=sha)
++    data = json.loads(report.read_bytes())
++    data["analyses"][1]["files"]["midi"] = "../source.wav"
++    put(report, data)
++    with pytest.raises(ValueError, match="inside the result"):
++        review(report, source, 1)
++
++
++def test_cli_review_and_import_never_overwrites(evidence, tmp_path, capsys):
++    report, source, _ = evidence
++    src = save_project(new_project("Unchanged"), tmp_path / "original.tunemoves.json")
++    before = src.read_bytes()
++    assert cli(["stemlab-midi-review", str(report)]) == 0
++    preview = json.loads(capsys.readouterr().out)
++    output = tmp_path / "placed.tunemoves.json"
++    argv = ["stemlab-midi-import", str(src), str(report), "--source", str(source),
++            "--candidate", "1", "--report-sha", preview["report_sha256"],
++            "--start-tick", "480", "-o", str(output)]
++    assert cli(argv) == 0
++    assert len(load_project(output).tracks[-1].notes()) == 1
++    after = output.read_bytes()
++    assert cli(argv) == 2
++    assert src.read_bytes() == before and output.read_bytes() == after
++
++
++def test_desktop_menu_verifies_candidate_and_inserts_undoably(evidence, tmp_path, monkeypatch):
++    pytest.importorskip("PySide6.QtWebEngineWidgets")
++    from PySide6.QtCore import QTimer
++    from PySide6.QtGui import QAction
++    from PySide6.QtTest import QTest
++    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
++    from tunemoves.desktop.app import main
++    from tunemoves.desktop.stemlab_review import StemlabReviewDialog
++
++    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
++    app = QApplication.instance() or QApplication(["stemlab-review"])
++    report, source, _ = evidence
++    path = save_project(new_project("Review"), tmp_path / "review.tunemoves.json")
++    answers = iter((str(report), str(source)))
++    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (next(answers), ""))
++    errors = []
++
++    def interact():
++        dialog, = [w for w in app.topLevelWidgets() if isinstance(w, StemlabReviewDialog) and w.isVisible()]
++        try:
++            assert not dialog.insert.isEnabled()
++            dialog.choice.setCurrentIndex(1)
++            dialog.audio.click()
++            dialog.verify.click()
++            deadline = time.monotonic() + 6
++            while not dialog.insert.isEnabled():
++                assert time.monotonic() < deadline, dialog.summary.text()
++                QTest.qWait(25)
++            assert "MIDI note" in dialog.preview.toPlainText()
++            assert "Verified 1 notes" in dialog.summary.text()
++            dialog.start.setText("480")
++            dialog.insert.click()
++        except Exception as error:
++            errors.append(error)
++            dialog.reject()
++
++    def run(_):
++        window, = [w for w in app.topLevelWidgets() if isinstance(w, QMainWindow) and w.isVisible()]
++        try:
++            action, = [a for a in window.findChildren(QAction) if "StemLab transcription" in a.text()]
++            QTimer.singleShot(25, interact)
++            action.trigger()
++            if errors:
++                raise errors[0]
++            assert window.controller.project.tracks[-1].notes()[0].start_tick == 720
++            assert window.controller.session.can_undo
++        finally:
++            window.controller.open(path)
++            window.close()
++        return 0
++
++    monkeypatch.setattr(QApplication, "exec", run)
++    assert main([str(path)]) == 0
++
++
++def test_optional_real_stemlab_report(tmp_path):
++    folder = os.environ.get("TUNEMOVES_TEST_STEMLAB")
++    if not folder:
++        pytest.skip("Set TUNEMOVES_TEST_STEMLAB to a native Basic Pitch fixture directory")
++    root = Path(folder)
++    report = root / "native-stemlab" / "report.json"
++    sha, (entry,) = report_candidates(report)
++    checked = review(report, root / "synthetic-notes.wav", entry.index, expected_report=sha)
++    from tunemoves.core import editable_notes
++    from tunemoves.midi import export_midi
++
++    project = new_project("Real Basic Pitch")
++    session = ProjectSession(project)
++    result = session.apply(checked.command(project, 1920), expected_revision=0)
++    track, = result.tracks
++    assert [note.pitch for note in track.notes()] == [60, 64, 67, 60, 64, 67]
++    first = editable_notes(track)[0]
++    corrected = session.apply({"type": "update_note", "track_id": track.id, "note_id": first["id"],
++                               "changes": {"pitch": 62}}, expected_revision=result.revision)
++    export_midi(corrected, tmp_path / "corrected.mid")
++    assert corrected.tracks[0].notes()[0].pitch == 62
++    assert corrected.tracks[0].metadata == track.metadata
++    plugin = os.environ.get("TUNEMOVES_TEST_VST3")
++    if plugin:
++        from tunemoves.instruments.vst3 import capture_instrument, inspect_plugin
++        from tunemoves.render.project import render_project
++
++        python = os.environ.get("TUNEMOVES_VST_PYTHON")
++        name = inspect_plugin(Path(plugin), python=python)["names"][0]
++        instrument = capture_instrument(Path(plugin), name, python=python)
++        assigned = session.apply({"type": "assign_instrument", "track_id": track.id,
++                                  "instrument": instrument}, expected_revision=corrected.revision)
++        saved = save_project(assigned, tmp_path / "corrected.tunemoves.json")
++        reopened = load_project(saved)
++        assert reopened.tracks[0].metadata == track.metadata
++        result = render_project(reopened, tmp_path / "corrected.wav", cache_dir=tmp_path / "cache",
++                                vst_python=python, tail_seconds=0.3)
++        with wave.open(str(result.path), "rb") as audio:
++            assert audio.getnchannels() == 2
++            assert audio.getnframes() == result.frames
++            audio.setpos(100_000)
++            assert any(audio.readframes(12000))

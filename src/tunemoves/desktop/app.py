@@ -166,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(render, "Record audio &take…", "", self.record_audio)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
+            self.menu_action(render, "Review &StemLab transcription...", "", self.review_stemlab)
+
             generation = self.menuBar().addMenu("&Generate")
             self.generate_action = self.menu_action(
                 generation, "&Generate local audio…", "", self.open_generation
@@ -505,6 +507,25 @@ def main(argv: list[str] | None = None) -> int:
                     self.fail("The project changed during recording. The take was not inserted.")
                     return
                 self.edit(dialog.command, expected_revision=project.revision)
+
+        def review_stemlab(self):
+            from tunemoves.desktop.stemlab_review import StemlabReviewDialog
+
+            name, _ = QFileDialog.getOpenFileName(self, "Open StemLab MIDI report", "",
+                                                   "StemLab report (report.json)")
+            if not name:
+                return
+            project, identity = self.controller.project, self.active_identity()
+
+            def can_insert():
+                return identity == self.active_identity()
+
+            try:
+                dialog = StemlabReviewDialog(self, project, Path(name), can_insert=can_insert)
+                if dialog.exec() and dialog.command is not None and can_insert():
+                    self.edit(dialog.command, expected_revision=project.revision)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.fail(error)
 
         def open_generation(self):
             from tunemoves.desktop.generation_dialog import GenerationDialog

@@ -44,7 +44,7 @@ development alpha; source commits do not imply a published package release.
 | Timeline | Canonical `react-timeline-sequence` with controlled note editing and MIDI pitch scale | Native-clock transport, arrangement clips and automation |
 | Rendering | SoundFont/VST3 workers, PCM WAV clips, mixed stereo output, tails, receipts and verified instrument caches | VST3 native qualification, CLAP, routing, inserts and live audio |
 | Hosted inference | FlowProviders 0.2 job submission/resumption/cancellation/artifact boundary | Account UI and qualified model-specific workflows |
-| Analysis | A command bridge for an independently installed Stemlab environment | Supervised analysis jobs and source-bound result import |
+| Analysis | Verified StemLab MIDI candidate review and undoable placement | Supervised analysis jobs and remaining evidence types |
 | Research | Both research reports, full development plan, 43 discovery/patent backlog entries | Implementation and qualification of the planned adapters |
 
 Optional native integrations require their corresponding installations. The
@@ -214,9 +214,10 @@ uv run --locked tunemoves stemlab-command recording.wav analysis/new-song --prof
 ```
 
 This command prints a reviewable argument vector and **does not run analysis**.
-It uses the inspected Stemlab CLI and requests `--no-bootstrap`; backend/model
-provisioning remains explicit work in the Stemlab environment. A supervised
-execution and result-import path is tracked in the roadmap.
+It uses the inspected StemLab CLI and requests `--no-bootstrap`. For transcription,
+run native `stemlab midi` first, then use **Audio > Review StemLab transcription**
+to verify and bring one model candidate into the current score. See
+[StemLab MIDI review](docs/stemlab-midi.md).
 
 ### Existing timeline UI
 

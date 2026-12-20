@@ -156,6 +156,16 @@ def _parser() -> argparse.ArgumentParser:
     stemlab.add_argument("output", type=Path)
     stemlab.add_argument("--python", type=Path)
     stemlab.add_argument("--profile", choices=("fast", "practical", "full"), default="fast")
+    review = commands.add_parser("stemlab-midi-review", help="List completed candidates without changing a score")
+    review.add_argument("report", type=Path)
+    apply = commands.add_parser("stemlab-midi-import", help="Insert an explicitly reviewed MIDI candidate")
+    apply.add_argument("project", type=Path)
+    apply.add_argument("report", type=Path)
+    apply.add_argument("--source", required=True, type=Path, help="Exact audio transcribed by StemLab")
+    apply.add_argument("--candidate", required=True, type=int, help="Candidate index shown by stemlab-midi-review")
+    apply.add_argument("--report-sha", required=True, help="Report SHA shown by stemlab-midi-review")
+    apply.add_argument("--start-tick", required=True, type=int)
+    apply.add_argument("--output", "-o", required=True, type=Path, help="New project file; never overwritten")
     play = commands.add_parser("play-midi", help="Send project MIDI to an explicitly selected output")
     play.add_argument("project", type=Path)
     play.add_argument("--output", required=True, help="Exact MIDI port name")
@@ -407,6 +417,26 @@ def main(argv: list[str] | None = None) -> int:
             from .integrations.stemlab import StemlabBridge
             _output({"argv": StemlabBridge(args.python).analyze_command(
                 args.source, args.output, profile=args.profile), "executed": False})
+        elif args.command == "stemlab-midi-review":
+            from dataclasses import asdict
+            from .integrations.stemlab_midi import report_candidates
+
+            sha, candidates = report_candidates(args.report)
+            _output({"report_sha256": sha, "candidates": [asdict(candidate) for candidate in candidates]})
+        elif args.command == "stemlab-midi-import":
+            from .core.commands import ProjectSession
+            from .integrations.stemlab_midi import review
+
+            if (args.output.exists() or args.output.is_symlink()
+                    or not args.output.name.lower().endswith(".tunemoves.json")):
+                raise ValueError("Choose a new .tunemoves.json project for the reviewed transcription.")
+            project = load_project(args.project)
+            reviewed = review(args.report, args.source, args.candidate, expected_report=args.report_sha)
+            command = reviewed.command(project, args.start_tick)
+            result = ProjectSession(project).apply(command, expected_revision=project.revision)
+            _output({"project": str(save_project(result, args.output)),
+                     "notes": reviewed.note_count, "tracks": len(command["tracks"]),
+                     "extends_source": reviewed.extends_source})
         elif args.command == "play-midi":
             from dataclasses import asdict
             from .midi.playback import plan_playback, play_live

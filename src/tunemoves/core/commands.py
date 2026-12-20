@@ -345,6 +345,28 @@ def _execute(project: Project, command: dict) -> None:
         _track(project, command["track_id"]).metadata["recorded_audio"] = {
             "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
         }
+    elif kind == "import_stemlab_midi":
+        from tunemoves.integrations.stemlab_midi import CHANNEL, MAX_EVENTS, ORIGIN, validate_origin
+
+        _shape(command, {"type", "tracks"})
+        rows = command["tracks"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 128:
+            raise CommandError("Select one bounded StemLab MIDI candidate.")
+        tracks = [Track.from_dict(row) for row in rows]
+        ids = {row.id for row in project.tracks}
+        count = sum(len(track.events) for track in tracks)
+        if not 1 <= count <= MAX_EVENTS or not any(track.notes() for track in tracks):
+            raise CommandError("A transcription must contain reviewed MIDI notes.")
+        origin = tracks[0].metadata.get(ORIGIN)
+        validate_origin(origin)
+        for track in tracks:
+            if (track.id in ids or track.instrument is not None or track.metadata != {ORIGIN: origin}
+                    or not track.events or any(event.is_meta or event.message["type"] not in CHANNEL
+                                               or event.tick < origin["start_tick"]
+                                               for event in track.events)):
+                raise CommandError("StemLab imports must use new, unassigned channel MIDI tracks.")
+            ids.add(track.id)
+        project.tracks.extend(tracks)
     elif kind == "import_recorded_midi":
         from tunemoves.midi.recording import MAX_EVENTS, _CHANNEL
 
