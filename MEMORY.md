@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Beat-grid audition
+
+- Compare exactly the same bounded, in-memory reference window with either
+  tempo map. Mix clicks before playback, never via a GUI timer.
+- Treat audition as temporary listening only. Changing selection, stopping
+  or closing discards any pending playback; Apply still controls tempo edits.
+
 ## 2026-12-20 - Reviewed beat grid
 
 - Fit actual source-local candidate events, not nominal BPM or cross-source

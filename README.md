@@ -239,7 +239,8 @@ then review and place the MIDI. Existing native reports still open through
 **Audio > Review StemLab transcription**. See
 [StemLab MIDI review](docs/stemlab-midi.md). Use **Audio > Review StemLab beat
 grid** to fit a project tempo map to a source-bound rhythm comparison against a
-sample-locked clip. See [StemLab beat-grid review](docs/stemlab-beat-grid.md).
+sample-locked clip. Listen to the current and proposed quarter clicks over the
+same audio before applying. See [StemLab beat-grid review](docs/stemlab-beat-grid.md).
 
 ### Existing timeline UI
 

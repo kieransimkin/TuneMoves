@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - beat-grid comparison audition
+
+- Listen to source-only, current-grid and proposed-grid versions of the same
+  short WAV excerpt before committing a tempo edit. Clicks are sample-aligned.
+
 ## Unreleased - reviewed StemLab beat grids
 
 - Verify a rhythm report against a sample-locked WAV, choose an estimated grid

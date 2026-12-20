@@ -14,9 +14,15 @@ until you choose **Apply tempo map**.
    report's source fields. Select one candidate and choose its first usable
    source event and the project quarter note it belongs to. Both indices start
    at zero. Quarter zero can only coincide with project time zero.
-4. Review the time span and tempo range. Check phase by listening to the source
-   and comparing with the project grid; the tool does not infer the downbeat.
-   Apply once satisfied. Undo reverses the entire change, and Save is separate.
+4. Use **Source only**, **Current grid** and **Proposed grid** to compare the same
+   reference window around the selected event. All start at the same sample,
+   up to two seconds before the event, and play up to six seconds after it,
+   limited by the clip trim. The source is played at reduced level for click
+   headroom, before clip/mixer effects. Each grid uses quarter-note clicks,
+   not inferred downbeats. Stop, changing the selection or closing the dialog
+   ends audition. Playback uses the default audio output; review and Apply
+   still work without an output device.
+5. Apply once satisfied. Undo reverses the entire change, and Save is separate.
 
 The stepped map fits the chosen timestamps on the WAV sample clock, rounded to
 MIDI's microsecond resolution rather than fitted from the report's scalar BPM.

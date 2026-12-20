@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QSpinBox
 
 from tunemoves.core.beat_grid import locked_clip
+from tunemoves.desktop.beat_audition import BeatAuditionControls
 from tunemoves.integrations.stemlab_beat_grid import preview_grid
 
 
@@ -38,6 +39,9 @@ class BeatGridDialog(QDialog):
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addRow(self.summary)
+        self.audition = BeatAuditionControls(self, project, track_id, clip_id)
+        layout.addRow(self.audition)
+        self.finished.connect(self.audition.dispose)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.apply_button.setText("Apply tempo map")
@@ -78,6 +82,11 @@ class BeatGridDialog(QDialog):
                 f'{preview["maximum_bpm"]:g} BPM.{lead_text} After the last event, the last tempo holds.'
             )
         self.apply_button.setEnabled(self.command is not None)
+        samples = self.evidence.candidates[self.candidate.currentIndex()].samples
+        sample = samples[self.event.value()] if self.event.value() < len(samples) else None
+        if sample is not None and not self.clip.source_start <= sample < self.clip.source_end:
+            sample = None
+        self.audition.bind_selection(sample, self.command)
 
     def accept_review(self):
         if self.command is not None:
