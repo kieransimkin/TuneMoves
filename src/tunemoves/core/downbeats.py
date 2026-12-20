@@ -30,13 +30,18 @@ def anchor_choices(beats, downbeats, source_start, source_end, rate):
     return {index: values[0] for index, values in hits.items() if len(values) == 1}
 
 
-def review_downbeats(project, clip, asset, samples, quarter, bar, estimates):
+def review_downbeats(project, clip, asset, samples, quarter, bar, estimates, *, ticks=None):
     from .beat_grid import MAX_EVENTS
 
     require_int(bar, "score bar", 1, MAX_BAR)
     meter = MeterMap(project.meter_changes, project.ticks_per_beat)
-    if meter.quarter_at_bar(bar, project.ticks_per_beat) != quarter:
-        raise ValueError("The selected quarter no longer starts the reviewed score bar.")
+    ppq = project.ticks_per_beat
+    if ticks is None:
+        if meter.quarter_at_bar(bar, ppq) != quarter:
+            raise ValueError("The selected quarter no longer starts the reviewed score bar.")
+        ticks = [(quarter + index) * ppq for index in range(len(samples))]
+    elif ticks[0] != meter.bar_start(bar):
+        raise ValueError("The first notated beat does not start the reviewed score bar.")
     if not isinstance(estimates, list) or not 1 <= len(estimates) <= MAX_EVENTS:
         raise ValueError("A downbeat review requires bounded source event evidence.")
     for sample in estimates:
@@ -53,18 +58,17 @@ def review_downbeats(project, clip, asset, samples, quarter, bar, estimates):
     downbeats_per_event = {}
     for index in hits:
         downbeats_per_event[index] = downbeats_per_event.get(index, 0) + 1
-    ppq = project.ticks_per_beat
     aligned = 0
     off_bar = 0
     for index in unique:
         if downbeats_per_event[index] != 1:
             continue
-        position = meter.position((quarter + index) * ppq)
+        position = meter.position(ticks[index])
         if position.beat == 1 and position.beat_fraction == 0:
             aligned += 1
         else:
             off_bar += 1
-    last_bar = meter.position((quarter + len(samples) - 1) * ppq).bar
+    last_bar = meter.position(ticks[-1]).bar
     return {
         "anchor_bar": bar,
         "anchor_downbeat_source_sample": estimates[0],

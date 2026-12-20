@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - mixed-meter beat fitting
+
+- Fit reviewed StemLab events to authored beat units across time-signature
+  changes, with the same meter-aware audition, guarded apply and undo.
+
 ## Unreleased - reviewed downbeat placement
 
 - Align a source-bound StemLab downbeat estimate to a chosen authored bar,

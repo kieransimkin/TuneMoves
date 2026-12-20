@@ -119,8 +119,8 @@ and does not qualify device drivers or native instruments by itself.
    notes to a sample-locked WAV. In-app audition compares the current and proposed
    quarter clicks over the same reference samples. [Authored time signatures](time-signatures.md)
    add bar positions and optional bar accents. Users can now place a reported
-   StemLab downbeat at a reviewed score bar and inspect disagreements. Automatic
-   meter inference and mixed beat-unit fitting remain open.
+   StemLab downbeat at a reviewed score bar, fit quarters or changing authored
+   beat units, and inspect disagreements. Automatic meter inference remains open.
 8. The first [ACE-Step CUDA take](local-generation.md) is verified on Dragon.
    The offline Stable Audio 3 Small adapter is fixture-tested; qualify it with
    installed weights. VibeFlow completion, take editing and the restart-safe

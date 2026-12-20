@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-20 - Mixed beat-unit fitting
+
+- Keep quarter fitting unchanged by default. When explicitly chosen, walk the
+  authored quarter-aligned or off-quarter bar’s exact MIDI beat ticks.
+- Reject sub-tick fit targets. Fit stepped MIDI quarter tempos in integer clock
+  units and use the identical proposed clock for audition and application.
+
 ## 2026-12-20 - Reviewed downbeat placement
 
 - Use source-bound candidate estimates only. Pair an accepted downbeat with

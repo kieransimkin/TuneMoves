@@ -5,8 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from tunemoves.core.beat_grid import MAX_EVENTS, locked_clip, plan_grid
-from tunemoves.core.downbeats import MAX_BAR, anchor_choices, estimates_for_span, review_downbeats
+from tunemoves.core.beat_grid import MAX_EVENTS, locked_clip, plan_review
+from tunemoves.core.downbeats import MAX_BAR, anchor_choices, estimates_for_span
 from tunemoves.core.meter import MeterMap
 from tunemoves.core.timing import require_int
 
@@ -127,7 +127,7 @@ def candidate_anchors(clip, asset, candidate):
 
 
 def preview_grid(project, track_id, clip_id, evidence, index, start_index, project_beat, *,
-                 fingerprint=True, project_bar=None):
+                 fingerprint=True, project_bar=None, notated_beats=False):
     clip, asset = locked_clip(project, track_id, clip_id)
     if evidence.source_sha256 != asset.sha256:
         raise ValueError("The verified report is bound to a different WAV.")
@@ -137,26 +137,32 @@ def preview_grid(project, track_id, clip_id, evidence, index, start_index, proje
     if not clip.source_start <= candidate.samples[start_index] < clip.source_end:
         raise ValueError("The first reviewed event must lie inside the selected clip trim.")
     samples = [sample for sample in candidate.samples[start_index:] if sample < clip.source_end]
+    if notated_beats and project_bar is None:
+        raise ValueError("Notated beat fitting requires a reported downbeat and a score bar.")
     if project_bar is not None:
         if project_beat is not None:
             raise ValueError("Choose a score bar or a manual quarter, not both.")
         require_int(project_bar, "score bar", 1, MAX_BAR)
         if start_index not in candidate_anchors(clip, asset, candidate):
             raise ValueError("Choose a source event that uniquely matches a reported downbeat within 60 ms.")
-        meter = MeterMap(project.meter_changes, project.ticks_per_beat)
-        project_beat = meter.quarter_at_bar(project_bar, project.ticks_per_beat)
+        if not notated_beats:
+            meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+            project_beat = meter.quarter_at_bar(project_bar, project.ticks_per_beat)
     command = {"type": "apply_reviewed_beat_grid", "track_id": track_id, "clip_id": clip_id,
-               "source_sha256": asset.sha256, "source_samples": samples, "project_beat": project_beat,
+               "source_sha256": asset.sha256, "source_samples": samples,
                "report_sha256": evidence.digest, "detector": candidate.detector}
-    changes, summary = plan_grid(project, track_id, clip_id, asset.sha256, samples, project_beat)
-    result = {**summary, "candidate": index, "detector": candidate.label, "first_event_index": start_index,
-              "first_source_sample": samples[0], "project_quarter_index": project_beat,
-              "tempo_changes": len(changes), "report_sha256": evidence.digest}
+    if notated_beats:
+        command["beat_unit"] = "notated"
+    else:
+        command["project_beat"] = project_beat
     if project_bar is not None:
         estimates = estimates_for_span(candidate.downbeats, samples, clip, asset.sample_rate)
-        result["downbeat_review"] = review_downbeats(project, clip, asset, samples, project_beat,
-                                                      project_bar, estimates)
         command.update(anchor_bar=project_bar, downbeat_source_samples=estimates)
+    changes, summary = plan_review(project, command)
+    result = {**summary, "candidate": index, "detector": candidate.label, "first_event_index": start_index,
+              "first_source_sample": samples[0], "tempo_changes": len(changes), "report_sha256": evidence.digest}
+    if not notated_beats:
+        result["project_quarter_index"] = project_beat
     if fingerprint:
         body = json.dumps([project.to_dict(), command, result], sort_keys=True, separators=(",", ":"),
                           allow_nan=False).encode("utf-8")

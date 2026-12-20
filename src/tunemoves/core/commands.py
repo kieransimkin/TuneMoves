@@ -577,8 +577,8 @@ def _execute(project: Project, command: dict) -> None:
     elif kind == "apply_reviewed_beat_grid":
         from .beat_grid import apply_grid
         _shape(command, {"type", "track_id", "clip_id", "source_sha256", "source_samples",
-                         "project_beat", "detector", "report_sha256"},
-               {"anchor_bar", "downbeat_source_samples"})
+                         "detector", "report_sha256"},
+               {"project_beat", "anchor_bar", "downbeat_source_samples", "beat_unit"})
         apply_grid(project, command)
     elif kind == "set_meter_map":
         from .meter import authored_changes

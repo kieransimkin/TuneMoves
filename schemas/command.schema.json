@@ -18,11 +18,14 @@
       }}
     }},
     {"type": "object", "additionalProperties": false,
-      "required": ["type", "track_id", "clip_id", "source_sha256", "source_samples", "project_beat",
-                   "detector", "report_sha256"],
+      "required": ["type", "track_id", "clip_id", "source_sha256", "source_samples", "detector", "report_sha256"],
+      "if": {"required": ["beat_unit"]},
+      "then": {"required": ["anchor_bar", "downbeat_source_samples"], "not": {"required": ["project_beat"]}},
+      "else": {"required": ["project_beat"]},
       "dependentRequired": {"anchor_bar": ["downbeat_source_samples"], "downbeat_source_samples": ["anchor_bar"]},
       "properties": {
       "type": {"const": "apply_reviewed_beat_grid"},
+      "beat_unit": {"const": "notated"},
       "anchor_bar": {"type": "integer", "minimum": 1, "maximum": 1000000},
       "downbeat_source_samples": {"type": "array", "minItems": 1, "maxItems": 8192,
                                   "items": {"$ref": "#/$defs/tick"}},

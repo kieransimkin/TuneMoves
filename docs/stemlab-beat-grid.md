@@ -62,6 +62,23 @@ auditions and listen for phrasing before committing. TuneMoves neither infers
 nor changes meter. Applied review counts are historical if you edit the meter
 afterward.
 
+## Fit changing beat units
+
+When anchoring a reported downbeat to a bar, enable **Fit the score’s notated
+beat units instead of quarters** if the events correspond to the written beat
+units. For example, in a passage from 7/8 to 4/4, the selected events map to
+consecutive eighth notes in the 7/8 bar and quarter notes in 4/4. TuneMoves
+shows quarter-note BPM in the preview, and switches audition to meter clicks
+so you can check which interpretation fits.
+
+This option also allows a bar start between quarter notes if it is still on
+a MIDI tick. A beat falling between MIDI ticks is rejected rather than moved.
+Each authored meter change begins a new bar, so a short preceding beat may
+be truncated by the meter change. Implausible fitted quarter tempos still
+fail review. TuneMoves does not infer compound grouping: in 6/8, this mode
+fits written eighth notes, not dotted quarters. Use the manual mode or adjust
+the authored meter if that is not how the detector counted.
+
 ## CLI
 
 Use a project with an already sample-locked clip. Substitute the track and clip
@@ -75,7 +92,8 @@ tunemoves beat-grid-apply project.json rhythm.json --track TRACK --clip CLIP --c
 
 For reported-downbeat placement, pick an `event_index` from the candidate's
 `downbeat_anchors` and pass it as `--start-index`. Replace `--project-beat`
-with `--project-bar BAR` in both review and apply.
+with `--project-bar BAR` in both review and apply. Add `--notated-beats` to
+both commands for authored beat-unit fitting.
 
 Use the returned `preview_sha256` as `SHA`. A changed project, report, candidate
 or phase requires a new preview. Apply writes only a new project file.

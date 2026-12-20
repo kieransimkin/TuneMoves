@@ -42,10 +42,12 @@ class BeatGridDialog(QDialog):
         self.bar_mode = QCheckBox("Place a reported downbeat at a score bar")
         self.downbeat = QComboBox()
         self.bar = QSpinBox(minimum=1, maximum=MAX_BAR)
+        self.notated_beats = QCheckBox("Fit the score’s notated beat units instead of quarters")
         self.layout_form = layout
         layout.addRow(self.bar_mode)
         layout.addRow("Estimated downbeat", self.downbeat)
         layout.addRow("Score bar (1-based)", self.bar)
+        layout.addRow(self.notated_beats)
         self.meter_label = QLabel()
         layout.addRow("Score position", self.meter_label)
         self.summary = QLabel()
@@ -67,6 +69,7 @@ class BeatGridDialog(QDialog):
         self.bar_mode.toggled.connect(self.switch_anchor_mode)
         self.downbeat.currentIndexChanged.connect(self.refresh)
         self.bar.valueChanged.connect(self.refresh)
+        self.notated_beats.toggled.connect(self.change_beat_unit)
         self.select_candidate()
 
     def select_candidate(self):
@@ -97,6 +100,9 @@ class BeatGridDialog(QDialog):
         self.quarter.setEnabled(not active)
         self.layout_form.setRowVisible(self.downbeat, active)
         self.layout_form.setRowVisible(self.bar, active)
+        self.layout_form.setRowVisible(self.notated_beats, active)
+        if active and self.notated_beats.isChecked():
+            self.audition.meter_clicks.setChecked(True)
         if active and self.downbeat.currentData() is not None:
             samples = self.evidence.candidates[self.candidate.currentIndex()].samples
             seconds = self.clip.sample_anchor.seconds + Fraction(
@@ -104,6 +110,11 @@ class BeatGridDialog(QDialog):
             tick = self.project.tempo_map.tick_fraction(seconds)
             guess = self.meter.position(tick).bar
             self.bar.setValue(max(2 if seconds > 0 else 1, guess))
+        self.refresh()
+
+    def change_beat_unit(self, enabled):
+        if enabled and self.bar_mode.isChecked():
+            self.audition.meter_clicks.setChecked(True)
         self.refresh()
 
     def refresh(self):
@@ -121,7 +132,8 @@ class BeatGridDialog(QDialog):
             preview, self.command = preview_grid(self.project, self.track_id, self.clip_id, self.evidence,
                                                  self.candidate.currentIndex(), source_index,
                                                  None if active else self.quarter.value(), fingerprint=False,
-                                                 project_bar=self.bar.value() if active else None)
+                                                 project_bar=self.bar.value() if active else None,
+                                                 notated_beats=active and self.notated_beats.isChecked())
         except ValueError as error:
             self.summary.setText(str(error))
         else:
@@ -134,8 +146,9 @@ class BeatGridDialog(QDialog):
                                f'downbeats align; {downbeats["off_bar_estimates"]} off-bar, '
                                f'{downbeats["unmatched_estimates"]} unmatched, '
                                f'{downbeats["authored_bar_starts_without_match"]} bar starts without a match.')
+            unit = "notated beats" if preview.get("beat_unit") == "notated" else "beats"
             self.summary.setText(
-                f'{preview["beats"]} beats from {preview["first_project_seconds"]:.3f} s to '
+                f'{preview["beats"]} {unit} from {preview["first_project_seconds"]:.3f} s to '
                 f'{preview["last_project_seconds"]:.3f} s, {preview["minimum_bpm"]:g} to '
                 f'{preview["maximum_bpm"]:g} BPM.{lead_text} After the last event, the last tempo holds.{review_text}'
             )

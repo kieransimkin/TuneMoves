@@ -21,7 +21,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   clicks over the same source samples. Authored time signatures can be edited
   as one transaction and are reflected in the review's bar readout and optional
   metric click. A source-bound downbeat estimate can be mapped to an authored
-  bar after review; TuneMoves does not infer or alter meter from audio.
+  bar after review. Beat fitting can follow authored note units across meter
+  changes; TuneMoves does not infer or alter meter from audio.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.

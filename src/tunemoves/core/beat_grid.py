@@ -1,4 +1,4 @@
-"""Fit an explicitly selected quarter-note grid against a stationary audio clip."""
+"""Fit an explicitly selected beat grid against a stationary audio clip."""
 from fractions import Fraction
 import re
 
@@ -18,11 +18,10 @@ def locked_clip(project, track_id, clip_id):
     return clip, audio_assets(project)[clip.asset_id]
 
 
-def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project_beat):
+def _source_times(project, track_id, clip_id, source_sha256, source_samples):
     clip, asset = locked_clip(project, track_id, clip_id)
     if source_sha256 != asset.sha256:
         raise ValueError("Beat grid source does not match the selected WAV.")
-    require_int(project_beat, "project quarter index", 0, 1_000_000)
     if not isinstance(source_samples, list) or not 3 <= len(source_samples) <= MAX_EVENTS:
         raise ValueError(f"Select between 3 and {MAX_EVENTS} beat events within the trimmed clip.")
     for sample in source_samples:
@@ -30,8 +29,13 @@ def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project
     if any(a >= b for a, b in zip(source_samples, source_samples[1:])):
         raise ValueError("Candidate events must be strictly increasing on the WAV sample clock.")
 
-    times = [(clip.sample_anchor.seconds + Fraction(sample - clip.source_start, asset.sample_rate))
-             * 1_000_000 for sample in source_samples]
+    return [(clip.sample_anchor.seconds + Fraction(sample - clip.source_start, asset.sample_rate))
+            * 1_000_000 for sample in source_samples]
+
+
+def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project_beat):
+    require_int(project_beat, "project quarter index", 0, 1_000_000)
+    times = _source_times(project, track_id, clip_id, source_sha256, source_samples)
     ppq = project.ticks_per_beat
     changes = []
     if project_beat:
@@ -69,6 +73,94 @@ def plan_grid(project, track_id, clip_id, source_sha256, source_samples, project
     }
 
 
+def plan_notated_grid(project, track_id, clip_id, source_sha256, source_samples, bar):
+    """Fit consecutive report events to authored beat starts, in MIDI clock units."""
+    from itertools import islice
+
+    from .downbeats import MAX_BAR
+    from .meter import MeterMap
+
+    require_int(bar, "score bar", 1, MAX_BAR)
+    times = _source_times(project, track_id, clip_id, source_sha256, source_samples)
+    ppq = project.ticks_per_beat
+    meter = MeterMap(project.meter_changes, ppq)
+    start = meter.bar_start(bar)
+    # A notated beat is never wider than four quarters. The list stays
+    # bounded even for dense meter changes or very long projects.
+    entries = islice(meter.beats(start, start + (4 * len(times) + 1) * ppq), len(times))
+    ticks = []
+    for tick, _ in entries:
+        if tick.denominator != 1:
+            raise ValueError("An authored beat falls between MIDI ticks at this project resolution.")
+        ticks.append(int(tick))
+    if len(ticks) != len(times):
+        raise ValueError("Could not resolve the complete authored beat sequence.")
+
+    units = [time * ppq for time in times]
+    actual = round(units[0])
+    prefix_bpm = None
+    changes = []
+    if ticks[0]:
+        prefix, remainder = divmod(actual, ticks[0])
+        if not MIN_INTERVAL <= prefix <= prefix + bool(remainder) <= MAX_INTERVAL:
+            raise ValueError("This phase would give the lead-in a quarter-note tempo outside 20-360 BPM.")
+        changes.append(TempoChange(0, prefix))
+        if remainder:
+            changes.append(TempoChange(ticks[0] - remainder, prefix + 1))
+        prefix_bpm = round(60_000_000 * ticks[0] / actual, 3)
+    elif units[0] != 0:
+        raise ValueError("The first score bar at tick zero must match project time zero.")
+
+    residual = abs(actual - units[0])
+    intervals = []
+    for first, last, target in zip(ticks, ticks[1:], units[1:]):
+        span = last - first
+        tempo = round((target - actual) / span)
+        if not MIN_INTERVAL <= tempo <= MAX_INTERVAL:
+            raise ValueError("A fitted quarter-note tempo is outside 20-360 BPM. "
+                             "Check the authored beat unit and candidate spacing.")
+        if not changes or changes[-1].microseconds_per_beat != tempo:
+            changes.append(TempoChange(first, tempo))
+        intervals.append(tempo)
+        actual += span * tempo
+        residual = max(residual, abs(actual - target))
+    return changes, {
+        "beat_unit": "notated",
+        "first_project_tick": ticks[0],
+        "last_project_tick": ticks[-1],
+        "beats": len(times),
+        "first_project_seconds": float(times[0] / 1_000_000),
+        "last_project_seconds": float(times[-1] / 1_000_000),
+        "minimum_bpm": round(60_000_000 / max(intervals), 3),
+        "maximum_bpm": round(60_000_000 / min(intervals), 3),
+        "lead_in_bpm": prefix_bpm,
+        "max_timing_error_us": round(float(residual / ppq), 3),
+    }, ticks
+
+
+def plan_review(project, command):
+    from .downbeats import review_downbeats
+
+    if ("anchor_bar" in command) != ("downbeat_source_samples" in command):
+        raise ValueError("A reviewed downbeat requires both a score bar and source estimates.")
+    args = (project, command["track_id"], command["clip_id"],
+            command["source_sha256"], command["source_samples"])
+    notated = "beat_unit" in command
+    if notated:
+        if command["beat_unit"] != "notated" or "anchor_bar" not in command or "project_beat" in command:
+            raise ValueError("Notated beat fitting requires a score bar instead of a quarter index.")
+        changes, summary, ticks = plan_notated_grid(*args, command["anchor_bar"])
+    else:
+        changes, summary = plan_grid(*args, command["project_beat"])
+        ticks = None
+    if "anchor_bar" in command:
+        clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
+        summary["downbeat_review"] = review_downbeats(
+            project, clip, asset, command["source_samples"], command.get("project_beat"),
+            command["anchor_bar"], command["downbeat_source_samples"], ticks=ticks)
+    return changes, summary
+
+
 def apply_grid(project, command):
     report = command["report_sha256"]
     detector = command["detector"]
@@ -76,17 +168,7 @@ def apply_grid(project, command):
         raise ValueError("Invalid StemLab report digest.")
     if not isinstance(detector, str) or not detector.strip() or len(detector) > 256:
         raise ValueError("Invalid beat detector label.")
-    changes, summary = plan_grid(project, command["track_id"], command["clip_id"],
-                                 command["source_sha256"], command["source_samples"],
-                                 command["project_beat"])
-    if ("anchor_bar" in command) != ("downbeat_source_samples" in command):
-        raise ValueError("A reviewed downbeat requires both a score bar and source estimates.")
-    if "anchor_bar" in command:
-        from .downbeats import review_downbeats
-        clip, asset = locked_clip(project, command["track_id"], command["clip_id"])
-        summary["downbeat_review"] = review_downbeats(
-            project, clip, asset, command["source_samples"], command["project_beat"],
-            command["anchor_bar"], command["downbeat_source_samples"])
+    changes, summary = plan_review(project, command)
     project.tempo_changes = changes
     project.metadata["reviewed_beat_grid"] = {
         "origin": "StemLab estimated grid reviewed by user",
@@ -96,6 +178,6 @@ def apply_grid(project, command):
         "track_id": command["track_id"],
         "clip_id": command["clip_id"],
         "first_source_sample": command["source_samples"][0],
-        "project_quarter_index": command["project_beat"],
+        **({"project_quarter_index": command["project_beat"]} if "project_beat" in command else {}),
         **summary,
     }

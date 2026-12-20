@@ -7,7 +7,7 @@ import math
 import sys
 import wave
 
-from .beat_grid import locked_clip, plan_grid
+from .beat_grid import locked_clip, plan_review
 from .meter import MeterMap
 from .timing import TempoMap, require_int
 from .wave_source import open_source
@@ -80,8 +80,7 @@ def render_audition(project, track_id, clip_id, event_sample, mode, command=None
             if (not command or command.get("track_id") != track_id or command.get("clip_id") != clip_id
                     or not command.get("source_samples") or command["source_samples"][0] != event_sample):
                 raise ValueError("Review a valid proposal for this clip and event first.")
-            changes, _ = plan_grid(project, track_id, clip_id, command["source_sha256"],
-                                   command["source_samples"], command["project_beat"])
+            changes, _ = plan_review(project, command)
             tempo = TempoMap(changes, project.ticks_per_beat)
         if meter_clicks:
             meter = MeterMap(project.meter_changes, project.ticks_per_beat)
