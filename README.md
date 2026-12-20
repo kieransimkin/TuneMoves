@@ -166,6 +166,8 @@ model-generated JSON before applying them as one undoable edit.
 Live software monitoring and latency-compensated overdubbing are separate.
 [Add offline track and bus inserts](docs/mixer-inserts.md) for filtering, gain
 and delay without changing source media.
+[Create parallel sends](docs/mixer-sends.md) from several tracks into a
+shared return bus.
 [Name arrangement sections](docs/sections.md), loop them against a current
 project render, or export an exact stereo WAV range.
 [Freeze an instrument track](docs/track-freeze.md) to reuse its rendered PCM

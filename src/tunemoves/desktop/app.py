@@ -157,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             render.addSeparator()
             self.menu_action(render, "&Stereo mixer…", "", self.open_stereo_mixer)
             self.menu_action(render, "Track / bus &inserts...", "", self.edit_inserts)
+            self.menu_action(render, "Track &sends...", "", self.edit_sends)
             self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
             self.spatial_preview_action = self.menu_action(
                 render, "Render spatial stereo &preview", "", self.render_spatial_preview
@@ -436,6 +437,33 @@ def main(argv: list[str] | None = None) -> int:
                 return self.edit(command, revision)
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
+
+        def edit_sends(self):
+            from tunemoves.core.mix_routing import StereoStrip, mix_buses
+            from tunemoves.desktop.sends import SendsDialog
+
+            project, identity = self.controller.project, self.active_identity()
+            buses = mix_buses(project)
+            if not buses:
+                self.status("Create a return bus in Audio > Stereo mixer first.")
+                return
+            track = self.choose_track()
+            if track is None:
+                return
+            strip = StereoStrip.from_track(track)
+            if not any(bus_id != strip.bus_id for bus_id in buses):
+                self.status("Create a second bus: a send must differ from the track's main output bus.")
+                return
+            dialog = SendsDialog(self, track, strip, buses)
+            if dialog.exec() and dialog.result_items is not None:
+                if identity != self.active_identity():
+                    self.status("The score changed. Reopen the send editor before applying.", ok=False)
+                    return
+                if dialog.result_items != [item.to_dict() for item in strip.sends]:
+                    command = {"type": "set_track_strip", "track_id": track.id,
+                               "strip": {**strip.to_dict(), "sends": dialog.result_items}}
+                    if self.edit(command, project.revision):
+                        self.status("Auxiliary sends updated. Render for playback to hear them.")
 
         def edit_inserts(self):
             from tunemoves.core.mix_routing import StereoStrip, mix_buses

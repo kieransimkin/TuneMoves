@@ -398,7 +398,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
     routed = any(strip.active for strip in strips.values())
     if routed and spatial_format is not None:
-        raise ValueError("Stereo mixer routing, balance, gain automation and inserts require ordinary stereo WAV. "
+        raise ValueError("Stereo mixer routing, balance, gain automation and inserts require ordinary stereo WAV (including sends). "
                          "Clear the stereo strips before using the spatial renderer.")
     any_solo = any(mix.solo for mix in mixes)
     selected = []
@@ -407,8 +407,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     skipped = []
     protect_audio_source(project, destination)
     for track, mix in zip(project.tracks, mixes, strict=True):
-        bus_id = strips[track.id].bus_id
-        if bus_id is not None and buses[bus_id].mute:
+        strip = strips[track.id]
+        bus_id = strip.bus_id
+        if (bus_id is not None and buses[bus_id].mute
+                and not any(send.enabled and not buses[send.bus_id].mute for send in strip.sends)):
             skipped.append({"track_id": track.id, "reason": "muted bus", "bus_id": bus_id})
             continue
         if CLIPS in track.metadata:
@@ -521,6 +523,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                         {"buses": [bus.to_dict() for bus in buses.values()],
                          "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
                          "automation_interpolation": "linear amplitude in output samples",
+                         **({"send_taps": "after track inserts; pre or post track fader and balance"}
+                            if any(strip.sends for strip in strips.values()) else {}),
                          **({"insert_order": "track pre-fader, then bus pre-fader; dry instrument caches"}
                             if any(strip.inserts for strip in strips.values())
                             or any(bus.inserts for bus in buses.values()) else {})} if routed else None,

@@ -54,9 +54,15 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
     instrument_items = {r.track_id: r for r in receipts}
     active = set(clip_items) | set(instrument_items)
     source_tracks = [track.id for track in project.tracks if track.id in active]
-    bus_ids = dict.fromkeys(strips[track_id].bus_id for track_id in source_tracks)
-    bus_curves = {bid: GainCurve(buses[bid].keyframes, clock, rate, buses[bid].gain_db)
-                  for bid in bus_ids if bid is not None}
+    active_sends = {
+        tid: [(send, GainCurve(send.keyframes, clock, rate, send.gain_db)) for send in strips[tid].sends
+              if send.enabled and not buses[send.bus_id].mute]
+        for tid in source_tracks
+    }
+    bus_ids = dict.fromkeys(strips[tid].bus_id for tid in source_tracks
+                            if strips[tid].bus_id is not None and not buses[strips[tid].bus_id].mute)
+    bus_ids.update(dict.fromkeys(send.bus_id for rows in active_sends.values() for send, _ in rows))
+    bus_curves = {bid: GainCurve(buses[bid].keyframes, clock, rate, buses[bid].gain_db) for bid in bus_ids}
     strip_curves = {
         track_id: GainCurve(strips[track_id].keyframes, clock, rate,
                            instrument_items[track_id].gain_db if track_id in instrument_items
@@ -102,9 +108,17 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                     chain.apply(data)
                 strip = strips[tid]
                 balance = strip.balance
-                target = master if strip.bus_id is None else group[strip.bus_id]
-                _add(target, data, strip_curves[tid].block(start, count),
-                     1 - max(0, balance), 1 + min(0, balance))
+                left, right = 1 - max(0, balance), 1 + min(0, balance)
+                target = master if strip.bus_id is None else group.get(strip.bus_id)
+                if target is not None:
+                    _add(target, data, strip_curves[tid].block(start, count), left, right)
+                post = None
+                for send, curve in active_sends[tid]:
+                    if send.tap == "post" and post is None:
+                        post = array("d", [0.0]) * (2 * count)
+                        _add(post, data, strip_curves[tid].block(start, count), left, right)
+                    signal = post if send.tap == "post" else data
+                    _add(group[send.bus_id], signal, curve.block(start, count))
             for bid, data in group.items():
                 bus_fx[bid].apply(data)
                 _add(master, data, bus_curves[bid].block(start, count))

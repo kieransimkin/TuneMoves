@@ -13,6 +13,8 @@ BUSES = "mix_buses"
 STRIP = "stereo_strip"
 MAX_BUSES = 32
 MAX_POINTS = 4096
+MAX_SENDS = 8
+MAX_PROJECT_SENDS = 256
 
 
 def _keys(data, allowed, required=()):
@@ -52,20 +54,58 @@ def _points(items):
 
 
 @dataclass(frozen=True)
+class AuxSend:
+    bus_id: str
+    gain_db: float
+    tap: str = "post"
+    enabled: bool = True
+    keyframes: tuple[GainPoint, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data):
+        _keys(data, {"bus_id", "gain_db", "tap", "enabled", "keyframes"}, {"bus_id", "gain_db"})
+        _validate_id(data["bus_id"], "send bus ID")
+        tap = data.get("tap", "post")
+        if tap not in ("pre", "post"):
+            raise ValueError("Send tap must be pre or post.")
+        enabled = data.get("enabled", True)
+        if type(enabled) is not bool:
+            raise ValueError("Send enabled must be true or false.")
+        return cls(data["bus_id"], number(data["gain_db"], "send gain dB", -96, 12),
+                   tap, enabled, _points(data.get("keyframes", [])))
+
+    def to_dict(self):
+        return {"bus_id": self.bus_id, "gain_db": self.gain_db, "tap": self.tap,
+                "enabled": self.enabled, "keyframes": [asdict(point) for point in self.keyframes]}
+
+
+def _sends(items, main_bus):
+    if not isinstance(items, list) or len(items) > MAX_SENDS:
+        raise ValueError("Use at most eight auxiliary sends on a track.")
+    sends = tuple(AuxSend.from_dict(item) for item in items)
+    targets = {item.bus_id for item in sends}
+    if len(targets) != len(sends) or main_bus in targets:
+        raise ValueError("Send destinations must be unique and different from the track's main output bus.")
+    return sends
+
+
+@dataclass(frozen=True)
 class StereoStrip:
     bus_id: str | None = None
     balance: float = 0
     keyframes: tuple[GainPoint, ...] = ()
     inserts: tuple[Insert, ...] = ()
+    sends: tuple[AuxSend, ...] = ()
 
     @classmethod
     def from_dict(cls, data):
-        _keys(data, {"bus_id", "balance", "keyframes", "inserts"})
+        _keys(data, {"bus_id", "balance", "keyframes", "inserts", "sends"})
         bus = data.get("bus_id")
         if bus is not None:
             _validate_id(bus, "output bus ID")
         return cls(bus, number(data.get("balance", 0), "stereo balance", -1, 1),
-                   _points(data.get("keyframes", [])), insert_chain(data.get("inserts", [])))
+                   _points(data.get("keyframes", [])), insert_chain(data.get("inserts", [])),
+                   _sends(data.get("sends", []), bus))
 
     @classmethod
     def from_track(cls, track):
@@ -74,12 +114,13 @@ class StereoStrip:
     def to_dict(self):
         return {"bus_id": self.bus_id, "balance": self.balance,
                 "keyframes": [asdict(p) for p in self.keyframes],
-                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {})}
+                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {}),
+                **({"sends": [item.to_dict() for item in self.sends]} if self.sends else {})}
 
     @property
     def active(self):
         return (self.bus_id is not None or self.balance != 0 or bool(self.keyframes)
-                or any(item.enabled for item in self.inserts))
+                or any(item.enabled for item in self.inserts) or any(item.enabled for item in self.sends))
 
 
 @dataclass(frozen=True)
@@ -122,11 +163,17 @@ def mix_buses(project):
 def validate_routing(project):
     buses = mix_buses(project)
     chains = [bus.inserts for bus in buses.values()]
+    send_count = 0
     for track in project.tracks:
         strip = StereoStrip.from_track(track)
         if strip.bus_id is not None and strip.bus_id not in buses:
             raise ValueError(f"Track {track.name!r} routes to an unknown mix bus.")
+        if any(item.bus_id not in buses for item in strip.sends):
+            raise ValueError(f"Track {track.name!r} sends to an unknown mix bus.")
         chains.append(strip.inserts)
+        send_count += len(strip.sends)
+    if send_count > MAX_PROJECT_SENDS:
+        raise ValueError("Use at most 256 auxiliary sends in a project.")
     validate_insert_budget(chains)
 
 
@@ -148,8 +195,11 @@ def apply_bus(project, command):
         if not isinstance(bus_id, str) or bus_id not in buses:
             raise ValueError("Unknown mix bus.")
         if kind == "remove_mix_bus":
-            if any(StereoStrip.from_track(track).bus_id == bus_id for track in project.tracks):
+            strips = [StereoStrip.from_track(track) for track in project.tracks]
+            if any(strip.bus_id == bus_id for strip in strips):
                 raise ValueError("Route the bus's tracks elsewhere before removing it.")
+            if any(send.bus_id == bus_id for strip in strips for send in strip.sends):
+                raise ValueError("Remove the bus's auxiliary sends before deleting it.")
             del buses[bus_id]
         else:
             changes = command["changes"]

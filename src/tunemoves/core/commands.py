@@ -422,12 +422,15 @@ def _execute(project: Project, command: dict) -> None:
         _shape(command, {"type", "track_id", "strip"}, {"levels"})
         track = _track(project, command["track_id"])
         settings = command["strip"]
-        if isinstance(settings, dict) and "inserts" not in settings:
-            existing = StereoStrip.from_track(track).inserts
-            if existing:
-                settings = {**settings, "inserts": [item.to_dict() for item in existing]}
+        if isinstance(settings, dict):
+            existing = StereoStrip.from_track(track)
+            settings = dict(settings)
+            for field in ("inserts", "sends"):
+                items = getattr(existing, field)
+                if items and field not in settings:
+                    settings[field] = [item.to_dict() for item in items]
         strip = StereoStrip.from_dict(settings)
-        if strip.active or strip.inserts:
+        if strip.active or strip.inserts or strip.sends:
             track.metadata[STRIP] = strip.to_dict()
         else:
             track.metadata.pop(STRIP, None)
