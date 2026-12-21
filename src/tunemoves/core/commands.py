@@ -351,6 +351,22 @@ def _execute(project: Project, command: dict) -> None:
             _track(project, command["track_id"]).metadata["recorded_audio"] = {
                 "sample_rate": asset.sample_rate, "channels": asset.channels, "frames": asset.frames,
             }
+    elif kind == "build_take_comp":
+        from .arrangement import apply_arrangement
+        from .take_comp import DEFAULT_EDGE_MS, plan_comp
+
+        _shape(command, {"type", "track_id", "name", "picks"}, {"edge_ms"})
+        if any(track.id == command["track_id"] for track in project.tracks):
+            raise CommandError("Choose a new track for the comp.")
+        placements = plan_comp(project, command["picks"], command.get("edge_ms", DEFAULT_EDGE_MS))
+        _execute(project, {"type": "add_audio_track", "name": command["name"], "track_id": command["track_id"]})
+        for candidate, clip in placements:
+            apply_arrangement(project, {"type": "add_audio_clip", "track_id": command["track_id"],
+                                        "clip": clip.to_dict()})
+        _track(project, command["track_id"]).metadata["take_comp"] = [
+            {**candidate.pick(), "comp_clip_id": clip.id, "source_sha256": candidate.asset.sha256}
+            for candidate, clip in placements
+        ]
     elif kind in {"freeze_track", "thaw_track", "relink_frozen"}:
         from .freeze import FROZEN, FrozenTrack, eligible, performance_signature
 

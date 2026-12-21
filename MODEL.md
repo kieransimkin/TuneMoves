@@ -55,6 +55,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   Optional headphone-only foldback mixes live input with the backing without
   altering the saved take. A section punch captures pre-roll and tail but
   non-destructively trims the inserted clip to the reviewed section window.
+  Recorded-take comping assembles dry slices from named sections into a
+  separate sample-locked track, referencing the original media.
   Real-device clock lock and qualification remain open.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline

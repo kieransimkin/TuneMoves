@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Recorded-take comping
+
+- Resolve picks against the current section and take boundaries. Snapshot
+  dry clip trims and source identity, not source routing or automation.
+  One transaction creates a separate sample-locked track.
+
 ## 2026-12-21 - Section punch recording
 
 - Use exact authored section times, lead-in limited by project zero, and a

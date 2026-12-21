@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - recorded-take comping
+
+- Audition dry recorded slices by section and assemble a sample-locked comp
+  track with short edge fades, without copying WAVs or changing the takes.
+
 ## Unreleased - section punch recording
 
 - Record through a named section with pre-roll and a short tail, then insert

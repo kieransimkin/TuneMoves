@@ -74,6 +74,23 @@ that clip, and TuneMoves never deletes those samples from the WAV. Deselect
 the trim to insert the longer capture instead. Punch inserts a new take; it
 does not replace or mute material already in the section.
 
+### Build a comp from recorded takes
+
+Use **Audio → Build take comp** after recording alternate takes and
+defining arrangement sections. Select one take per section, or skip the
+section. Only recorded clips that cover a section appear, apart from
+sub-sample edge rounding. **Audition** plays up to six seconds of the
+selected dry slice while you compare choices.
+
+**Create comp track** lays the chosen slices out as sample-locked clips on
+one new track. It references the existing WAVs, retains clip gain, and adds
+short adjustable edge fades. It does not copy the source track's mixer
+routing, effects, automation, or existing fades. Mute the alternate tracks
+or solo the comp in the mixer so the original takes do not double it.
+One Undo removes the comp track without touching the original takes.
+If you change the sections or source placement later, the comp does not
+silently rebuild itself.
+
 ### Hear your input while recording
 
 With stereo backing enabled, select headphones and turn on **Monitor live

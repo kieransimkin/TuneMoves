@@ -144,7 +144,9 @@ while capturing input. An explicit direct-loopback test can measure a repeatable
 delay correction for the current audio route without recording a test file.
 Optional software headphone monitoring shares the backing output and never
 enters the saved WAV. Section punch with pre-roll and post-roll inserts only
-the reviewed window while retaining the complete take.
+the reviewed window while retaining the complete take. Recorded-take
+comping chooses one covering take per section and creates an independent
+sample-locked track in a single undoable edit.
 It also sends outgoing MIDI Clock for a single pass, with Start/Continue/Stop and exact
 song-position starts over the score's tempo map. Incoming sync, clocked loops,
 clock-locked audio/device synchronization and sustained

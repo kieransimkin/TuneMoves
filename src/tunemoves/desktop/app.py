@@ -195,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(render, "Record audio &take…", "", self.record_audio)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
+            self.menu_action(render, "Build take &comp...", "", self.build_take_comp)
             self.stemlab_runtime = None
             self.last_stemlab = None
             self.last_beat_analysis = None
@@ -875,6 +876,18 @@ def main(argv: list[str] | None = None) -> int:
                     self.fail("The score changed. The WAV was saved but not inserted.")
                     return
                 self.edit(dialog.command, expected_revision=project.revision)
+
+        def build_take_comp(self):
+            from tunemoves.desktop.take_comp import TakeCompDialog
+
+            identity = self.active_identity()
+            dialog = TakeCompDialog(self, self.controller.project)
+            if dialog.exec() and dialog.command is not None:
+                if identity != self.active_identity():
+                    self.fail("The score changed. Review take choices again.")
+                    return
+                if self.edit(dialog.command, expected_revision=identity[1]):
+                    self.status("Comp track created. Solo it to audition; original takes are unchanged.")
 
         def record_midi(self):
             from tunemoves.desktop.midi_record import MidiRecordDialog
