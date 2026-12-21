@@ -124,8 +124,9 @@ and does not qualify device drivers or native instruments by itself.
    into a clear destination without rewriting WAVs. [Preview and clear section
    contents](arrangement.md#clear-a-section-across-tracks) without deleting
    sources. [Inspect authored mix automation](mix-automation.md#inspect-curves-on-the-timeline)
-   on the shared timeline's read-only curve lane. Ripple editing, controller
-   transfer and direct timeline curve editing remain open.
+   on the shared timeline's read-only curve lane, or open the selected point
+   in the native editor for a guarded undoable update. Ripple editing,
+   controller transfer and direct timeline point gestures remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.

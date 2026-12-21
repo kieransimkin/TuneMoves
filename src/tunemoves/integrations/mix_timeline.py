@@ -6,6 +6,19 @@ MAX_TOTAL_POINTS = 16_384
 MAX_SECONDS = 604_800
 
 
+def mix_curve_id(scope, parameter, track_id=None, bus_id=None):
+    """Use the same route identity in the timeline DTO and in the native target selector."""
+    if scope == "master":
+        return f"master:{parameter}"
+    if scope == "track":
+        return f"track:{track_id}:{parameter}"
+    if scope == "bus":
+        return f"bus:{bus_id}:{parameter}"
+    if scope == "send":
+        return f"send:{track_id}:{bus_id}:{parameter}"
+    raise ValueError("Unknown mix automation scope.")
+
+
 def mix_automation_snapshot(project, clock):
     buses = mix_buses(project)
     rate = project.sample_rate
@@ -29,21 +42,21 @@ def mix_automation_snapshot(project, clock):
                        "initial": initial, "points": values, "disabled": disabled})
         total_points += len(values)
 
-    add("master:gain", "Master · Gain offset", "gain", 0, master_gain_points(project))
+    add(mix_curve_id("master", "gain"), "Master · Gain offset", "gain", 0, master_gain_points(project))
     for bus in buses.values():
         title = f"Bus · {bus.name}"
-        add(f"bus:{bus.id}:gain", f"{title} · Gain offset", "gain", 0, bus.keyframes, disabled=bus.mute)
-        add(f"bus:{bus.id}:balance", f"{title} · Balance", "balance", bus.balance,
+        add(mix_curve_id("bus", "gain", bus_id=bus.id), f"{title} · Gain offset", "gain", 0, bus.keyframes, disabled=bus.mute)
+        add(mix_curve_id("bus", "balance", bus_id=bus.id), f"{title} · Balance", "balance", bus.balance,
             bus.balance_keyframes, disabled=bus.mute)
     for index, track in enumerate(project.tracks, 1):
         strip = StereoStrip.from_track(track)
         title = f"Track {index} · {(track.name or 'Untitled track')[:240]}"
         muted = bool(track.metadata.get("mixer", {}).get("mute", False))
-        add(f"track:{track.id}:gain", f"{title} · Gain offset", "gain", 0, strip.keyframes, disabled=muted)
-        add(f"track:{track.id}:balance", f"{title} · Balance", "balance", strip.balance,
+        add(mix_curve_id("track", "gain", track_id=track.id), f"{title} · Gain offset", "gain", 0, strip.keyframes, disabled=muted)
+        add(mix_curve_id("track", "balance", track_id=track.id), f"{title} · Balance", "balance", strip.balance,
             strip.balance_keyframes, disabled=muted)
         for send in strip.sends:
             bus = buses[send.bus_id]
-            add(f"send:{track.id}:{bus.id}:gain", f"{title} → {bus.name} · Send gain offset", "gain", 0,
+            add(mix_curve_id("send", "gain", track.id, bus.id), f"{title} → {bus.name} · Send gain offset", "gain", 0,
                 send.keyframes, disabled=muted or bus.mute or not send.enabled)
     return {"curves": curves, "omitted": omitted}

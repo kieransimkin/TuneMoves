@@ -40,7 +40,8 @@ In the desktop app, an editable project snapshot enables:
 - Tempo points at an explicit quarter-note beat, plus gain/mute/solo per track.
 - Local audition and playback of a native offline render aligned to project zero.
 - Read-only authored mix automation curves on the shared timeline, with a
-  keyboard-operated authored point navigator. The native mix editor owns writes.
+  keyboard-operated authored point navigator. Native sessions can open the
+  selected curve and exact tick in the native editor, which owns writes.
 
 The desktop menus own project open/save, MIDI import/export, instrument selection,
 rendering and audio export. Audio playback here auditions a rendered or selected
@@ -64,8 +65,11 @@ emits `tunemoves-native-ready`. UI requests use:
 Only one command is in flight. UTF-8 payloads are checked against the native
 128 KiB limit before a request becomes pending. Editing requires the current
 native session ID, which changes when a project is replaced or reopened. The native core validates project/session/revision and
-command fields. Accepted actions yield a new monotonic revision and fresh
-revision-scoped note IDs; the UI clears the old selection. UI preview coordinates
+command fields. Validated edits yield a new monotonic revision and fresh
+revision-scoped note IDs; the UI clears the old note selection. The
+desktop-only `open_mix_automation` action validates the current curve and
+authored tick before opening the native dialog; the action itself does not
+write the project or advance the revision. UI preview coordinates
 are converted through the MIDI tempo map. Moving a note preserves its tick
 duration across tempo boundaries; resizing changes the selected tick edge.
 

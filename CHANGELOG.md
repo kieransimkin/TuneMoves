@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - open a timeline automation point in the native editor
+
+- Open the selected automation curve and exact authored tick from the shared
+  timeline in the native editor. Reject stale project, session, or point
+  references. Opening or canceling is read-only; Apply refreshes the lane
+  from one undoable project edit.
+
 ## Unreleased - shared timeline automation preview
 
 - Inspect authored track, bus, send and master mix automation in a read-only

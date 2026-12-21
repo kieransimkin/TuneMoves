@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import type { MixAutomationCurve } from "./automation";
 
-export function MixAutomationControls({ curves, omitted, curve, select, sampleRate, duration }: {
+export function MixAutomationControls({ curves, omitted, curve, select, sampleRate, duration, editPoint, editEnabled }: {
   curves: MixAutomationCurve[];
   omitted: number;
   curve?: MixAutomationCurve;
   select: (id: string) => void;
   sampleRate: number;
   duration: number;
+  editPoint?: (curveId: string, tick: number) => void;
+  editEnabled?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [curve?.id]);
@@ -36,13 +38,15 @@ export function MixAutomationControls({ curves, omitted, curve, select, sampleRa
         }}>
         <button type="button" onClick={() => jump(position - 1)} disabled={position === 0}>Previous point</button>
         <button type="button" onClick={() => jump(position + 1)} disabled={position === count - 1}>Next point</button>
+        {editPoint && <button type="button" disabled={!editEnabled}
+          onClick={() => editPoint(curve.id, point.tick)}>Edit selected point…</button>}
         <output aria-live="polite">Point {position + 1} of {count} · tick {point.tick} · {(point.sample / sampleRate).toFixed(3)} s · {reported}</output>
       </div>
       <p className="panel-help">Read-only, on the project sample clock. {curve.parameter === "gain"
         ? "The curve shows relative linear amplitude; point values are authored dB offsets."
         : "The curve shows stereo balance (left to right)."} {curve.disabled && "This route is muted or disabled. "}
         {point.sample / sampleRate > duration && "This point lies beyond the loaded audio. "}
-        Edit points in the desktop Mix automation editor.</p>
+        {editPoint ? "Open the native editor to edit this point." : "Open the project in TuneMoves to edit points."}</p>
     </div>}
   </section>;
 }

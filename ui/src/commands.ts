@@ -20,7 +20,8 @@ export type ProjectCommand =
   | { type: "move_audio_clip"; track_id: string; clip_id: string; target_track_id: string;
       start_tick?: number; sample_anchor?: SampleAnchor | null }
   | { type: "remove_audio_clip"; track_id: string; clip_id: string }
-  | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean };
+  | { type: "set_mixer"; track_id: string; gain_db?: number; mute?: boolean; solo?: boolean }
+  | { type: "open_mix_automation"; curve_id: string; tick: number };
 export interface CommandEnvelope { request_id: string; project_id: string; session_id: string; expected_revision: number; command: ProjectCommand }
 export function commandPayload(envelope: CommandEnvelope): string {
   if (!envelope.session_id) throw new Error("Editing requires the current native project session.");

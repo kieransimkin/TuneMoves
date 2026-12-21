@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
 
         def receive_command(self, raw):
             before = self.controller.session.revision
-            result = self.controller.dispatch(raw)
+            result = self.controller.dispatch(raw, automation_editor=self.open_mix_automation)
             if self.controller.session.revision != before:
                 self.last_render = None
                 self.interceptor.audio_paths = frozenset()
@@ -619,17 +619,29 @@ def main(argv: list[str] | None = None) -> int:
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
 
-        def open_mix_automation(self):
+        def open_mix_automation(self, curve_id=None, tick=None):
             from tunemoves.desktop.mix_automation import MixAutomationDialog
 
+            if getattr(self, "_automation_editor_open", False):
+                raise ValueError("The mix automation editor is already open.")
             generation = self.controller.generation
 
             def apply(command, revision):
                 if generation != self.controller.generation:
                     raise ValueError("The project changed. Close and reopen the automation editor.")
+                if revision != self.controller.session.revision:
+                    raise ValueError("The score changed. Discard the draft to reload the current curve.")
                 return self.edit(command, revision)
 
-            MixAutomationDialog(self, lambda: self.controller.project, apply).exec()
+            self._automation_editor_open = True
+            try:
+                if curve_id is None:
+                    MixAutomationDialog(self, lambda: self.controller.project, apply).exec()
+                else:
+                    MixAutomationDialog(self, lambda: self.controller.project, apply,
+                                        curve_id=curve_id, tick=tick).exec()
+            finally:
+                self._automation_editor_open = False
 
         def edit_sends(self):
             from tunemoves.core.mix_routing import StereoStrip, mix_buses

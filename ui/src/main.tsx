@@ -236,7 +236,9 @@ function App() {
       <section className="timeline-card" aria-label="Musical timeline">
         <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
         <MixAutomationControls curves={project.automation.curves} omitted={project.automation.omitted}
-          curve={automationCurve} select={setAutomationId} sampleRate={projectRate} duration={axis} />
+          curve={automationCurve} select={setAutomationId} sampleRate={projectRate} duration={axis}
+          editEnabled={enabled} editPoint={native && project.editing.enabled && project.session_id
+            ? (curveId, tick) => send({type: "open_mix_automation", curve_id: curveId, tick}) : undefined} />
         <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength} loops={sectionLoops}
           onDurationChange={seconds => { if (audio) setMediaLength({ url: audio.url, seconds }); }} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}

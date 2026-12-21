@@ -11,12 +11,13 @@ from PySide6.QtWidgets import (
 
 from tunemoves.core.mix_routing import MAX_POINTS, StereoStrip, master_gain_points, mix_buses
 from tunemoves.core.sections import sections
+from tunemoves.integrations.mix_timeline import mix_curve_id
 
 
 class MixAutomationDialog(QDialog):
     """One draft and one revision-guarded commit per curve."""
 
-    def __init__(self, parent, current_project, edit):
+    def __init__(self, parent, current_project, edit, *, curve_id=None, tick=None):
         super().__init__(parent)
         self.current_project = current_project
         self.edit = edit
@@ -73,7 +74,26 @@ class MixAutomationDialog(QDialog):
                     self.target.addItem(f"Bus: {bus.name} · {parameter}", ("bus", parameter, None, bus.id))
         for item in sections(project):
             self.section.addItem(item.name, item.start_tick)
+        if curve_id is None:
+            self.load_curve()
+        else:
+            self.reveal_point(curve_id, tick)
+
+    def reveal_point(self, curve_id, tick):
+        index = next((i for i in range(self.target.count())
+                      if mix_curve_id(*self.target.itemData(i)) == curve_id), None)
+        if index is None:
+            raise ValueError("That automation curve is no longer in the project.")
+        with QSignalBlocker(self.target):
+            self.target.setCurrentIndex(index)
         self.load_curve()
+        row = next((i for i in range(self.table.rowCount())
+                    if self.table.item(i, 0).text() == str(tick)), None)
+        if row is None:
+            raise ValueError("That automation point is no longer in the project.")
+        self.table.setCurrentCell(row, 1)
+        self.table.scrollToItem(self.table.item(row, 1))
+        self.table.setFocus()
 
     def load_curve(self):
         project = self.current_project()

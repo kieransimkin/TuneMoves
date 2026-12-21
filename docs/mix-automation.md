@@ -23,8 +23,18 @@ timeline. The read-only lane uses the same time axis and zoom as notes and
 clips. Use **Previous point** or **Next point** to inspect its exact tick,
 project-sample time and authored value; Left/Right and Home/End work with
 the point navigator focused. This changes the inspected point, not the
-playhead or score. Use the native **Audio > Mix automation** editor to make
-changes.
+playhead or score.
+
+In the Windows desktop, click **Edit selected point…** to open the native
+editor on that curve and exact authored tick. If two points share the
+same rendered sample, the selected tick still identifies which row opens.
+Opening the editor, discarding its draft or closing without applying
+does not change the project. **Apply curve** commits one undoable edit
+and refreshes the timeline. A stale selection or removed route does not
+open another curve by accident. If the score changes while a draft is
+open, discard the draft to reload before applying. To add a new curve
+for a target that has no points, use **Audio > Mix automation** as before.
+Saved browser snapshots remain read-only and do not offer this button.
 
 For gain, the line connects relative **linear-amplitude** values while the
 navigator shows the authored **dB offsets**. Balance is plotted directly
