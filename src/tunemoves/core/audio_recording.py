@@ -117,12 +117,15 @@ class PcmDraft:
             self.owner.cleanup()
 
 
-def aligned_clip(project, asset, tick, label, offset_us):
+def aligned_clip(project, asset, tick, label, offset_us, *, anchor_seconds=None):
     """Round placement once on the source sample clock; trim only what precedes project zero."""
     tick = require_int(tick, "recording start tick", 0, 2**53 - 1)
     offset_us = require_int(offset_us, "recording offset in microseconds", -MAX_ADJUST_US, MAX_ADJUST_US)
     clock = project.tempo_map
-    seconds = clock.seconds_fraction(tick) + Fraction(offset_us, 1_000_000)
+    origin = clock.seconds_fraction(tick) if anchor_seconds is None else anchor_seconds
+    if not isinstance(origin, Fraction):
+        raise ValueError("A capture-clock anchor must use exact fractional seconds.")
+    seconds = origin + Fraction(offset_us, 1_000_000)
     frame = round(seconds * asset.sample_rate)
     source_start = max(0, -frame)
     if source_start >= asset.frames:
@@ -135,15 +138,15 @@ def aligned_clip(project, asset, tick, label, offset_us):
     return clip
 
 
-def recording_command(asset: AudioAsset, start_tick: int, name: str, *, project=None, offset_us=0):
+def recording_command(asset: AudioAsset, start_tick: int, name: str, *, project=None, offset_us=0, anchor_seconds=None):
     tick = require_int(start_tick, "recording start tick", 0, 2**53 - 1)
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
         raise ValueError("Choose a recording name of 1–128 characters.")
     if project is None:
-        if offset_us:
+        if offset_us or anchor_seconds is not None:
             raise ValueError("An offset requires sample-locked placement against a project.")
         clip = AudioClip(str(uuid4()), asset.id, tick, 0, asset.frames, label=name.strip())
     else:
-        clip = aligned_clip(project, asset, tick, name.strip(), offset_us)
+        clip = aligned_clip(project, asset, tick, name.strip(), offset_us, anchor_seconds=anchor_seconds)
     return {"type": "import_recorded_audio", "track_id": str(uuid4()), "name": name.strip(),
             "asset": asset.to_dict(), "clip": clip.to_dict()}

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - backed audio recording
+
+- Play a verified stereo backing slice to an explicit headphone output while
+  recording input, then review sample-locked placement with a manual offset.
+
 ## Unreleased - recorded take alignment
 
 - Compare the current stereo mix with or without a saved audio take near

@@ -49,7 +49,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Recording placement: the desktop can compare a saved WAV with the latest
   current stereo render and insert it at a section start or manual tick.
   Opt-in sample locking applies a signed offset without rewriting source audio.
-  Timing correction is manual; live monitoring and device calibration remain open.
+  It can also record input while playing a bounded, verified PCM16 backing
+  slice to a selected output. Placement starts from a host-clock estimate;
+  live input monitoring and actual device latency calibration remain open.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.

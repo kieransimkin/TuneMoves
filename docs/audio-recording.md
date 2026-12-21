@@ -39,7 +39,23 @@ without changing the WAV. The readout shows the exact resulting sample
 position on the take's sample clock. Insert uses the same proposed placement
 and can still be undone in one step.
 
-This is manual, after-capture alignment. The comparison does not play the mix
-during recording, measure device latency, monitor the input live, or
-synchronize hardware. Windows tests use synthetic PCM; microphone capture
-and physical timing still need device qualification.
+## Record with headphones and backing playback
+
+Render a current full stereo PCM16 preview and stop its normal timeline
+playback. Open the recorder, select the starting tick or section, enable
+**Play stereo backing while recording**, and choose a headphone output.
+Choose a limit of up to 30 seconds. Record first prepares the exact slice
+from the rendered mix, then opens the selected input and starts the backing
+on the selected output. The saved WAV contains the input only. Stop and the
+end of the backing close both devices; if output fails, the captured portion
+is kept for review, if nonempty.
+
+Backed takes default to sample-locked placement. TuneMoves starts with an
+estimate based on the backing position and the elapsed host time between the
+input and output start requests. Use the **Timing offset** and the same mix A/B
+comparison to correct it. This estimate does not measure either device's
+buffering or drift. Keep the backing in headphones: the app does not send your
+live input to the speakers or try to remove backing picked up by the mic.
+
+Windows tests use synthetic PCM and simulated input/output devices.
+Physical device timing and automatic latency calibration remain unverified.

@@ -13,7 +13,7 @@ from tunemoves.core.audio_recording import recording_command
 from tunemoves.core.commands import ProjectSession
 from tunemoves.platform.process import ProcessCancelled
 from tunemoves.render import render_project
-from tunemoves.render.overdub import audition_overdub
+from tunemoves.render.overdub import audition_overdub, prepare_backing_cue
 
 
 def test_offset_before_zero_only_trims_clip_and_never_changes_source(tmp_path):
@@ -84,3 +84,22 @@ def test_comparison_changes_only_the_take_alignment_and_refuses_changed_sources(
     take_path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
     with pytest.raises(ValueError, match="Audio source changed"):
         audition_overdub(project, reference, take, clip)
+
+
+def test_backing_cue_maps_exact_score_samples_and_rejects_mutated_mix(tmp_path):
+    source = wav(tmp_path / "reference.wav", [110] * 4000 + [-220] * 4000)
+    session, _ = session_with_clip(source)
+    project = session.project
+    mix = render_project(project, tmp_path / "cue.wav", cache_dir=tmp_path / "cache",
+                         tail_seconds=0, sample_rate=8000)
+    cue = prepare_backing_cue(project, mix, 480, 1)
+    assert (cue.start_frame, cue.rate, cue.frames, cue.seconds) == (4000, 8000, 4000, Fraction(1, 2))
+    assert struct.unpack("=hh", cue.pcm[:4]) == (-220, -220)
+    with pytest.raises(ValueError, match="inside the backing mix"):
+        prepare_backing_cue(project, mix, 960, 1)
+    with pytest.raises(ValueError, match="time limit"):
+        prepare_backing_cue(project, mix, 0, 31)
+    data = mix.path.read_bytes()
+    mix.path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    with pytest.raises(ValueError, match="Audio source changed"):
+        prepare_backing_cue(project, mix, 0, 1)

@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Backed audio recording
+
+- Prepare the exact bounded mix slice before opening devices. Use a separately
+  selected output, no input foldback, and keep only input PCM in the saved WAV.
+  Host start-request timing seeds placement but is not a latency measurement.
+
 ## 2026-12-21 - Reviewed audio recording placement
 
 - Use a verified current stereo render for a bounded, equal-level A/B preview.

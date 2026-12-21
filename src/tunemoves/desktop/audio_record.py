@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 from threading import Event
-from time import monotonic
+from time import monotonic, monotonic_ns
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtMultimedia import QAudioDevice, QAudioFormat, QAudioOutput, QAudioSource, QMediaDevices, QMediaPlayer, QtAudio
@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
 from tunemoves.core.arrangement import AudioClip, protect_audio_source
 from tunemoves.core.audio_recording import MAX_SECONDS, PcmDraft, recording_command
 from tunemoves.core.sections import sections
+from tunemoves.desktop.backing_output import QtBackingOutput
 from tunemoves.desktop.beat_audition import QtBeatPlayback
 from tunemoves.platform.process import ProcessCancelled
-from tunemoves.render.overdub import audition_overdub, usable_backing
+from tunemoves.render.overdub import MAX_CUE_SECONDS, audition_overdub, prepare_backing_cue, usable_backing
 
 
 def choose_format(device: QAudioDevice, project_rate):
@@ -48,6 +49,9 @@ class AudioRecordDialog(QDialog):
         self.backing = backing if usable_backing(project, backing) else None
         self.preview = self.preview_future = self.preview_cancel = None
         self.draft = self.source = self.reader = self.future = None
+        self.cue_future = self.cue_cancel = self.cue_output = None
+        self.capture_origin = None
+        self.outputs = []
         self.devices = []
         self.phase = "idle"
         self.last_data = 0.0
@@ -56,6 +60,9 @@ class AudioRecordDialog(QDialog):
         self.resize(650, 405)
 
         self.device = QComboBox()
+        self.with_backing = QCheckBox("Play stereo backing while recording")
+        self.with_backing.setToolTip("Use headphones; no live input is sent to this output. Up to 30 seconds.")
+        self.output_device = QComboBox()
         self.target = QLineEdit()
         self.target.setReadOnly(True)
         self.choose = QPushButton("Choose WAV…")
@@ -113,6 +120,8 @@ class AudioRecordDialog(QDialog):
 
         form = QFormLayout()
         form.addRow("Audio input", self.row(self.device, self.refresh_button))
+        form.addRow(self.with_backing)
+        form.addRow("Headphone output", self.output_device)
         form.addRow("Destination", self.row(self.target, self.choose))
         form.addRow("Track name", self.name)
         form.addRow("Placement reference", self.anchor)
@@ -132,10 +141,12 @@ class AudioRecordDialog(QDialog):
         close.rejected.connect(self.reject)
         layout.addWidget(close)
         self.device.currentIndexChanged.connect(self.update_actions)
+        self.with_backing.toggled.connect(self.update_actions)
+        self.output_device.currentIndexChanged.connect(self.update_actions)
         self.choose.clicked.connect(self.choose_file)
         self.refresh_button.clicked.connect(self.refresh)
         self.record.clicked.connect(self.start_capture)
-        self.stop_button.clicked.connect(lambda: self.end_capture())
+        self.stop_button.clicked.connect(self.stop_capture)
         self.audition.clicked.connect(self.play_review)
         self.stop_review_button.clicked.connect(self.stop_review)
         self.backing_only.clicked.connect(lambda: self.play_alignment(False))
@@ -163,6 +174,11 @@ class AudioRecordDialog(QDialog):
         self.device.addItem("Choose an input", None)
         for index, device in enumerate(self.devices):
             self.device.addItem(device.description(), index)
+        self.outputs = list(QMediaDevices.audioOutputs()) if self.backing is not None else []
+        self.output_device.clear()
+        self.output_device.addItem("Choose headphones", None)
+        for index, output in enumerate(self.outputs):
+            self.output_device.addItem(output.description(), index)
         self.note.setText("Choose a device and WAV destination. The microphone is not opened until Record."
                           if self.devices else "No audio inputs found. Connect an input and refresh.")
         self.update_actions()
@@ -171,9 +187,15 @@ class AudioRecordDialog(QDialog):
         ready = self.phase == "idle"
         for widget in (self.device, self.refresh_button, self.seconds):
             widget.setEnabled(ready)
+        backed = self.with_backing.isChecked()
+        self.with_backing.setEnabled(ready and bool(self.outputs) and self.backing is not None
+                                     and self.backing.wav_encoding == "pcm16")
+        self.output_device.setEnabled(ready and backed)
+        self.seconds.setMaximum(MAX_CUE_SECONDS if backed else MAX_SECONDS)
         self.choose.setEnabled(self.phase in {"idle", "review"})
-        self.record.setEnabled(ready and self.device.currentData() is not None and bool(self.target.text()))
-        self.stop_button.setEnabled(self.phase == "recording")
+        self.record.setEnabled(ready and self.device.currentData() is not None and bool(self.target.text())
+                               and (not backed or self.output_device.currentData() is not None))
+        self.stop_button.setEnabled(self.phase in {"preparing", "recording"})
         self.audition.setEnabled(self.phase in {"review", "saved"})
         self.stop_review_button.setEnabled(self.phase in {"review", "saved"})
         self.save_button.setEnabled(self.phase == "review")
@@ -184,20 +206,24 @@ class AudioRecordDialog(QDialog):
         self.backing_only.setEnabled(compare)
         self.with_take.setEnabled(compare)
 
-    def planned_command(self):
+    def selected_tick(self):
         tick = self.anchor.currentData()
-        tick = self.start_tick.value() if tick is None else tick
-        locked = self.lock_to_samples.isChecked()
+        return self.start_tick.value() if tick is None else tick
+
+    def planned_command(self):
+        tick = self.selected_tick()
+        locked = self.lock_to_samples.isChecked() or self.capture_origin is not None
         adjustment = round(Fraction(str(self.offset.value())) * 1000) if locked else 0
         return recording_command(self.draft.asset, tick, self.name.text(), project=self.project if locked else None,
-                                 offset_us=adjustment)
+                                 offset_us=adjustment, anchor_seconds=self.capture_origin)
 
     def preview_placement(self):
         editable = self.phase in ("idle", "review", "saved")
-        self.anchor.setEnabled(editable)
-        self.start_tick.setEnabled(editable and self.anchor.currentData() is None)
-        self.lock_to_samples.setEnabled(editable)
-        self.offset.setEnabled(editable and self.lock_to_samples.isChecked())
+        manual_origin = editable and self.capture_origin is None
+        self.anchor.setEnabled(manual_origin)
+        self.start_tick.setEnabled(manual_origin and self.anchor.currentData() is None)
+        self.lock_to_samples.setEnabled(manual_origin)
+        self.offset.setEnabled(editable and (self.lock_to_samples.isChecked() or self.capture_origin is not None))
         if self.phase != "saved":
             self.placement.setText("Save the WAV to review its placement before inserting.")
             return False
@@ -213,6 +239,8 @@ class AudioRecordDialog(QDialog):
                     f"at {clip.sample_anchor.sample_rate:,} Hz (fixed in time).")
             if clip.source_start:
                 text += f" Skips {clip.source_start:,} source samples before project zero; WAV is unchanged."
+        if self.capture_origin is not None:
+            text += " Based on playback start; use the timing offset to correct device latency."
         self.placement.setText(text)
         return True
 
@@ -263,11 +291,39 @@ class AudioRecordDialog(QDialog):
         self.update_actions()
 
     def start_capture(self):
-        index = self.device.currentData()
-        if self.phase != "idle" or index is None or not self.target.text():
+        if self.phase != "idle" or not self.record.isEnabled():
             return
+        self.capture_origin = None
+        if self.with_backing.isChecked():
+            self.phase = "preparing"
+            self.note.setText("Preparing verified backing. No audio devices have opened.")
+            cancel = self.cue_cancel = Event()
+
+            def check():
+                if cancel.is_set():
+                    raise ProcessCancelled("Backing preparation cancelled.")
+
+            self.cue_future = self.executor.submit(
+                prepare_backing_cue, self.project, self.backing, self.selected_tick(), self.seconds.value(), check=check
+            )
+            self.update_actions()
+        else:
+            self.open_capture()
+
+    def stop_capture(self):
+        if self.phase == "preparing":
+            self.cue_cancel.set()
+            self.note.setText("Cancelling backing preparation.")
+        else:
+            self.end_capture()
+
+    def open_capture(self, cue=None):
         try:
-            device = self.devices[index]
+            if cue is not None:
+                if not self.can_insert():
+                    raise ValueError("The project changed. Render a fresh backing and try again.")
+                self.cue_output = QtBackingOutput(self, self.outputs[self.output_device.currentData()], cue)
+            device = self.devices[self.device.currentData()]
             fmt = choose_format(device, self.project.sample_rate)
             protect_audio_source(self.project, self.target.text())
             self.draft = PcmDraft(self.target.text(), rate=fmt.sampleRate(),
@@ -275,9 +331,15 @@ class AudioRecordDialog(QDialog):
             self.peak.setValue(0)
             self.source = QAudioSource(device, fmt, self)
             self.source.setBufferSize(65536)
+            input_requested = monotonic_ns() if cue is not None else None
             self.reader = self.source.start()
             if self.reader is None or self.source.error() != QtAudio.Error.NoError:
                 raise RuntimeError("The selected audio input did not open. Check its availability and microphone permissions.")
+            if cue is not None:
+                playback_requested = monotonic_ns()
+                self.cue_output.start()
+                self.capture_origin = cue.seconds - Fraction(playback_requested - input_requested, 1_000_000_000)
+                self.lock_to_samples.setChecked(True)
             self.phase = "recording"
             self.last_data = monotonic()
             self.reader.readyRead.connect(self.drain_from_signal)
@@ -316,12 +378,18 @@ class AudioRecordDialog(QDialog):
 
     def release_input(self):
         source, self.source, self.reader = self.source, None, None
-        if source is not None:
-            source.stop()
-            source.deleteLater()
+        backing, self.cue_output = self.cue_output, None
+        try:
+            if source is not None:
+                source.stop()
+                source.deleteLater()
+        finally:
+            if backing is not None:
+                backing.stop()
 
     def fail_capture(self, error):
         self.phase = "idle"
+        self.capture_origin = None
         self.release_input()
         draft, self.draft = self.draft, None
         if draft is not None:
@@ -377,6 +445,16 @@ class AudioRecordDialog(QDialog):
         self.update_actions()
 
     def poll(self):
+        if self.cue_future is not None and self.cue_future.done():
+            future, self.cue_future = self.cue_future, None
+            cancel, self.cue_cancel = self.cue_cancel, None
+            try:
+                cue = future.result()
+                if cancel.is_set():
+                    raise ProcessCancelled("Backing preparation cancelled.")
+                self.open_capture(cue)
+            except (OSError, ValueError, RuntimeError, ProcessCancelled) as error:
+                self.fail_capture(error)
         if self.preview_future is not None and self.preview_future.done():
             future, self.preview_future = self.preview_future, None
             cancel, self.preview_cancel = self.preview_cancel, None
@@ -397,7 +475,12 @@ class AudioRecordDialog(QDialog):
                 draft = self.draft
                 self.peak.setValue(draft.peak)
                 self.note.setText(f"Recording · {draft.frames / draft.rate:.2f} s · {draft.rate} Hz")
-                if monotonic() - self.last_data > 4:
+                backing_state = self.cue_output.status() if self.cue_output is not None else None
+                if backing_state == "failed":
+                    self.end_capture("Backing output stopped unexpectedly; review the captured portion before saving.")
+                elif backing_state == "finished":
+                    self.end_capture("Backing finished.")
+                elif monotonic() - self.last_data > 4:
                     self.end_capture("Input stopped delivering data; review the captured portion before saving.")
         if self.future is not None and self.future.done():
             future, self.future = self.future, None
@@ -435,6 +518,8 @@ class AudioRecordDialog(QDialog):
     def reject(self):
         if self.phase == "saving":
             return
+        if self.phase == "preparing":
+            self.cue_cancel.set()
         if self.phase == "recording":
             self.end_capture()
         if self.phase == "review" and QMessageBox.question(
@@ -445,6 +530,8 @@ class AudioRecordDialog(QDialog):
 
     def done(self, status):
         self.timer.stop()
+        if self.cue_cancel is not None:
+            self.cue_cancel.set()
         self.release_input()
         self.stop_review()
         self.executor.shutdown(wait=False, cancel_futures=True)

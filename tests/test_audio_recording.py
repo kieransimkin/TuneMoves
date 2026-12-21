@@ -99,7 +99,7 @@ def test_recorded_take_renders_at_exact_offset_and_is_one_undo_step(tmp_path):
     assert project_path.read_bytes() == previous and Path(asset.path).is_file()
 
 
-@pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment"])
+@pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment", "backed", "output-failed", "cancel-prep"])
 def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, mode):
     pytest.importorskip("PySide6.QtMultimedia")
     pytest.importorskip("PySide6.QtWebEngineWidgets")
@@ -117,7 +117,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
     output = tmp_path / "take.wav"
     waveform = struct.pack("<hh", 1100, -1200) * 125
     source_ports = []
+    cue_ports = []
     played = []
+    backed_mode = mode in {"backed", "output-failed", "cancel-prep"}
+    edited_frame = 22920 if backed_mode else 23520
 
     class FakeInput:
         def description(self):
@@ -189,14 +192,40 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         def play(self):
             played.append(self.source.toLocalFile())
 
-    monkeypatch.setattr(audio_record, "QMediaDevices", SimpleNamespace(audioInputs=lambda: [FakeInput()]))
+    class CuePort:
+        def __init__(self, parent, output, cue):
+            assert output.description() == "Fixture headphones"
+            assert (cue.rate, cue.start_frame, cue.frames) == (8000, 4000, 4000)
+            assert len(cue.pcm) == 16000
+            self.started = self.stopped = False
+            self.state = "playing"
+            cue_ports.append(self)
+
+        def start(self):
+            assert len(source_ports) == 1 and not source_ports[0].stopped
+            self.started = True
+
+        def status(self):
+            return self.state
+
+        def stop(self):
+            self.stopped = True
+
+    def outputs():
+        return [SimpleNamespace(description=lambda: "Fixture headphones")]
+
+    taps = iter([1_000_000_000, 1_012_500_000])
+    monkeypatch.setattr(audio_record, "monotonic_ns", lambda: next(taps))
+    monkeypatch.setattr(audio_record, "QtBackingOutput", CuePort)
+    monkeypatch.setattr(audio_record, "QMediaDevices",
+                        SimpleNamespace(audioInputs=lambda: [FakeInput()], audioOutputs=outputs))
     monkeypatch.setattr(audio_record, "QAudioSource", Input)
     monkeypatch.setattr(audio_record, "QMediaPlayer", Player)
     monkeypatch.setattr(audio_record, "QAudioOutput", lambda parent: object())
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(output), ""))
     backing = None
     previews = []
-    if mode == "alignment":
+    if mode == "alignment" or backed_mode:
         from test_arrangement import wav, session_with_clip
 
         reference = wav(tmp_path / "backing.wav", [300] * 8000, rate=8000)
@@ -237,14 +266,36 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         dialog.choose.click()
         dialog.seconds.setValue(1)
         dialog.start_tick.setValue(480)
-        assert dialog.record.isEnabled() and not source_ports
+        if backed_mode:
+            dialog.anchor.setCurrentIndex(1)
+            assert not dialog.with_backing.isChecked()
+            dialog.with_backing.setChecked(True)
+            assert not dialog.record.isEnabled()
+            dialog.output_device.setCurrentIndex(1)
+        assert dialog.record.isEnabled() and not source_ports and not cue_ports
         dialog.record.click()
+        if backed_mode:
+            assert dialog.phase == "preparing" and not source_ports and not cue_ports
+            if mode == "cancel-prep":
+                dialog.stop_button.click()
+                wait_for(lambda: dialog.phase == "idle")
+                assert not source_ports and not cue_ports and not output.exists()
+                dialog.reject()
+                return 0
+            wait_for(lambda: dialog.phase == "recording")
+            assert cue_ports[0].started
         port, = source_ports
         port.stream.feed(waveform[:3])
         port.stream.feed(waveform[3:])
         if mode == "disconnect":
             port.stateChanged.emit(QtAudio.State.StoppedState)
             assert "unexpectedly" in dialog.note.text()
+        elif backed_mode:
+            cue_ports[0].state = "failed" if mode == "output-failed" else "finished"
+            wait_for(lambda: dialog.phase == "review")
+            assert cue_ports[0].stopped
+            if mode == "output-failed":
+                assert "output stopped unexpectedly" in dialog.note.text()
         else:
             dialog.stop_button.click()
         assert port.stopped and dialog.phase == "review"
@@ -257,11 +308,14 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             assert tuple(array("h", wav.readframes(1))) == (1100, -1200)
             assert wav.getnframes() == 125
         assert len(dialog.parent().controller.project.tracks) == len(project.tracks)
-        if mode == "alignment":
-            dialog.anchor.setCurrentIndex(1)
-            dialog.lock_to_samples.setChecked(True)
+        if mode == "alignment" or backed_mode:
+            if backed_mode:
+                assert not dialog.anchor.isEnabled() and not dialog.lock_to_samples.isEnabled()
+            else:
+                dialog.anchor.setCurrentIndex(1)
+                dialog.lock_to_samples.setChecked(True)
             dialog.offset.setValue(-10.0)
-            assert "sample 23,520" in dialog.placement.text()
+            assert f"sample {edited_frame:,}" in dialog.placement.text()
             dialog.backing_only.click()
             wait_for(lambda: len(previews) == 1)
             dialog.with_take.click()
@@ -276,8 +330,8 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         assert "WAV is safe" in dialog.note.text()
         dialog.can_insert = guard
         dialog.insert.click()
-        if mode == "alignment":
-            assert dialog.command["clip"]["sample_anchor"] == {"sample": 23520, "sample_rate": 48000}
+        if mode == "alignment" or backed_mode:
+            assert dialog.command["clip"]["sample_anchor"] == {"sample": edited_frame, "sample_rate": 48000}
         else:
             assert dialog.command["clip"]["start_tick"] == 480
         return 1
@@ -289,10 +343,13 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             action, = [item for item in window.findChildren(QAction) if "Record audio" in item.text()]
             window.last_render = backing
             action.trigger()
+            if mode == "cancel-prep":
+                assert window.controller.project.tracks == project.tracks and not output.exists()
+                return 0
             clip, = track_clips(window.controller.project.tracks[-1])
             assert clip.source_end == 125
-            if mode == "alignment":
-                assert clip.sample_anchor.sample == 23520
+            if mode == "alignment" or backed_mode:
+                assert clip.sample_anchor.sample == edited_frame
             else:
                 assert clip.start_tick == 480 and clip.sample_anchor is None
             assert window.edit({"type": "undo"})
@@ -306,3 +363,53 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
     monkeypatch.setattr(audio_record.AudioRecordDialog, "exec", dialog_exec)
     monkeypatch.setattr(QApplication, "exec", app_exec)
     assert main([str(path)]) == 0
+
+
+def test_backing_output_uses_bounded_pcm_and_closes_on_end(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtMultimedia")
+    from PySide6.QtCore import QObject
+    from PySide6.QtMultimedia import QAudioFormat, QtAudio
+    from PySide6.QtWidgets import QApplication
+    from tunemoves.desktop import backing_output
+    from tunemoves.render.overdub import BackingCue
+
+    app = QApplication.instance() or QApplication([])
+    seen = []
+
+    class Sink(QObject):
+        def __init__(self, device, fmt, parent):
+            super().__init__(parent)
+            assert fmt.sampleRate() == 48000 and fmt.channelCount() == 2
+            assert fmt.sampleFormat() == QAudioFormat.SampleFormat.Int16
+            self._state = QtAudio.State.StoppedState
+            seen.append(self)
+
+        def setVolume(self, volume):
+            assert volume == .25
+
+        def state(self):
+            return self._state
+
+        def error(self):
+            return QtAudio.Error.NoError
+
+        def start(self, buffer):
+            assert buffer.isOpen()
+            self._state = QtAudio.State.ActiveState
+
+        def stop(self):
+            self._state = QtAudio.State.StoppedState
+
+    monkeypatch.setattr(backing_output, "QAudioSink", Sink)
+    cue = BackingCue(0, 48000, 10, b"\x01\x00\x02\x00" * 10)
+    with pytest.raises(ValueError, match="selected output cannot play"):
+        backing_output.QtBackingOutput(app, SimpleNamespace(isFormatSupported=lambda fmt: False), cue)
+    assert not seen
+    output = backing_output.QtBackingOutput(app, SimpleNamespace(isFormatSupported=lambda fmt: True), cue)
+    output.start()
+    assert output.status() == "playing"
+    assert bytes(output.buffer.readAll()) == cue.pcm
+    seen[0]._state = QtAudio.State.IdleState
+    assert output.status() == "finished"
+    output.stop()
+    assert not output.buffer.isOpen()
