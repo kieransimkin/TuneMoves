@@ -335,9 +335,11 @@ def _execute(project: Project, command: dict) -> None:
         clip = AudioClip.from_dict(command["clip"])
         if any(track.id == command["track_id"] for track in project.tracks):
             raise CommandError("Choose a new audio track ID.")
-        if (asset.id in audio_assets(project) or clip.asset_id != asset.id or clip.source_start != 0
-                or clip.source_end != asset.frames or clip.generated_take is not None):
-            raise CommandError("Audio import must reference a new full-length WAV.")
+        locked_take = kind == "import_recorded_audio" and clip.sample_anchor is not None
+        if (asset.id in audio_assets(project) or clip.asset_id != asset.id
+                or clip.source_end != asset.frames or clip.generated_take is not None
+                or (clip.source_start != 0 and not locked_take)):
+            raise CommandError("Audio import must reference a new full-length WAV; only a sample-locked take may trim its lead-in.")
         if kind == "import_recorded_audio" and asset.encoding != "pcm16":
             raise CommandError("A recording must use PCM16 capture audio.")
         if clip.end_seconds(project.tempo_map, asset) > 604800:

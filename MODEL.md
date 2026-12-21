@@ -46,6 +46,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   references, source trims, beat- or sample-anchored placement, fades and relinking.
   Offline rendering supports original linear or band-limited conversion at mismatched
   sample rates. Real-time device-rate conversion and hardware qualification are separate.
+- Recording placement: the desktop can compare a saved WAV with the latest
+  current stereo render and insert it at a section start or manual tick.
+  Opt-in sample locking applies a signed offset without rewriting source audio.
+  Timing correction is manual; live monitoring and device calibration remain open.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.

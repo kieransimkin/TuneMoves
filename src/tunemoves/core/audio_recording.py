@@ -3,19 +3,21 @@ from __future__ import annotations
 
 from array import array
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 import shutil
 import sys
 from uuid import uuid4
 import wave
 
-from tunemoves.core.arrangement import AudioAsset, AudioClip, inspect_audio
+from tunemoves.core.arrangement import AudioAsset, AudioClip, SampleAnchor, inspect_audio
 from tunemoves.core.timing import require_int
 from tunemoves.platform.temporary import TemporaryDirectory
 from tunemoves.platform.files import publish_staged_file
 
 MAX_SECONDS = 600
 MIN_HEADROOM = 32 * 1024 * 1024
+MAX_ADJUST_US = 2_000_000
 
 
 class PcmDraft:
@@ -115,10 +117,33 @@ class PcmDraft:
             self.owner.cleanup()
 
 
-def recording_command(asset: AudioAsset, start_tick: int, name: str):
+def aligned_clip(project, asset, tick, label, offset_us):
+    """Round placement once on the source sample clock; trim only what precedes project zero."""
+    tick = require_int(tick, "recording start tick", 0, 2**53 - 1)
+    offset_us = require_int(offset_us, "recording offset in microseconds", -MAX_ADJUST_US, MAX_ADJUST_US)
+    clock = project.tempo_map
+    seconds = clock.seconds_fraction(tick) + Fraction(offset_us, 1_000_000)
+    frame = round(seconds * asset.sample_rate)
+    source_start = max(0, -frame)
+    if source_start >= asset.frames:
+        raise ValueError("The offset would put the entire take before project zero.")
+    anchor = SampleAnchor(max(0, frame), asset.sample_rate)
+    clip = AudioClip(str(uuid4()), asset.id, clock.to_tick(anchor.seconds), source_start, asset.frames,
+                     label=label, sample_anchor=anchor)
+    if clip.end_seconds(clock, asset) > 604800:
+        raise ValueError("The audio clip must end within seven days of project time.")
+    return clip
+
+
+def recording_command(asset: AudioAsset, start_tick: int, name: str, *, project=None, offset_us=0):
     tick = require_int(start_tick, "recording start tick", 0, 2**53 - 1)
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
         raise ValueError("Choose a recording name of 1–128 characters.")
-    clip = AudioClip(str(uuid4()), asset.id, tick, 0, asset.frames, label=name.strip())
+    if project is None:
+        if offset_us:
+            raise ValueError("An offset requires sample-locked placement against a project.")
+        clip = AudioClip(str(uuid4()), asset.id, tick, 0, asset.frames, label=name.strip())
+    else:
+        clip = aligned_clip(project, asset, tick, name.strip(), offset_us)
     return {"type": "import_recorded_audio", "track_id": str(uuid4()), "name": name.strip(),
             "asset": asset.to_dict(), "clip": clip.to_dict()}

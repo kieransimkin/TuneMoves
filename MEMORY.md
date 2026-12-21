@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Reviewed audio recording placement
+
+- Use a verified current stereo render for a bounded, equal-level A/B preview.
+  Apply a manual offset only when sample locking is enabled. Keep the WAV intact
+  and trim only preceding project zero; insert under the original revision guard.
+
 ## 2026-12-21 - Outgoing MIDI Clock
 
 - Keep clock opt-in. Use exact quarter-based pulse ticks, validated 14-bit

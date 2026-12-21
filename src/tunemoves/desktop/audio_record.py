@@ -2,18 +2,24 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
+from threading import Event
 from time import monotonic
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtMultimedia import QAudioDevice, QAudioFormat, QAudioOutput, QAudioSource, QMediaDevices, QMediaPlayer, QtAudio
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QSpinBox, QVBoxLayout,
 )
 
-from tunemoves.core.arrangement import protect_audio_source
+from tunemoves.core.arrangement import AudioClip, protect_audio_source
 from tunemoves.core.audio_recording import MAX_SECONDS, PcmDraft, recording_command
+from tunemoves.core.sections import sections
+from tunemoves.desktop.beat_audition import QtBeatPlayback
+from tunemoves.platform.process import ProcessCancelled
+from tunemoves.render.overdub import audition_overdub, usable_backing
 
 
 def choose_format(device: QAudioDevice, project_rate):
@@ -34,11 +40,13 @@ def choose_format(device: QAudioDevice, project_rate):
 
 
 class AudioRecordDialog(QDialog):
-    def __init__(self, parent, project, *, base_folder=None, can_insert=lambda: True):
+    def __init__(self, parent, project, *, base_folder=None, can_insert=lambda: True, backing=None):
         super().__init__(parent)
         self.project, self.can_insert = project, can_insert
         self.base_folder = Path(base_folder) if base_folder else Path.home()
         self.command = None
+        self.backing = backing if usable_backing(project, backing) else None
+        self.preview = self.preview_future = self.preview_cancel = None
         self.draft = self.source = self.reader = self.future = None
         self.devices = []
         self.phase = "idle"
@@ -56,6 +64,20 @@ class AudioRecordDialog(QDialog):
         self.name.setMaxLength(128)
         self.start_tick = QSpinBox()
         self.start_tick.setRange(0, 2**31 - 1)
+        self.anchor = QComboBox()
+        self.anchor.addItem("Manual project tick", None)
+        for item in sections(project):
+            self.anchor.addItem(f"{item.name} (tick {item.start_tick})", item.start_tick)
+        self.lock_to_samples = QCheckBox("Keep take fixed in time when tempo changes")
+        self.offset = QDoubleSpinBox()
+        self.offset.setRange(-2000, 2000)
+        self.offset.setDecimals(3)
+        self.offset.setSuffix(" ms")
+        self.offset.setSingleStep(1)
+        self.offset.setToolTip("Negative moves the take earlier. Positive moves it later.")
+        self.placement = QLabel()
+        self.placement.setTextFormat(Qt.TextFormat.PlainText)
+        self.placement.setWordWrap(True)
         self.seconds = QSpinBox()
         self.seconds.setRange(1, MAX_SECONDS)
         self.seconds.setValue(120)
@@ -71,6 +93,12 @@ class AudioRecordDialog(QDialog):
         self.stop_button = QPushButton("Stop recording")
         self.audition = QPushButton("Play review")
         self.stop_review_button = QPushButton("Stop review")
+        self.backing_only = QPushButton("Backing only")
+        self.with_take = QPushButton("Backing + take")
+        hint = ("Compare the same short window around the proposed placement."
+                if self.backing else "Render a current stereo preview before opening Record to compare against the mix.")
+        self.backing_only.setToolTip(hint)
+        self.with_take.setToolTip(hint)
         self.save_button = QPushButton("Save WAV")
         self.discard_button = QPushButton("Discard draft")
         self.insert = QPushButton("Insert saved take")
@@ -87,12 +115,17 @@ class AudioRecordDialog(QDialog):
         form.addRow("Audio input", self.row(self.device, self.refresh_button))
         form.addRow("Destination", self.row(self.target, self.choose))
         form.addRow("Track name", self.name)
-        form.addRow("Place at project tick", self.start_tick)
+        form.addRow("Placement reference", self.anchor)
+        form.addRow("Manual project tick", self.start_tick)
+        form.addRow(self.lock_to_samples)
+        form.addRow("Timing offset (negative is earlier)", self.offset)
+        form.addRow("Proposed placement", self.placement)
         form.addRow("Time limit", self.seconds)
         form.addRow("Recorded peak", self.peak)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addLayout(self.row(self.record, self.stop_button, self.audition, self.stop_review_button))
+        layout.addLayout(self.row(self.backing_only, self.with_take))
         layout.addLayout(self.row(self.save_button, self.insert, self.discard_button))
         layout.addWidget(self.note)
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -105,6 +138,13 @@ class AudioRecordDialog(QDialog):
         self.stop_button.clicked.connect(lambda: self.end_capture())
         self.audition.clicked.connect(self.play_review)
         self.stop_review_button.clicked.connect(self.stop_review)
+        self.backing_only.clicked.connect(lambda: self.play_alignment(False))
+        self.with_take.clicked.connect(lambda: self.play_alignment(True))
+        self.name.textChanged.connect(self.update_actions)
+        self.start_tick.valueChanged.connect(self.placement_changed)
+        self.anchor.currentIndexChanged.connect(self.placement_changed)
+        self.lock_to_samples.toggled.connect(self.placement_changed)
+        self.offset.valueChanged.connect(self.placement_changed)
         self.save_button.clicked.connect(self.save_take)
         self.discard_button.clicked.connect(self.discard_draft)
         self.insert.clicked.connect(self.insert_take)
@@ -138,7 +178,72 @@ class AudioRecordDialog(QDialog):
         self.stop_review_button.setEnabled(self.phase in {"review", "saved"})
         self.save_button.setEnabled(self.phase == "review")
         self.discard_button.setEnabled(self.phase == "review")
-        self.insert.setEnabled(self.phase == "saved")
+        placed = self.preview_placement()
+        self.insert.setEnabled(self.phase == "saved" and placed)
+        compare = self.phase == "saved" and placed and self.backing is not None and self.preview_future is None
+        self.backing_only.setEnabled(compare)
+        self.with_take.setEnabled(compare)
+
+    def planned_command(self):
+        tick = self.anchor.currentData()
+        tick = self.start_tick.value() if tick is None else tick
+        locked = self.lock_to_samples.isChecked()
+        adjustment = round(Fraction(str(self.offset.value())) * 1000) if locked else 0
+        return recording_command(self.draft.asset, tick, self.name.text(), project=self.project if locked else None,
+                                 offset_us=adjustment)
+
+    def preview_placement(self):
+        editable = self.phase in ("idle", "review", "saved")
+        self.anchor.setEnabled(editable)
+        self.start_tick.setEnabled(editable and self.anchor.currentData() is None)
+        self.lock_to_samples.setEnabled(editable)
+        self.offset.setEnabled(editable and self.lock_to_samples.isChecked())
+        if self.phase != "saved":
+            self.placement.setText("Save the WAV to review its placement before inserting.")
+            return False
+        try:
+            clip = AudioClip.from_dict(self.planned_command()["clip"])
+        except ValueError as error:
+            self.placement.setText(str(error))
+            return False
+        if clip.sample_anchor is None:
+            text = f"Tick {clip.start_tick:,} (follows project tempo)."
+        else:
+            text = (f"{float(clip.sample_anchor.seconds):.6f} s, sample {clip.sample_anchor.sample:,} "
+                    f"at {clip.sample_anchor.sample_rate:,} Hz (fixed in time).")
+            if clip.source_start:
+                text += f" Skips {clip.source_start:,} source samples before project zero; WAV is unchanged."
+        self.placement.setText(text)
+        return True
+
+    def placement_changed(self):
+        self.stop_review()
+        self.update_actions()
+
+    def play_alignment(self, with_take):
+        if (self.phase != "saved" or self.preview_future is not None or self.backing is None
+                or not self.can_insert()):
+            return
+        self.stop_review()
+        try:
+            clip = AudioClip.from_dict(self.planned_command()["clip"])
+            if self.preview is None:
+                self.preview = QtBeatPlayback(self, self.note.setText)
+            self.preview.require_output()
+        except (ImportError, RuntimeError, ValueError) as error:
+            self.note.setText(f"Alignment review unavailable: {error}")
+            return
+        cancel = self.preview_cancel = Event()
+
+        def check():
+            if cancel.is_set():
+                raise ProcessCancelled("Alignment review stopped.")
+
+        self.preview_future = self.executor.submit(
+            audition_overdub, self.project, self.backing, self.draft.asset, clip, with_take=with_take, check=check
+        )
+        self.note.setText("Preparing a short alignment preview.")
+        self.update_actions()
 
     def choose_file(self):
         output, _ = QFileDialog.getSaveFileName(self, "Choose recording destination",
@@ -249,11 +354,16 @@ class AudioRecordDialog(QDialog):
     def play_review(self):
         if self.phase not in {"review", "saved"}:
             return
+        self.stop_review()
         path = self.draft.destination if self.phase == "saved" else self.draft.path
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.player.play()
 
     def stop_review(self):
+        if self.preview_cancel is not None:
+            self.preview_cancel.set()
+        if self.preview is not None:
+            self.preview.stop()
         self.player.stop()
         self.player.setSource(QUrl())
 
@@ -267,6 +377,20 @@ class AudioRecordDialog(QDialog):
         self.update_actions()
 
     def poll(self):
+        if self.preview_future is not None and self.preview_future.done():
+            future, self.preview_future = self.preview_future, None
+            cancel, self.preview_cancel = self.preview_cancel, None
+            try:
+                payload = future.result()
+                if not cancel.is_set() and self.can_insert():
+                    self.preview.play(payload)
+                    self.note.setText("Playing alignment preview.")
+            except ProcessCancelled:
+                self.note.setText("Alignment review stopped.")
+            except (OSError, ValueError, RuntimeError) as error:
+                if not cancel.is_set():
+                    self.note.setText(f"Alignment review unavailable: {error}")
+            self.update_actions()
         if self.phase == "recording":
             self.drain_from_signal()
             if self.phase == "recording":
@@ -294,7 +418,7 @@ class AudioRecordDialog(QDialog):
             self.note.setText("The score changed. The WAV is safe; import it separately into the current project.")
             return
         try:
-            self.command = recording_command(self.draft.asset, self.start_tick.value(), self.name.text())
+            self.command = self.planned_command()
         except ValueError as error:
             self.note.setText(str(error))
             return

@@ -99,8 +99,8 @@ def test_recorded_take_renders_at_exact_offset_and_is_one_undo_step(tmp_path):
     assert project_path.read_bytes() == previous and Path(asset.path).is_file()
 
 
-@pytest.mark.parametrize("disconnect", [False, True])
-def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, disconnect):
+@pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment"])
+def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, mode):
     pytest.importorskip("PySide6.QtMultimedia")
     pytest.importorskip("PySide6.QtWebEngineWidgets")
     from PySide6.QtCore import QObject, Signal
@@ -194,7 +194,34 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
     monkeypatch.setattr(audio_record, "QMediaPlayer", Player)
     monkeypatch.setattr(audio_record, "QAudioOutput", lambda parent: object())
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(output), ""))
-    project = new_project("Original score")
+    backing = None
+    previews = []
+    if mode == "alignment":
+        from test_arrangement import wav, session_with_clip
+
+        reference = wav(tmp_path / "backing.wav", [300] * 8000, rate=8000)
+        session, _ = session_with_clip(reference)
+        project = session.apply({"type": "set_section", "name": "Overdub", "start_tick": 480, "end_tick": 960},
+                                session.revision)
+        backing = render_project(project, tmp_path / "reference-mix.wav", cache_dir=tmp_path / "cache",
+                                 sample_rate=8000, tail_seconds=0)
+
+        class Preview:
+            def __init__(self, parent, complete):
+                pass
+
+            def require_output(self):
+                pass
+
+            def stop(self):
+                pass
+
+            def play(self, payload):
+                previews.append(payload)
+
+        monkeypatch.setattr(audio_record, "QtBeatPlayback", Preview)
+    else:
+        project = new_project("Original score")
     path = save_project(project, tmp_path / "original.tunemoves.json")
     before = path.read_bytes()
 
@@ -215,7 +242,7 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         port, = source_ports
         port.stream.feed(waveform[:3])
         port.stream.feed(waveform[3:])
-        if disconnect:
+        if mode == "disconnect":
             port.stateChanged.emit(QtAudio.State.StoppedState)
             assert "unexpectedly" in dialog.note.text()
         else:
@@ -229,7 +256,19 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         with wave.open(str(output), "rb") as wav:
             assert tuple(array("h", wav.readframes(1))) == (1100, -1200)
             assert wav.getnframes() == 125
-        assert not dialog.parent().controller.project.tracks
+        assert len(dialog.parent().controller.project.tracks) == len(project.tracks)
+        if mode == "alignment":
+            dialog.anchor.setCurrentIndex(1)
+            dialog.lock_to_samples.setChecked(True)
+            dialog.offset.setValue(-10.0)
+            assert "sample 23,520" in dialog.placement.text()
+            dialog.backing_only.click()
+            wait_for(lambda: len(previews) == 1)
+            dialog.with_take.click()
+            wait_for(lambda: len(previews) == 2)
+            assert previews[0] != previews[1]
+        else:
+            assert not dialog.with_take.isEnabled()
         guard = dialog.can_insert
         dialog.can_insert = lambda: False
         dialog.insert.click()
@@ -237,7 +276,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         assert "WAV is safe" in dialog.note.text()
         dialog.can_insert = guard
         dialog.insert.click()
-        assert dialog.command["clip"]["start_tick"] == 480
+        if mode == "alignment":
+            assert dialog.command["clip"]["sample_anchor"] == {"sample": 23520, "sample_rate": 48000}
+        else:
+            assert dialog.command["clip"]["start_tick"] == 480
         return 1
 
     def app_exec(_):
@@ -245,10 +287,16 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
                    if isinstance(widget, QMainWindow) and widget.isVisible()]
         try:
             action, = [item for item in window.findChildren(QAction) if "Record audio" in item.text()]
+            window.last_render = backing
             action.trigger()
-            clip, = track_clips(window.controller.project.tracks[0])
-            assert (clip.start_tick, clip.source_end) == (480, 125)
-            assert window.edit({"type": "undo"}) and not window.controller.project.tracks
+            clip, = track_clips(window.controller.project.tracks[-1])
+            assert clip.source_end == 125
+            if mode == "alignment":
+                assert clip.sample_anchor.sample == 23520
+            else:
+                assert clip.start_tick == 480 and clip.sample_anchor is None
+            assert window.edit({"type": "undo"})
+            assert window.controller.project.tracks == project.tracks
             assert path.read_bytes() == before and output.exists()
         finally:
             window.controller.open(path)

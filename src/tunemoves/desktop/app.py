@@ -869,7 +869,7 @@ def main(argv: list[str] | None = None) -> int:
                         and project.revision == self.controller.session.revision)
 
             dialog = AudioRecordDialog(self, project, base_folder=path.parent if path else None,
-                                       can_insert=can_insert)
+                                       can_insert=can_insert, backing=self.last_render)
             if dialog.exec() and dialog.command is not None:
                 if not can_insert():
                     self.fail("The score changed. The WAV was saved but not inserted.")

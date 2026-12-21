@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - recorded take alignment
+
+- Compare the current stereo mix with or without a saved audio take near
+  its proposed placement. Move the take by a signed timing offset, lock it
+  to samples, and insert it without rewriting the recording.
+
 ## Unreleased - outgoing MIDI Clock
 
 - Send opt-in MIDI Clock, Start or Song Position/Continue, and scoped Stop

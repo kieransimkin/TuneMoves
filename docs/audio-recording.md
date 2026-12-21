@@ -21,7 +21,25 @@ never deletes the saved WAV.
 
 The draft stays in a temporary folder beside the chosen destination; saving
 publishes one finished WAV. Drafts are local and are not shared automatically.
-This is not live input monitoring, latency-compensated overdubbing, or a
-transport synced to project playback. Tests cover the Windows dialog with
-synthetic PCM and native device enumeration; microphone capture and latency
-remain device-qualification work.
+
+## Review where a saved take lands
+
+For a comparison with the project, render the current **stereo preview**
+before opening the recorder. After saving the take, select a named section
+or a manual score tick as the placement reference. Use **Backing only** and
+**Backing + take** to compare the same window around that point, up to six
+seconds. The backing stays at the same level in both previews. Changed or stale
+backing renders are not used for comparison.
+
+Enable **Keep take fixed in time when tempo changes** to switch from the
+existing tick-based placement to sample-locked placement. A negative timing
+offset moves the take earlier; a positive one moves it later. If an advance
+would put only the lead-in before project zero, the clip skips those samples
+without changing the WAV. The readout shows the exact resulting sample
+position on the take's sample clock. Insert uses the same proposed placement
+and can still be undone in one step.
+
+This is manual, after-capture alignment. The comparison does not play the mix
+during recording, measure device latency, monitor the input live, or
+synchronize hardware. Windows tests use synthetic PCM; microphone capture
+and physical timing still need device qualification.
