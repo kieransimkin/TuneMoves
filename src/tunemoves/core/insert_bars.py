@@ -5,9 +5,8 @@ from fractions import Fraction
 from .arrangement import CLIPS, SampleAnchor, audio_assets, track_clips
 from .crossfades import track_crossfades
 from .freeze import FROZEN
-from .mix_routing import StereoStrip, master_gain_points, mix_buses
+from .ripple_automation import plan_curves
 from .sections import MAX_TICK, SECTIONS, sections
-from .spatial import SpatialSettings
 from .timing import TempoMap, require_int
 
 MAX_BARS = 256
@@ -26,12 +25,15 @@ class GapPlan:
     sections: tuple
     tracks: tuple
     removing: bool = False
+    curves: tuple = ()
 
     def to_dict(self):
         return {
             "revision": self.revision, "first_bar" if self.removing else "before_bar": self.bar, "bars": self.bars,
             "start_tick": self.first, "end_tick": self.last, "duration_samples": self.samples,
             "sections": sum(original != new for original, new in self.sections),
+            **({"automation": {"mode": "close flat span" if self.removing else "hold at cut",
+                               "curves": [curve.label for curve in self.curves]}} if self.curves else {}),
             "tracks": [
                 {"id": track_id, "name": name, "midi_events": len(ticks), "audio_clips": len(clips)}
                 for track_id, name, ticks, clips in self.tracks if ticks or clips
@@ -112,17 +114,19 @@ def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_
     return moved
 
 
-def plan_insert_bars(project, before_bar, bars):
-    return _plan(project, before_bar, bars, removing=False)
+def plan_insert_bars(project, before_bar, bars, *, retime_automation=False):
+    return _plan(project, before_bar, bars, removing=False, retime_automation=retime_automation)
 
 
-def plan_remove_bars(project, first_bar, bars):
-    return _plan(project, first_bar, bars, removing=True)
+def plan_remove_bars(project, first_bar, bars, *, retime_automation=False):
+    return _plan(project, first_bar, bars, removing=True, retime_automation=retime_automation)
 
 
-def _plan(project, before_bar, bars, *, removing):
+def _plan(project, before_bar, bars, *, removing, retime_automation):
     """Read-only preflight. No source or playback operations are performed."""
-    require_int(before_bar, "insert before bar", 1, MAX_TICK)
+    require_int(before_bar, "ripple start bar", 1, MAX_TICK)
+    if type(retime_automation) is not bool:
+        raise ValueError("Retime automation must be true or false.")
     require_int(bars, "number of bars", 1, MAX_BARS)
     if len(project.meter_changes) != 1:
         raise ValueError("Whole-bar ripple currently requires a single time signature.")
@@ -140,8 +144,6 @@ def _plan(project, before_bar, bars, *, removing):
     original_sections = sections(project)
     if stop > max(project.duration_ticks, max((row.end_tick for row in original_sections), default=0)):
         raise ValueError("The selected boundary extends beyond the arrangement.")
-    if master_gain_points(project) or any(bus.keyframes or bus.balance_keyframes for bus in mix_buses(project).values()):
-        raise ValueError("Master or bus automation is not yet supported by ripple editing.")
 
     clock = project.tempo_map
     # Hold the tempo immediately before the cut; insertion at tick zero uses
@@ -163,16 +165,13 @@ def _plan(project, before_bar, bars, *, removing):
                else new_clock.seconds_fraction(last) - clock.seconds_fraction(first))
     rate = project.sample_rate
     sample_delta = seconds * rate
+    curves = plan_curves(project, new_clock, first, last, removing, retime_automation)
     tracks = []
     assets = audio_assets(project)
     boundary_releases, boundary_note_writes, boundary_state_writes = {}, {}, {}
     for track in project.tracks:
         if FROZEN in track.metadata:
             raise ValueError(f"Thaw {track.name!r} before whole-bar ripple.")
-        strip = StereoStrip.from_track(track)
-        if (strip.keyframes or strip.balance_keyframes or any(send.keyframes for send in strip.sends)
-                or len(SpatialSettings.from_track(track).keyframes) > 1):
-            raise ValueError(f"Mix or spatial automation prevents ripple on {track.name!r}.")
         ticks, releases = _midi_shifts(track, first, delta, stop)
         for key in releases:
             boundary_releases.setdefault(key, set()).add(track.id)
@@ -218,7 +217,7 @@ def _plan(project, before_bar, bars, *, removing):
     samples = ((clock.to_samples(last, rate) if removing else new_clock.to_samples(last, rate))
                - clock.to_samples(first, rate))
     return GapPlan(project.revision, before_bar, bars, first, last, samples, tempos,
-                   tuple(markers), tuple(tracks), removing)
+                   tuple(markers), tuple(tracks), removing, curves)
 
 
 def insert_bars(project, command):
@@ -226,8 +225,9 @@ def insert_bars(project, command):
 
     removing = command["type"] == "remove_empty_bars"
     start = "first_bar" if removing else "before_bar"
-    _shape(command, {"type", start, "bars"})
-    plan = _plan(project, command[start], command["bars"], removing=removing)
+    _shape(command, {"type", start, "bars"}, {"retime_automation"})
+    plan = _plan(project, command[start], command["bars"], removing=removing,
+                 retime_automation=command.get("retime_automation", False))
     project.tempo_changes = list(plan.tempos)
     for track, (_, _, ticks, clips) in zip(project.tracks, plan.tracks, strict=True):
         for index, tick in ticks.items():
@@ -239,5 +239,8 @@ def insert_bars(project, command):
         if clips:
             track.metadata[CLIPS] = [clips[row["id"]].to_dict() if row["id"] in clips else row
                                      for row in track.metadata[CLIPS]]
+    targets = {None: project.metadata, **{track.id: track.metadata for track in project.tracks}}
+    for curve in plan.curves:
+        curve.apply(targets[curve.owner])
     if plan.sections:
         project.metadata[SECTIONS] = [new.to_dict() for _, new in plan.sections]

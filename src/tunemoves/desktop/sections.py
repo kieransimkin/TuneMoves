@@ -41,6 +41,9 @@ class SectionDialog(QDialog):
             "values and return to those values within the source. Shared or unsupported controls are rejected."
         )
         form.addRow(self.include_controls)
+        self.retime_automation = QCheckBox("Retime mix and spatial automation when inserting or removing bars")
+        self.retime_automation.setToolTip("Insert a hold at an authored point or flat span; remove only a flat span.")
+        form.addRow(self.retime_automation)
         buttons = QHBoxLayout()
         outer.addLayout(buttons)
         self.new = QPushButton("New section")
@@ -210,8 +213,10 @@ class SectionDialog(QDialog):
         count, ok = QInputDialog.getInt(self, title, "Number of bars:", 1, 1, MAX_BARS)
         if not ok:
             return
+        retime = self.retime_automation.isChecked()
         try:
-            plan = (plan_remove_bars if removing else plan_insert_bars)(project, bar, count)
+            plan = (plan_remove_bars if removing else plan_insert_bars)(
+                project, bar, count, retime_automation=retime)
         except ValueError as error:
             self.status.setText(str(error))
             return
@@ -226,16 +231,22 @@ class SectionDialog(QDialog):
             f"All later material {motion} ticks [{plan.first}, {plan.last}). "
             f"{summary['sections']} section marker(s) will move. Source media will not change."
         )
-        review.setDetailedText("\n".join(
+        details = [
             f"{row['name'] or 'Untitled track'}: {row['midi_events']} MIDI events, {row['audio_clips']} audio clips"
             for row in summary["tracks"]
-        ))
+        ]
+        if plan.curves:
+            effect = "Close a flat automation span" if removing else "Hold the automation value through the gap"
+            details.extend([effect + ":", *(curve.label for curve in plan.curves)])
+            review.setInformativeText(review.informativeText() + f" {effect} on {len(plan.curves)} curve(s).")
+        review.setDetailedText("\n".join(details))
         review.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
         review.setDefaultButton(QMessageBox.StandardButton.Cancel)
         if review.exec() != QMessageBox.StandardButton.Ok:
             return
         command = {"type": "remove_empty_bars" if removing else "insert_bars",
-                   "first_bar" if removing else "before_bar": bar, "bars": count}
+                   "first_bar" if removing else "before_bar": bar, "bars": count,
+                   "retime_automation": retime}
         if self.apply(command, plan.revision):
             self.refresh(self.identity)
             action = "removed" if removing else "inserted"

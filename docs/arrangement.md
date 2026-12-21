@@ -409,10 +409,9 @@ it is not an append, split, time-stretch or silence-generating render.
   whole samples at the project rate and any saved anchor rate, the edit
   refuses rather than rounding the shift. Clip trims, fades, crossfades and
   WAVs aren't rewritten.
-- Thaw instrument prints before the operation. Time-varying spatial and
-  mixer automation are not retimed by this version; projects containing
-  those curves are rejected rather than silently leaving them behind. A
-  synth release or effect tail can continue into the inserted space.
+- Thaw instrument prints before the operation. Projects with time-varying
+  automation require explicit opt-in to the hold-only policy below. A synth
+  release or effect tail can continue into the inserted space.
 
 CLI: `tunemoves insert-bars score.json --before-bar 5 --bars 2 --preview`.
 Use `--output expanded.json --expected-revision N` instead of `--preview` to
@@ -438,3 +437,27 @@ change when a gap is closed. One Undo restores the gap.
 
 CLI: `tunemoves remove-empty-bars score.json --first-bar 5 --bars 2 --preview`.
 Use `--output closed.json --expected-revision N` to save a separate score.
+
+
+### Retime automation with an inserted or removed gap
+
+Enable **Retime mix and spatial automation…** in Arrangement sections
+or add `--retime-automation` to either whole-bar CLI command. The preview
+names the changed curves and whether it will insert a hold or close a flat
+span. Cancel leaves the score untouched.
+
+- Insert at an authored keyframe or within a flat segment. The curve holds
+  that exact value through the new bars, then resumes unchanged. Remove a
+  span only if its value is flat from the start through the far boundary;
+  equivalent internal points may be replaced by the boundary hold point.
+- Track and bus gain and balance, send and master gain, and spatial
+  position are supported. Gain interpolation remains linear in amplitude,
+  not in displayed dB. A cut through an interpolating segment without an
+  exact boundary point is refused rather than approximated. Spatial
+  segments must have identical authored position parameters to count as flat.
+- Curves must align without sample collisions or rounding changes at the
+  project's sample rate. This does not guarantee the same rounding if you
+  export at a different rate; it also does not promise unchanged effect or
+  synth state during the gap. No WAV data is changed.
+
+The whole edit, including inserted hold points, is one Undo.

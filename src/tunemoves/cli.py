@@ -244,6 +244,9 @@ def _parser() -> argparse.ArgumentParser:
     remove_bars.add_argument("--first-bar", type=int, required=True, help="One-based first empty bar")
     remove_bars.add_argument("--bars", type=int, required=True, help="Number of whole empty bars to remove")
     remove_bars.add_argument("--expected-revision", type=int, help="Optional revision returned by preview")
+    for bars_editor in (gap, remove_bars):
+        bars_editor.add_argument("--retime-automation", action="store_true",
+                                 help="Opt in to retiming eligible mix and spatial curves with a hold")
     remove_mode = remove_bars.add_mutually_exclusive_group(required=True)
     remove_mode.add_argument("--preview", action="store_true", help="Review effects without saving")
     remove_mode.add_argument("--output", "-o", type=Path, help="Save to a new project without replacing input")
@@ -642,11 +645,12 @@ def main(argv: list[str] | None = None) -> int:
             project = load_project(args.project)
             if args.expected_revision is not None and args.expected_revision != project.revision:
                 raise ValueError("Project revision changed; preview the current score again.")
-            plan = planner(project, bar, args.bars)
+            plan = planner(project, bar, args.bars, retime_automation=args.retime_automation)
             result = plan.to_dict()
             if not args.preview:
                 command = {"type": "remove_empty_bars" if removing else "insert_bars",
-                           "first_bar" if removing else "before_bar": bar, "bars": args.bars}
+                           "first_bar" if removing else "before_bar": bar, "bars": args.bars,
+                           "retime_automation": args.retime_automation}
                 changed = ProjectSession(project).apply(command, plan.revision)
                 result["project"] = str(save_project(changed, args.output))
                 result["result_revision"] = changed.revision
