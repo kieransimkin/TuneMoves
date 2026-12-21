@@ -106,8 +106,11 @@ def test_real_worker_rejects_nonplugin(tmp_path):
 
 
 @pytest.mark.skipif(not os.environ.get('TUNEMOVES_TEST_VST3'), reason='Set real VST3 instrument path')
-def test_real_vst_instrument(tmp_path):
-    from shutil import copytree
+@pytest.mark.parametrize('rate', [44100, 48000])
+def test_real_vst_instrument(tmp_path, rate):
+    from array import array
+    import hashlib
+    from shutil import copy2, copytree
 
     from tunemoves.core import TempoChange
     from tunemoves.instruments.soundfont import MissingInstrumentError
@@ -115,9 +118,12 @@ def test_real_vst_instrument(tmp_path):
 
     path = Path(os.environ['TUNEMOVES_TEST_VST3'])
     python = os.environ.get('TUNEMOVES_VST_PYTHON')
-    names = inspect_plugin(path, python=python)['names']
+    discovered = inspect_plugin(path, python=python)
+    names = discovered['names']
+    assert names, f"No VST3 classes reported by Pedalboard {discovered.get('host_version')}"
     name = os.environ.get('TUNEMOVES_TEST_VST3_NAME') or names[0]
-    assignment = capture_instrument(path, name, python=python)
+    assert name in names, names
+    assignment = capture_instrument(path, name, python=python, preset=os.environ.get('TUNEMOVES_TEST_VST3_PRESET'))
     project = new_project('Native VST proof')
     project.tempo_changes = [TempoChange(0, 500000), TempoChange(480, 1000000)]
     track = Track('Instrument', instrument=assignment)
@@ -126,18 +132,35 @@ def test_real_vst_instrument(tmp_path):
     project.tracks.append(track)
     saved = tmp_path / 'project.tunemoves.json'
     save_project(project, saved)
+    original_bytes = saved.read_bytes()
     original = load_project(saved)
+    assert original.tracks[0].instrument == assignment
     target = tmp_path / 'master.wav'
-    options = dict(cache_dir=tmp_path / 'cache', vst_python=python, tail_seconds=0.3)
+    options = dict(cache_dir=tmp_path / 'cache', vst_python=python, tail_seconds=0.3, sample_rate=rate)
     result = render_project(original, target, **options)
-    with wave.open(str(result.path), 'rb') as audio:
-        assert audio.getnframes() == result.frames == 110400
-        assert any(audio.readframes(12000))
-        audio.setpos(72000)
-        assert any(audio.readframes(12000))
+
+    def measured_peaks(file):
+        with wave.open(str(file), 'rb') as audio:
+            assert (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) == (rate, 2, 2)
+            # Two seconds of score plus 300 ms of tail.
+            assert audio.getnframes() == result.frames == 23 * rate // 10
+            peaks = []
+            for start in (0, 3 * rate // 2):
+                audio.setpos(start)
+                samples = array('h', audio.readframes(rate // 4))
+                if sys.byteorder != 'little':
+                    samples.byteswap()
+                peaks.append(max(map(abs, samples)))
+            assert min(peaks) > 32, "Both note windows must contain signal above PCM noise"
+            return peaks
+
+    peaks = measured_peaks(result.path)
     record = json.loads(result.track_receipts[0].receipt_path.read_text(encoding='utf-8'))
-    assert [event[0] for event in record['identity']['events'][:4]] == [0, 12000, 72000, 96000]
+    assert [event[0] for event in record['identity']['events'][:4]] == [0, rate // 4, 3 * rate // 2, 2 * rate]
+    assert record['identity']['worker_warmup_frames'] == 512
     assert record['identity']['instrument']['state_sha256']
+    assert result.sha256 == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert not result.cache_hit
     assert 'state_b64' not in json.dumps(record)
     previous = target.read_bytes()
     missing = {**assignment, 'path': str(tmp_path / 'missing.vst3')}
@@ -145,14 +168,97 @@ def test_real_vst_instrument(tmp_path):
     with pytest.raises(MissingInstrumentError):
         render_project(original, target, overwrite=True, **options)
     assert target.read_bytes() == previous
+    relocation = tmp_path / 'relocated'
+    relocation.mkdir()
+    relocated = relocation / path.name
+    if companion := os.environ.get('TUNEMOVES_TEST_VST3_COMPANION'):
+        # An explicitly selected portable factory-data directory can be needed
+        # beside a moved plug-in. Never infer or copy user plugin state.
+        companion_path = Path(companion).resolve(strict=True)
+        assert companion_path.is_dir() and companion_path.parent == path.resolve().parent
+        copytree(companion_path, relocation / companion_path.name)
     if path.is_dir():
-        relocated = copytree(path, tmp_path / path.name)
-        original.tracks[0].instrument = relink_instrument(missing, relocated)
-        assert original.tracks[0].instrument['state_b64'] == assignment['state_b64']
-        recovered = render_project(original, tmp_path / 'recovered.wav', **options)
-        assert recovered.frames == result.frames
-        with wave.open(str(recovered.path), 'rb') as audio:
-            assert any(audio.readframes(12000))
+        copytree(path, relocated)
+    else:
+        copy2(path, relocated)
+    original.tracks[0].instrument = relink_instrument(missing, relocated)
+    assert original.tracks[0].instrument == {**assignment, 'path': str(relocated)}
+    recovered = render_project(original, tmp_path / 'recovered.wav', **options)
+    assert not recovered.cache_hit and measured_peaks(recovered.path)
+    assert saved.read_bytes() == original_bytes
+    print(f"{name} / Pedalboard {discovered.get('host_version')} / {rate} Hz: "
+          f"{result.frames} frames, note peaks {peaks}, relocation verified")
+
+
+
+@pytest.mark.skipif(not os.environ.get('TUNEMOVES_TEST_VST3'), reason='Set real VST3 instrument path')
+def test_real_vst_desktop_scan_capture_and_reopen(tmp_path, monkeypatch):
+    import time
+
+    pytest.importorskip('PySide6.QtWebEngineWidgets')
+    from PySide6.QtGui import QAction
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMainWindow
+    from tunemoves.desktop.app import main
+    from tunemoves.desktop.vst3_editor import VST3Dialog
+
+    project = new_project('Native desktop instrument')
+    project.tracks.append(Track('Unassigned MIDI'))
+    source = save_project(project, tmp_path / 'before.tunemoves.json')
+    before = source.read_bytes()
+    output = tmp_path / 'assigned.tunemoves.json'
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    monkeypatch.setenv('TUNEMOVES_RECOVERY_DIR', str(tmp_path / 'recovery'))
+    app = QApplication.instance() or QApplication(['vst3-native-qa'])
+    seen = []
+
+    def wait_for_job(dialog):
+        deadline = time.monotonic() + 35
+        while dialog.future is not None:
+            assert time.monotonic() < deadline, dialog.note.text()
+            QTest.qWait(20)
+
+    def dialog_exec(dialog):
+        try:
+            wait_for_job(dialog)
+            dialog.plugin.setEditText(os.environ['TUNEMOVES_TEST_VST3'])
+            assert dialog.probe.isEnabled() and not dialog.capture.isEnabled()
+            dialog.probe.click()
+            wait_for_job(dialog)
+            assert dialog.capture.isEnabled(), dialog.note.text()
+            name = os.environ.get('TUNEMOVES_TEST_VST3_NAME') or dialog.names.itemText(0)
+            assert dialog.names.findText(name) >= 0
+            dialog.names.setCurrentText(name)
+            dialog.preset.setText(os.environ.get('TUNEMOVES_TEST_VST3_PRESET', ''))
+            dialog.capture.click()
+            wait_for_job(dialog)
+            assert dialog.assignment and dialog.assignment['instrument']['plugin_name'] == name, dialog.note.text()
+            return dialog.result()
+        finally:
+            if dialog.assignment is None:
+                dialog.reject()
+
+    def app_exec(_):
+        window, = [w for w in app.topLevelWidgets() if isinstance(w, QMainWindow) and w.isVisible()]
+        try:
+            action, = [a for a in window.findChildren(QAction) if 'VST3 instruments' in a.text()]
+            action.trigger()
+            assignment = window.controller.project.tracks[0].instrument
+            assert assignment and assignment['kind'] == 'vst3'
+            assert window.controller.project.revision == project.revision + 1
+            assert window.write_project(output)
+            window.read_project(str(output))
+            assert window.controller.project.tracks[0].instrument == assignment
+            assert source.read_bytes() == before
+            seen.append(assignment['plugin_name'])
+        finally:
+            window.controller.open(source)
+            window.close()
+        return 0
+
+    monkeypatch.setattr(VST3Dialog, 'exec', dialog_exec)
+    monkeypatch.setattr(QApplication, 'exec', app_exec)
+    assert main([str(source)]) == 0 and len(seen) == 1
 
 
 def test_worker_protocol_state_preset_and_pcm_conversion(tmp_path, monkeypatch):
@@ -179,11 +285,11 @@ class Plugin:
     def process(self, messages, duration, sample_rate, num_channels, buffer_size, reset):
         assert self.raw_state == b'preset state'
         assert not reset and num_channels == 2
-        assert messages[0] == (bytes([0x92,60,96]),0.0)
-        assert messages[1][1] == 1.5
+        assert messages[0] == (bytes([0x92,60,96]),512/sample_rate)
+        assert messages[1][1] == (12000 + 512)/sample_rate
         audio = np.zeros((2, round(duration * sample_rate)), dtype=np.float32)
-        audio[0,:] = 0.25
-        audio[1,:] = -0.25
+        audio[0,512:] = 0.25
+        audio[1,512:] = -0.25
         return audio
 def load_plugin(path, plugin_name):
     assert plugin_name == 'Fixture'

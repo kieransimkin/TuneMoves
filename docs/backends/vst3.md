@@ -55,7 +55,11 @@ The PPQ tempo map determines note/controller sample positions, including tempo
 changes. MIDI channels and expression messages remain intact; program-change
 messages may change a plugin's restored preset. SysEx is rejected by the existing
 assigned-render path. Sustain, sostenuto and all-notes-off messages terminate
-the finite performance before its release tail. Output must be finite stereo
+the finite performance before its release tail. The offline host prerolls one
+512-sample block so a plug-in that ignores its initial MIDI block does not
+drop the first note. The worker removes that block from the PCM and records
+the count in the track receipt. The exported sample clock and length are
+unchanged; this is not plug-in latency compensation. Output must be finite stereo
 16-bit PCM at the requested sample rate and exact frame count. The full-buffer
 host path is bounded to 32 Mi frames (about 11.6 minutes at 48 kHz, including
 release tail); this is not a cap on native plugin allocations. Track clipping
@@ -111,6 +115,17 @@ $env:TUNEMOVES_TEST_VST3_NAME = 'Synth'
 uv run --no-sync python scripts/check.py -- tests/test_vst3.py
 ```
 
+The optional native gate now checks both 44.1 and 48 kHz, confirms signal in
+the first note window and after a tempo change, and verifies relinking still
+uses the captured state. With Qt installed it also drives the desktop's real
+Scan and Capture actions, saves the assignment and reopens it. Set
+`TUNEMOVES_TEST_VST3_PRESET` for a known sounding preset if needed. For a
+portable instrument that needs sibling factory files, optionally set
+`TUNEMOVES_TEST_VST3_COMPANION` to that directory (for example, SurgeXTData
+in the official portable Surge XT package). It is copied only into owned
+test scratch for the relocation check; the application does not bundle or
+relocate a plug-in's companion data.
+
 Still outstanding: wider plugin and macOS qualification; class IDs
 beyond the host's name selector; native editor and parameter UI; plugin-side host
 BPM/PPQ transport (different from MIDI event timing), sample-accurate parameter
@@ -139,3 +154,16 @@ rendered an audible two-note score with a tempo change and a 0.3 s tail.
 An intentionally missing assignment preserved the existing WAV. A
 byte-identical relocated bundle rendered again with the saved state.
 This is a single plug-in qualification, not a compatibility guarantee.
+
+
+### Windows first-note regression (21 December 2026)
+
+On Dragon with Pedalboard 0.9.23, the official portable
+[Surge XT 1.3.4](https://github.com/surge-synthesizer/releases-xt/releases/tag/1.3.4)
+scanned and captured state but exported silence for a note placed at sample
+zero. The later note was present. A silent startup block restored the first
+note. The tested two-note score plus 300 ms tail is exactly 101,430 frames at
+44.1 kHz and 110,400 at 48 kHz. Repeat with the official portable factory data
+present when relocating Surge XT. The OB-Xf 1.0.3 reference also renders both
+notes at both rates and reopens from the desktop workflow. These are offline
+checks, not native host-tempo, driver or timing-compensation qualification.

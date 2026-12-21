@@ -42,8 +42,11 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   [qualification](docs/soundfont-desktop-qualification.md) covers saved presets,
   a two-minute score and cancellation with native FluidSynth 2.6.4.
   Experimental offline VST3 discovery, raw-state capture and render workers use
-  an optional separate Pedalboard interpreter. Native Windows instrument proof,
-  plugin editors, host transport/latency, CLAP and live transport remain open.
+  an optional separate Pedalboard interpreter. The Windows offline worker
+  primes the plug-in before dispatching score MIDI; its added input frames
+  are not present in the master. Plug-in editors, native host transport and
+  latency compensation, wider platform coverage, CLAP and live transport
+  remain open.
 - Arrangement: desktop and CLI audio imports, verified PCM16/24 and float32 WAV
   references, source trims, beat- or sample-anchored placement, fades and relinking.
   Offline rendering supports original linear or band-limited conversion at mismatched

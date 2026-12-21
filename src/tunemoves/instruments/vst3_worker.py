@@ -50,15 +50,27 @@ def execute(job, result):
     import numpy as np
 
     rate, frames = job['sample_rate'], job['frames']
-    # Full-buffer API: cap memory to 256 MiB of stereo float samples, before conversion.
+    # Bound the exported stereo float buffer to 256 MiB, excluding guard blocks.
     if type(frames) is not int or not 1 <= frames <= 32 * 1024 * 1024:
         raise ValueError('VST3 render exceeds the current bounded-buffer limit.')
     plugin.raw_state = base64.b64decode(job['state_b64'], validate=True)
-    messages = [(bytes(raw), sample / rate) for sample, raw in job['events']]
-    audio = plugin.process(messages, duration=frames / rate, sample_rate=rate,
-                           num_channels=2, buffer_size=512, reset=False)
-    if audio.shape != (2, frames) or not np.isfinite(audio).all():
-        raise ValueError(f'Unexpected or nonfinite plugin output: {audio.shape}')
+    block = 512
+    # Some plug-ins drop MIDI in the first block after opening. Run that
+    # block with no score events, then remove it from the final track PCM.
+    # The shift is integral and applies to every event, including release
+    # controllers; the written audio and receipts stay on the original clock.
+    warmup = block
+    process_frames = frames + warmup
+    messages = [(bytes(raw), (sample + warmup) / rate) for sample, raw in job['events']]
+    # Pedalboard accepts seconds and can truncate at a floating-point
+    # boundary. A trailing guard block makes that rounding harmless.
+    audio = plugin.process(messages, duration=(process_frames + block) / rate, sample_rate=rate,
+                           num_channels=2, buffer_size=block, reset=False)
+    if audio.ndim != 2 or audio.shape[0] != 2 or audio.shape[1] < process_frames:
+        raise ValueError(f'Unexpected plugin output shape: {audio.shape}')
+    audio = audio[:, warmup:process_frames]
+    if not np.isfinite(audio).all():
+        raise ValueError('Nonfinite plugin output.')
     clipped = int(np.count_nonzero((audio > 1) | (audio < -1)))
     with wave.open(str(result.parent / 'track.wav'), 'wb') as output:
         output.setparams((2, 2, rate, frames, 'NONE', 'not compressed'))
@@ -66,7 +78,8 @@ def execute(job, result):
             chunk = audio[:, start:start + 65536].T
             pcm = np.clip(np.rint(chunk * 32768), -32768, 32767).astype('<i2')
             output.writeframesraw(pcm.tobytes())
-    return {'frames': frames, 'host_version': pedalboard.__version__, 'clipped_samples': clipped}
+    return {'frames': frames, 'host_version': pedalboard.__version__,
+            'clipped_samples': clipped, 'warmup_frames': warmup}
 
 
 if __name__ == '__main__':

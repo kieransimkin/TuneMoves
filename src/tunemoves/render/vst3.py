@@ -62,6 +62,7 @@ def render_track(project, track, instrument, mix, *, cache, frames, sample_rate,
         descriptor['state_sha256'] = hashlib.sha256(instrument.state).hexdigest()
         identity = {'render_schema': RENDER_SCHEMA, 'backend': 'pedalboard-vst3',
                     'host_version': response.get('host_version'), 'instrument': descriptor,
+                    'worker_warmup_frames': response.get('warmup_frames', 0),
                     'events': events, 'sample_rate': sample_rate, 'frames': frames,
                     'tail_seconds': tail_seconds, 'nonce': uuid4().hex}
         # Some plugins use random oscillators/external sample libraries. A nonce prevents

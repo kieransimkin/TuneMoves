@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - native VST3 first-note reliability
+
+- Warm up the offline instrument worker before sending score MIDI. Discard
+  the warm-up and trailing guard from the written PCM without changing the
+  project's timing or export length.
+
 ## Unreleased - WAV delivery measurements
 
 - Measure local WAV loudness, estimated true peak and sample rails without
