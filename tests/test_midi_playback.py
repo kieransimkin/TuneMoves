@@ -156,8 +156,9 @@ def test_cli_does_not_open_an_output_for_an_empty_selection(tmp_path, monkeypatc
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("repeat_section", [False, True])
-def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, monkeypatch, repeat_section):
+@pytest.mark.parametrize("mode", ["normal", "repeat", "clock"])
+def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, monkeypatch, mode):
+    repeat_section = mode == "repeat"
     pytest.importorskip("PySide6.QtWebEngineWidgets")
     from PySide6.QtGui import QAction
     from PySide6.QtTest import QTest
@@ -204,6 +205,12 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
             assert not dialog.play_button.isEnabled() and not opened
             dialog.section.setCurrentIndex(1)
             dialog.passes.setValue(3)
+        assert not dialog.send_clock.isChecked()
+        if mode == "clock":
+            dialog.send_clock.setChecked(True)
+            assert not dialog.passes.isEnabled()
+        if repeat_section:
+            assert not dialog.send_clock.isEnabled()
         dialog.play_button.click()
         if repeat_section:
             wait_for(lambda: sum(packet.type == "note_on" for packet in packets) == 2)
@@ -214,6 +221,12 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
         wait_for(lambda: closed.is_set() and dialog.future is None)
         assert opened == [("Virtual fixture", False)]
         assert packets[-1] == msg("note_off", note=57, velocity=0)
+        if mode == "clock":
+            assert packets[-2].bytes() == [0xFC]
+            assert sum(item.type == "start" for item in packets) == 1
+            assert any(item.type == "clock" for item in packets)
+        else:
+            assert not any(item.type in {"start", "clock", "stop"} for item in packets)
         assert not any(item.type == "note_on" and item.note == 62 for item in packets)
         assert dialog.position.text().startswith("1/3" if repeat_section else "0/1")
         dialog.close()

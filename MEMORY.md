@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Outgoing MIDI Clock
+
+- Keep clock opt-in. Use exact quarter-based pulse ticks, validated 14-bit
+  song position, a short tempo lead-in, and Stop only for a started transport.
+  Defer loop resynchronization and external hardware timing qualification.
+
 ## 2026-12-21 - External MIDI bar and section transport
 
 - Resolve the transport range on the score clock. Repeat with absolute

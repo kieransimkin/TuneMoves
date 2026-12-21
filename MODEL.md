@@ -32,8 +32,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   the suggestion without review.
 - External MIDI transport: bar, tick and named-section ranges with bounded
   repeats on an absolute monotonic clock. Each pass boundary releases owned
-  notes and pedals. Windows desktop and CLI are verified with a fixture port;
-  physical output timing, device sync and audio overdubbing are separate.
+  notes and pedals. Optional outgoing MIDI Clock sends 24 pulses per quarter,
+  Start or a representable song-position/Continue, and scoped Stop for one
+  pass. Windows desktop and CLI are verified with fixture ports; physical
+  clock lock, input sync and audio overdubbing remain separate.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - outgoing MIDI Clock
+
+- Send opt-in MIDI Clock, Start or Song Position/Continue, and scoped Stop
+  to a selected output using the same stepped timebase as score notes.
+
 ## Unreleased - external MIDI section transport
 
 - Play a tick range, authored bar range or named section to an external MIDI

@@ -60,6 +60,8 @@ class MidiPlaybackDialog(QDialog):
         self.passes.setToolTip("Total plays, including the first. Stop can end playback at any time.")
         self.chase = QCheckBox("Restore program and common controllers at the start")
         self.chase.setChecked(True)
+        self.send_clock = QCheckBox("Send MIDI Clock and transport")
+        self.send_clock.setToolTip("Use with gear set to follow external MIDI Clock. Available for one pass.")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFormat("%p%")
@@ -82,6 +84,7 @@ class MidiPlaybackDialog(QDialog):
         form.addRow("Play section", self.section)
         form.addRow("Total passes", self.passes)
         form.addRow(self.chase)
+        form.addRow(self.send_clock)
         row = QHBoxLayout()
         for widget in (self.refresh_button, self.play_button, self.stop_button):
             row.addWidget(widget)
@@ -101,6 +104,8 @@ class MidiPlaybackDialog(QDialog):
         self.use_end_bar.toggled.connect(self.update_actions)
         self.range_mode.currentIndexChanged.connect(self.update_actions)
         self.section.currentIndexChanged.connect(self.update_actions)
+        self.send_clock.toggled.connect(self.update_actions)
+        self.passes.valueChanged.connect(self.update_actions)
         self.refresh_button.clicked.connect(self.refresh)
         self.play_button.clicked.connect(self.play)
         self.stop_button.clicked.connect(self.stop)
@@ -111,6 +116,8 @@ class MidiPlaybackDialog(QDialog):
         for widget in (self.output, self.range_mode, self.start_tick, self.use_end_tick, self.start_bar,
                        self.use_end_bar, self.section, self.passes, self.chase, self.refresh_button):
             widget.setEnabled(idle)
+        self.send_clock.setEnabled(idle and self.passes.value() == 1)
+        self.passes.setEnabled(idle and not self.send_clock.isChecked())
         mode = self.range_mode.currentData()
         for row in (self.start_tick, self.use_end_tick):
             self.form.setRowVisible(row, mode == "ticks")
@@ -145,7 +152,8 @@ class MidiPlaybackDialog(QDialog):
         self.sent = 0
         self.shared = ()
         self.progress.reset()
-        self.note.setText("Preparing the selected score range…")
+        self.note.setText("Preparing MIDI Clock and sending a short clock lead-in."
+                          if self.send_clock.isChecked() else "Preparing the selected score range…")
         self.position.setText(" ")
         mode = self.range_mode.currentData()
         if mode == "section":
@@ -159,10 +167,11 @@ class MidiPlaybackDialog(QDialog):
             selection = {"start_tick": self.start_tick.value(),
                          "end_tick": self.end_tick.value() if self.use_end_tick.isChecked() else None}
         self.pass_count = self.passes.value()
-        self.start("play", self.transport, port, selection, self.chase.isChecked(), self.pass_count)
+        self.start("play", self.transport, port, selection, self.chase.isChecked(), self.pass_count,
+                   self.send_clock.isChecked())
 
-    def transport(self, port, selection, chase, passes):
-        plan = plan_playback(self.project, chase=chase, passes=passes, **selection)
+    def transport(self, port, selection, chase, passes, send_clock):
+        plan = plan_playback(self.project, chase=chase, passes=passes, send_clock=send_clock, **selection)
         self.total_ns = plan.duration_ns * passes
         self.pass_ns = plan.duration_ns
         self.range_origin = self.clock.seconds_fraction(plan.start_tick)
@@ -218,7 +227,8 @@ class MidiPlaybackDialog(QDialog):
                     self.progress.setValue(1000)
                 self.position.setText(f"{result.passes_completed}/{self.pass_count} passes completed")
                 title = "Stopped" if result.stopped else "Playback complete"
-                self.note.setText(f"{title} · {result.sent} MIDI messages sent. The device is closed.")
+                pulses = f" ({result.clock_pulses} running clock pulses)" if result.clock_pulses else ""
+                self.note.setText(f"{title} · {result.sent} MIDI messages sent{pulses}. The device is closed.")
         except (OSError, RuntimeError, ValueError) as error:
             self.note.setText("\n".join([str(error), *getattr(error, "__notes__", [])]))
         self.update_actions()

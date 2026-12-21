@@ -137,8 +137,10 @@ and does not qualify device drivers or native instruments by itself.
 Phase 3 now includes bounded, explicitly armed MIDI input capture into an
 undoable editable take, plus [bar/section-aware external MIDI playback](midi-playback.md),
 bounded repeating ranges, and scoped note cleanup at each boundary.
-The desktop also records, reviews and inserts bounded PCM WAV takes. Live
-software monitoring, compensated overdubbing, synchronized device transport
+The desktop also records, reviews and inserts bounded PCM WAV takes, and sends
+outgoing MIDI Clock for a single pass, with Start/Continue/Stop and exact
+song-position starts over the score's tempo map. Incoming sync, clocked loops,
+audio/device synchronization, software monitoring, compensated overdubbing
 and sustained hardware qualification are still open. Independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
 rather than phase numbers alone, determine release order.
