@@ -200,13 +200,16 @@ def _parser() -> argparse.ArgumentParser:
     section_list.add_argument("project", type=Path)
     section_set = commands.add_parser("section-set", help="Add or update a named arrangement section")
     section_remove = commands.add_parser("section-remove", help="Remove a section without changing notes or audio")
-    for section in (section_set, section_remove):
+    section_copy = commands.add_parser("section-duplicate", help="Copy complete notes and clips to an empty section")
+    for section in (section_set, section_remove, section_copy):
         section.add_argument("project", type=Path)
-        section.add_argument("--id", required=section is section_remove, help="Existing section UUID")
+        section.add_argument("--id", required=section is not section_set, help="Existing section UUID")
         section.add_argument("--output", "-o", required=True, type=Path, help="New project file")
     section_set.add_argument("--name", required=True)
     section_set.add_argument("--start-tick", type=int, required=True)
     section_set.add_argument("--end-tick", type=int, required=True)
+    section_copy.add_argument("--name", required=True)
+    section_copy.add_argument("--start-tick", type=int, required=True)
     freeze = commands.add_parser("freeze-track", help="Render a reversible pre-fader instrument print")
     thaw = commands.add_parser("thaw-track", help="Restore an instrument without deleting its print")
     relocate = commands.add_parser("relink-frozen", help="Relink a byte-identical frozen WAV")
@@ -552,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 result = restore_bundle(args.archive, args.destination)
             _output(result.to_dict())
-        elif args.command in {"section-list", "section-set", "section-remove"}:
+        elif args.command in {"section-list", "section-set", "section-remove", "section-duplicate"}:
             from .core.commands import ProjectSession
             from .core.sections import sections
 
@@ -563,6 +566,9 @@ def main(argv: list[str] | None = None) -> int:
                            "end_tick": args.end_tick, **({"section_id": args.id} if args.id else {})}
             elif args.command == "section-remove":
                 command = {"type": "remove_section", "section_id": args.id}
+            elif args.command == "section-duplicate":
+                command = {"type": "duplicate_section", "section_id": args.id,
+                           "name": args.name, "start_tick": args.start_tick}
             if args.command != "section-list":
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))

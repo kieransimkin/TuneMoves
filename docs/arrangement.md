@@ -56,6 +56,59 @@ in the inspector. The original clip identity, source WAV and generated-take
 provenance travel with the clip. Track-level mixer settings belong to the
 destination; clip gain, trim and fades stay with the clip.
 
+### Duplicate a section across tracks
+
+Choose **Edit > Arrangement sections**, select a saved section, and click
+**Duplicate contents…**. Enter an empty destination start tick and a new
+section name. The default is at the end of the arrangement. Complete MIDI
+notes and audio clips are copied onto their existing tracks; the new section
+is the same length in ticks. The source, WAVs, and all project tempo,
+meter, routing, and automation remain unchanged. Undo removes the copied
+events, clips and section together.
+
+The start is inclusive and the end exclusive. A complete MIDI note may
+release on the end boundary. Notes that cross either source boundary,
+unpaired MIDI that would make the edit ambiguous, audio that straddles
+a source boundary, or a crossfade linking to a clip outside the source
+are rejected. The destination must not overlap any named section or
+contain notes, MIDI channel messages or audio clips, even on muted tracks.
+Existing section metadata and content are not shifted or overwritten.
+Thaw an instrument track before duplicating any of its MIDI notes.
+
+A MIDI-only passage retains offsets in ticks and takes on the destination's
+tempo. Audio copies require the same local stepped tempo pattern (in ticks)
+over both ranges. Beat-locked clips retain their tick offsets; sample-locked
+clips retain their offsets from the section start on the project sample
+clock, with anchors stored at the project sample rate. If a beat-locked
+copy would round to a different relative sample or cross a rendered
+boundary, the edit is rejected rather than shifting the clip. Audio is not
+stretched, resampled, or copied on disk. Linked crossfades inside the range
+are remapped to the new clip IDs. MIDI controller, program, and automation
+data are not copied. Audio renders can differ at the destination because
+surrounding musical context, global automation and effect tails stay put.
+
+To make a separate edited project from the CLI, run:
+
+```powershell
+tunemoves section-duplicate score.json --id SECTION_UUID --start-tick 7680 --name "Chorus repeat" -o repeated.json
+```
+
+For a command file with more edits, use
+`tunemoves edit score.json --commands duplicate.json --output repeated.json`:
+
+```json
+{
+  "type": "duplicate_section",
+  "section_id": "11111111-1111-4111-8111-111111111111",
+  "start_tick": 7680,
+  "name": "Chorus repeat"
+}
+```
+
+Use the section ID from `tunemoves show`; the example ID is a placeholder.
+An optional fresh `new_section_id` UUID makes the new section addressable
+from subsequent commands in the same file.
+
 ### Duplicate and reorder tracks
 
 Open **Edit > Duplicate track**, choose any MIDI or audio track, and give

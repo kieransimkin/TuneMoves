@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - multi-track section duplication
+
+- Copy complete MIDI notes and audio clips into a clear named destination in
+  one undoable edit. Remap crossfades without duplicating WAV files. Reject
+  boundary conflicts, occupied destinations and incompatible audio tempo grids.
+  The desktop section editor and validated CLI project edits use the same command.
+
 ## Unreleased - track variations and order
 
 - Duplicate MIDI or audio tracks into an independently editable muted copy,

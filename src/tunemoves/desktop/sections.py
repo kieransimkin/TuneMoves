@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
+    QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QPushButton,
     QSpinBox, QVBoxLayout,
 )
 
@@ -13,7 +13,7 @@ class SectionDialog(QDialog):
     def __init__(self, parent, current, apply):
         super().__init__(parent)
         self.setWindowTitle("Arrangement sections")
-        self.resize(540, 420)
+        self.resize(600, 420)
         self.current, self.apply = current, apply
         self.rows = []
         self.identity = None
@@ -38,9 +38,11 @@ class SectionDialog(QDialog):
         self.save.clicked.connect(self.commit)
         self.remove = QPushButton("Remove section")
         self.remove.clicked.connect(self.delete)
+        self.copy = QPushButton("Duplicate contents…")
+        self.copy.clicked.connect(self.duplicate)
         close = QPushButton("Done")
         close.clicked.connect(self.accept)
-        for button in (self.new, self.save, self.remove, close):
+        for button in (self.new, self.save, self.remove, self.copy, close):
             buttons.addWidget(button)
         self.status = QLabel("Sections follow the score tempo. Adding a section does not move any notes or audio.")
         self.status.setWordWrap(True)
@@ -74,6 +76,7 @@ class SectionDialog(QDialog):
         self.end.setValue(end)
         self.save.setText("Update section" if item else "Add section")
         self.remove.setEnabled(item is not None)
+        self.copy.setEnabled(item is not None)
 
     def commit(self):
         project = self.current()
@@ -86,6 +89,28 @@ class SectionDialog(QDialog):
             selected = next((item.id for item in sections(self.current()) if item.start_tick == start), None)
             self.refresh(selected)
             self.status.setText("Section saved in the score. Undo is available.")
+
+    def duplicate(self):
+        project = self.current()
+        source = next((row for row in sections(project) if row.id == self.identity), None)
+        if source is None:
+            return
+        last_start = MAX_TICK - (source.end_tick - source.start_tick)
+        append = max(project.duration_ticks, self.rows[-1].end_tick)
+        position, accepted = QInputDialog.getInt(
+            self, "Duplicate section contents",
+            "Start tick in an empty destination (MIDI notes and audio clips only):",
+            min(append, last_start), 0, last_start)
+        if not accepted:
+            return
+        name, accepted = QInputDialog.getText(
+            self, "Name the copied section", "New section name:",
+            text=f"{source.name[:75]} copy")
+        if accepted and self.apply({"type": "duplicate_section", "section_id": source.id,
+                                    "start_tick": position, "name": name.strip()}, project.revision):
+            selected = next(row.id for row in sections(self.current()) if row.start_tick == position)
+            self.refresh(selected)
+            self.status.setText("Copied notes and audio clips. Source and timing maps are unchanged. Undo is available.")
 
     def delete(self):
         if self.identity is not None and self.apply({"type": "remove_section", "section_id": self.identity},

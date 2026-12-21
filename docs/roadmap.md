@@ -119,7 +119,9 @@ and does not qualify device drivers or native instruments by itself.
 4. Expand reusable clip/automation interactions and routing for Phase 2.
    [Duplicate and reorder tracks](arrangement.md#duplicate-and-reorder-tracks)
    preserves authored positions and references while providing an editable, muted
-   copy; multi-track section edits and shared automation lanes remain open.
+   copy. [Copy a section across tracks](arrangement.md#duplicate-a-section-across-tracks)
+   into a clear destination without rewriting WAVs. Ripple editing, controller
+   duplication and shared automation lanes remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.

@@ -423,6 +423,10 @@ def _execute(project: Project, command: dict) -> None:
                 )) != original:
                     raise CommandError("A frozen print can only relink to identical audio.")
             track.metadata[FROZEN] = record.to_dict()
+    elif kind == "duplicate_section":
+        from .section_copy import duplicate_section
+
+        duplicate_section(project, command)
     elif kind in {"set_section", "remove_section"}:
         from .sections import edit_sections
 
