@@ -38,7 +38,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   clock lock, input sync and audio overdubbing remain separate.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
-  No third-party engine or SoundFont bank is bundled.
+  No third-party engine or SoundFont bank is bundled. The Windows desktop
+  [qualification](docs/soundfont-desktop-qualification.md) covers saved presets,
+  a two-minute score and cancellation with native FluidSynth 2.6.4.
   Experimental offline VST3 discovery, raw-state capture and render workers use
   an optional separate Pedalboard interpreter. Native Windows instrument proof,
   plugin editors, host transport/latency, CLAP and live transport remain open.

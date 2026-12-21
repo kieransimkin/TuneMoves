@@ -107,8 +107,9 @@ and does not qualify device drivers or native instruments by itself.
 
 ## Next concrete work
 
-1. Qualify the new desktop MIDI-to-SoundFont workflow on Dragon and macOS,
-   including selected banks, long projects, cancellation and saved sessions.
+1. Extend the [Dragon desktop SoundFont qualification](soundfont-desktop-qualification.md)
+   to macOS, third-party banks and physical audio output. The Windows check now
+   covers preset selection, a two-minute score, cancellation and session reload.
 2. Broaden native VST3 qualification beyond the verified Windows OB-Xf workflow.
    Explicit desktop discovery, state capture and identical-bundle recovery are implemented;
    native host transport, latency compensation and live device support remain open.
