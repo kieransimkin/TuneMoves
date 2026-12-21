@@ -1,5 +1,12 @@
 # Dated decisions
 
+## 2026-12-21 - Loopback timing calibration
+
+- Require explicit test confirmation and a direct return. Measure three
+  normalized probe correlations after subtracting the host start gap, and
+  apply the opposite signed offset only when the return is consistent.
+  Keep the test audio in memory and invalidate the filled correction on route changes.
+
 ## 2026-12-21 - Backed audio recording
 
 - Prepare the exact bounded mix slice before opening devices. Use a separately

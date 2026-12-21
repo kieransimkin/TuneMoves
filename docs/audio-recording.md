@@ -52,10 +52,29 @@ is kept for review, if nonempty.
 
 Backed takes default to sample-locked placement. TuneMoves starts with an
 estimate based on the backing position and the elapsed host time between the
-input and output start requests. Use the **Timing offset** and the same mix A/B
-comparison to correct it. This estimate does not measure either device's
-buffering or drift. Keep the backing in headphones: the app does not send your
+input and output start requests. Use the optional loopback measurement, the
+**Timing offset**, and the same mix A/B comparison to correct it. The host
+estimate alone does not measure either device's buffering or drift. Keep the backing in headphones: the app does not send your
 live input to the speakers or try to remove backing picked up by the mic.
 
-Windows tests use synthetic PCM and simulated input/output devices.
-Physical device timing and automatic latency calibration remain unverified.
+## Measure a loopback correction
+
+With backed recording enabled and the input/output selected, choose
+**Measure loopback…**. Use a direct line-level return to the first input
+channel, or your interface's digital loopback; turn speakers down before
+confirming. Input and backing sample rates must match. The app plays three
+quiet test pulses and measures the residual delay beyond the host start
+estimate already used by the recorder. It does not save the test capture.
+
+A consistent measurement fills **Timing offset** with the opposite sign
+so a late return moves the take earlier. An unclear, clipped, ambiguous or
+inconsistent return leaves the previous correction alone. The measurement
+is for this dialog and audio route only. Changing input or output clears the
+automatically filled value; a manually edited correction remains the user's
+choice. Remove the loopback route before recording the performance and
+check the result against the backing. Different drivers, routes, gains and
+buffers can change the correction.
+
+Windows tests use synthetic PCM and simulated devices. This does not provide
+live input monitoring, clock locking, drift correction, or qualification of a
+physical interface.

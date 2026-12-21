@@ -16,11 +16,12 @@ from PySide6.QtWidgets import (
 
 from tunemoves.core.arrangement import AudioClip, protect_audio_source
 from tunemoves.core.audio_recording import MAX_SECONDS, PcmDraft, recording_command
+from tunemoves.core.latency import CAPTURE_MS, measure_loopback, probe_pcm
 from tunemoves.core.sections import sections
 from tunemoves.desktop.backing_output import QtBackingOutput
 from tunemoves.desktop.beat_audition import QtBeatPlayback
 from tunemoves.platform.process import ProcessCancelled
-from tunemoves.render.overdub import MAX_CUE_SECONDS, audition_overdub, prepare_backing_cue, usable_backing
+from tunemoves.render.overdub import BackingCue, MAX_CUE_SECONDS, audition_overdub, prepare_backing_cue, usable_backing
 
 
 def choose_format(device: QAudioDevice, project_rate):
@@ -52,6 +53,8 @@ class AudioRecordDialog(QDialog):
         self.cue_future = self.cue_cancel = self.cue_output = None
         self.capture_origin = None
         self.outputs = []
+        self.measure_future = self.measure_cancel = self.measure_data = None
+        self.calibrated_offset = self.calibrated_format = None
         self.devices = []
         self.phase = "idle"
         self.last_data = 0.0
@@ -63,6 +66,8 @@ class AudioRecordDialog(QDialog):
         self.with_backing = QCheckBox("Play stereo backing while recording")
         self.with_backing.setToolTip("Use headphones; no live input is sent to this output. Up to 30 seconds.")
         self.output_device = QComboBox()
+        self.calibrate = QPushButton("Measure loopback…")
+        self.calibrate.setToolTip("Requires a direct line or interface loopback, not speakers or a microphone.")
         self.target = QLineEdit()
         self.target.setReadOnly(True)
         self.choose = QPushButton("Choose WAV…")
@@ -121,7 +126,7 @@ class AudioRecordDialog(QDialog):
         form = QFormLayout()
         form.addRow("Audio input", self.row(self.device, self.refresh_button))
         form.addRow(self.with_backing)
-        form.addRow("Headphone output", self.output_device)
+        form.addRow("Backing output", self.row(self.output_device, self.calibrate))
         form.addRow("Destination", self.row(self.target, self.choose))
         form.addRow("Track name", self.name)
         form.addRow("Placement reference", self.anchor)
@@ -143,6 +148,10 @@ class AudioRecordDialog(QDialog):
         self.device.currentIndexChanged.connect(self.update_actions)
         self.with_backing.toggled.connect(self.update_actions)
         self.output_device.currentIndexChanged.connect(self.update_actions)
+        self.device.currentIndexChanged.connect(self.clear_calibration)
+        self.with_backing.toggled.connect(self.clear_calibration)
+        self.output_device.currentIndexChanged.connect(self.clear_calibration)
+        self.calibrate.clicked.connect(self.start_calibration)
         self.choose.clicked.connect(self.choose_file)
         self.refresh_button.clicked.connect(self.refresh)
         self.record.clicked.connect(self.start_capture)
@@ -195,7 +204,9 @@ class AudioRecordDialog(QDialog):
         self.choose.setEnabled(self.phase in {"idle", "review"})
         self.record.setEnabled(ready and self.device.currentData() is not None and bool(self.target.text())
                                and (not backed or self.output_device.currentData() is not None))
-        self.stop_button.setEnabled(self.phase in {"preparing", "recording"})
+        self.calibrate.setEnabled(ready and backed and self.measure_future is None
+                                  and self.device.currentData() is not None and self.output_device.currentData() is not None)
+        self.stop_button.setEnabled(self.phase in {"preparing", "recording", "calibrating", "measuring"})
         self.audition.setEnabled(self.phase in {"review", "saved"})
         self.stop_review_button.setEnabled(self.phase in {"review", "saved"})
         self.save_button.setEnabled(self.phase == "review")
@@ -205,6 +216,111 @@ class AudioRecordDialog(QDialog):
         compare = self.phase == "saved" and placed and self.backing is not None and self.preview_future is None
         self.backing_only.setEnabled(compare)
         self.with_take.setEnabled(compare)
+
+    def clear_calibration(self):
+        before, self.calibrated_offset = self.calibrated_offset, None
+        self.calibrated_format = None
+        if before is not None and self.offset.value() == before:
+            self.offset.setValue(0)
+            self.note.setText("Loopback correction cleared because the audio route changed.")
+
+    def start_input(self, device, fmt, *, stamp=False):
+        self.source = QAudioSource(device, fmt, self)
+        self.source.setBufferSize(65536)
+        requested = monotonic_ns() if stamp else None
+        self.reader = self.source.start()
+        if self.reader is None or self.source.error() != QtAudio.Error.NoError:
+            raise RuntimeError("The selected audio input did not open. Check its availability and permissions.")
+        return requested
+
+    def start_calibration(self):
+        if not self.calibrate.isEnabled():
+            return
+        if QMessageBox.question(
+            self, "Measure loopback latency",
+            "Connect the selected output directly to the selected line input (first channel), "
+            "or enable interface loopback. Disconnect speakers or turn them down. "
+            "Play three short test pulses and measure the return?",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            device = self.devices[self.device.currentData()]
+            fmt = choose_format(device, self.project.sample_rate)
+            rate = self.backing.sample_rate
+            if rate != fmt.sampleRate():
+                raise ValueError("Loopback calibration needs matching input and backing rates.")
+            pcm, frames, _ = probe_pcm(rate)
+            self.measure_format = rate, fmt.channelCount()
+            self.measure_data = bytearray()
+            self.cue_output = QtBackingOutput(self, self.outputs[self.output_device.currentData()],
+                                             BackingCue(0, rate, frames, pcm))
+            start = self.start_input(device, fmt, stamp=True)
+            self.measure_host_gap = monotonic_ns() - start
+            self.cue_output.start()
+            self.measure_deadline = monotonic() + 3.2
+            self.phase = "calibrating"
+            self.note.setText("Measuring the loopback return. No calibration audio will be saved.")
+            self.update_actions()
+        except (OSError, ValueError, RuntimeError) as error:
+            self.end_calibration(f"Loopback unavailable: {error}")
+
+    def end_calibration(self, notice):
+        if self.measure_cancel is not None:
+            self.measure_cancel.set()
+        self.phase = "idle"
+        self.measure_data = None
+        self.release_input()
+        self.note.setText(notice)
+        self.update_actions()
+
+    def poll_calibration(self):
+        if self.phase == "calibrating":
+            try:
+                rate, channels = self.measure_format
+                limit = round(Fraction(CAPTURE_MS * rate, 1000)) * 2 * channels
+                remaining = limit - len(self.measure_data)
+                ready = min(int(self.reader.bytesAvailable()), remaining, 65536)
+                if ready > 0:
+                    self.measure_data.extend(bytes(self.reader.read(ready)))
+                if self.source.error() != QtAudio.Error.NoError or self.cue_output.status() == "failed":
+                    raise RuntimeError("The calibration input or output stopped.")
+                if len(self.measure_data) >= limit:
+                    self.release_input()
+                    samples = bytes(self.measure_data)
+                    self.measure_data = None
+                    cancel = self.measure_cancel = Event()
+
+                    def check():
+                        if cancel.is_set():
+                            raise ProcessCancelled("Loopback measurement cancelled.")
+
+                    self.measure_future = self.executor.submit(
+                        measure_loopback, samples, rate, channels, self.measure_host_gap, check=check
+                    )
+                    self.phase = "measuring"
+                elif monotonic() >= self.measure_deadline:
+                    raise RuntimeError("No complete calibration capture arrived in time.")
+            except (OSError, ValueError, RuntimeError) as error:
+                self.end_calibration(f"Loopback not applied: {error}")
+        if self.measure_future is not None and self.measure_future.done():
+            future, self.measure_future = self.measure_future, None
+            cancel, self.measure_cancel = self.measure_cancel, None
+            if cancel.is_set():
+                self.update_actions()
+                return
+            try:
+                measurement = future.result()
+            except (ValueError, RuntimeError) as error:
+                self.end_calibration(f"Loopback not applied: {error}")
+            else:
+                self.phase = "idle"
+                self.calibrated_format = self.measure_format
+                self.calibrated_offset = -measurement.offset_us / 1000
+                self.lock_to_samples.setChecked(True)
+                self.offset.setValue(self.calibrated_offset)
+                self.note.setText(f"Loopback correction: {self.calibrated_offset:+.3f} ms "
+                                  f"(three pulses; spread {measurement.spread_us / 1000:.3f} ms).")
+                self.update_actions()
 
     def selected_tick(self):
         tick = self.anchor.currentData()
@@ -314,6 +430,8 @@ class AudioRecordDialog(QDialog):
         if self.phase == "preparing":
             self.cue_cancel.set()
             self.note.setText("Cancelling backing preparation.")
+        elif self.phase in {"calibrating", "measuring"}:
+            self.end_calibration("Loopback measurement cancelled.")
         else:
             self.end_capture()
 
@@ -325,16 +443,16 @@ class AudioRecordDialog(QDialog):
                 self.cue_output = QtBackingOutput(self, self.outputs[self.output_device.currentData()], cue)
             device = self.devices[self.device.currentData()]
             fmt = choose_format(device, self.project.sample_rate)
+            if self.calibrated_format is not None and (
+                cue is None or self.calibrated_format != (fmt.sampleRate(), fmt.channelCount())
+                or cue.rate != fmt.sampleRate()
+            ):
+                self.clear_calibration()
             protect_audio_source(self.project, self.target.text())
             self.draft = PcmDraft(self.target.text(), rate=fmt.sampleRate(),
                                   channels=fmt.channelCount(), seconds=self.seconds.value())
             self.peak.setValue(0)
-            self.source = QAudioSource(device, fmt, self)
-            self.source.setBufferSize(65536)
-            input_requested = monotonic_ns() if cue is not None else None
-            self.reader = self.source.start()
-            if self.reader is None or self.source.error() != QtAudio.Error.NoError:
-                raise RuntimeError("The selected audio input did not open. Check its availability and microphone permissions.")
+            input_requested = self.start_input(device, fmt, stamp=cue is not None)
             if cue is not None:
                 playback_requested = monotonic_ns()
                 self.cue_output.start()
@@ -445,6 +563,7 @@ class AudioRecordDialog(QDialog):
         self.update_actions()
 
     def poll(self):
+        self.poll_calibration()
         if self.cue_future is not None and self.cue_future.done():
             future, self.cue_future = self.cue_future, None
             cancel, self.cue_cancel = self.cue_cancel, None
@@ -520,6 +639,8 @@ class AudioRecordDialog(QDialog):
             return
         if self.phase == "preparing":
             self.cue_cancel.set()
+        if self.phase in {"calibrating", "measuring"}:
+            self.end_calibration("Loopback measurement cancelled.")
         if self.phase == "recording":
             self.end_capture()
         if self.phase == "review" and QMessageBox.question(

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - loopback recording calibration
+
+- Measure repeatable residual delay through a selected audio route, reject
+  unreliable returns, and fill the backed recording timing offset without
+  saving calibration audio.
+
 ## Unreleased - backed audio recording
 
 - Play a verified stereo backing slice to an explicit headphone output while

@@ -140,11 +140,12 @@ bounded repeating ranges, and scoped note cleanup at each boundary.
 The desktop records bounded PCM WAV takes, compares saved takes against the
 current stereo mix, and supports manually corrected sample-locked placement.
 Backed recording can play a bounded stereo cue to an explicit headphone output
-while capturing input. This uses host start estimates, not clock calibration.
+while capturing input. An explicit direct-loopback test can measure a repeatable
+delay correction for the current audio route without recording a test file.
 It also sends outgoing MIDI Clock for a single pass, with Start/Continue/Stop and exact
 song-position starts over the score's tempo map. Incoming sync, clocked loops,
-audio/device synchronization, software monitoring, compensated overdubbing
-and sustained hardware qualification are still open. Independent adapter work
+clock-locked audio/device synchronization, software monitoring, and sustained
+hardware qualification of the overdub path are still open. Independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
 rather than phase numbers alone, determine release order.
 
