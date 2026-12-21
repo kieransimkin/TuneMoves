@@ -183,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             self.verify_stems_action = self.menu_action(render, "Verify mix stem folder...", "", self.verify_stems)
             self.pack_stems_action = self.menu_action(render, "Pack mix stem ZIP...", "", self.pack_stems)
             self.verify_stem_zip_action = self.menu_action(render, "Verify mix stem ZIP...", "", self.verify_stem_zip)
+            self.restore_stem_zip_action = self.menu_action(render, "Restore mix stem ZIP...", "", self.restore_stem_zip)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
@@ -870,6 +871,30 @@ def main(argv: list[str] | None = None) -> int:
                 self.start_stem_job("verify-stem-zip", "Verifying the stem ZIP without extracting it.",
                                     verify_stem_archive, Path(name))
 
+        def restore_stem_zip(self):
+            from tunemoves.render.stem_archive import restore_stem_archive
+
+            if self.job is not None:
+                return
+            name, _ = QFileDialog.getOpenFileName(self, "Restore an existing stem ZIP", "", "ZIP (*.zip)")
+            if not name:
+                return
+            source = Path(name)
+            parent = QFileDialog.getExistingDirectory(self, "Choose where to restore the checked folder",
+                                                       str(source.parent))
+            if not parent:
+                return
+            folder, ok = QInputDialog.getText(self, "Restore mix stem ZIP", "New folder name:",
+                                              text=f"{source.stem}-restored")
+            folder = folder.strip()
+            if not ok:
+                return
+            if not folder or folder.endswith(".") or any(c in folder for c in '/\\:*?"<>|'):
+                self.fail("Enter a single new folder name.")
+                return
+            self.start_stem_job("restore-stem-zip", "Checking and restoring the stem ZIP into a new folder.",
+                                restore_stem_archive, source, Path(parent) / folder)
+
         def start_stem_job(self, kind, message, function, *args):
             self.cancelled.clear()
             self.job_identity = self.active_identity()
@@ -1002,6 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action,
                            self.verify_stems_action, self.pack_stems_action, self.verify_stem_zip_action,
+                           self.restore_stem_zip_action,
                            self.pack_action,
                            self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
                            self.beat_grid_action, self.beat_analysis_action, self.loudness_action):
@@ -1433,6 +1459,10 @@ def main(argv: list[str] | None = None) -> int:
                 return
             if kind == "pack-stems":
                 self.status(f"Packed and verified {result.verification.stem_count} stems and reference: {result.path}")
+                return
+            if kind == "restore-stem-zip":
+                self.status(f"Restored and verified {result.verification.stem_count} stems and reference: "
+                            f"{result.directory}. Nothing was imported into the score.")
                 return
             if kind in {"verify-stems", "verify-stem-zip"}:
                 if kind == "verify-stem-zip":

@@ -1,6 +1,6 @@
 """Pack and verify an ordinary, portable, uncompressed mix-stem ZIP."""
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, replace
 import os
 from pathlib import Path
 import re
@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile, ZipInfo
 
 from tunemoves.core.bundle import _preflight_zip
 from tunemoves.platform.files import publish_staged_file
-from tunemoves.platform.temporary import allocate_file, ordinary_directory
+from tunemoves.platform.temporary import TemporaryDirectory, allocate_file, ordinary_directory
 from .project import _cancel
 from .stem_verify import StemVerification, _member, _verify_streams, verify_mix_stems
 from .stems import MANIFEST, MASTER, MAX_STEMS
@@ -65,10 +65,8 @@ def _archive_index(archive):
     return by_name
 
 
-def verify_stem_archive(source, *, cancelled=None):
-    """Check the ZIP directly without extracting any members to disk."""
-    source = Path(source).expanduser().absolute()
-    _cancel(cancelled)
+@contextmanager
+def _open_stem_archive(source):
     try:
         with _member(source.parent, _folder_id(source.parent), source.name) as (stream, size):
             if size > MAX_ARCHIVE_PAYLOAD + MAX_HEADERS:
@@ -78,21 +76,31 @@ def verify_stem_archive(source, *, cancelled=None):
             except ValueError as error:
                 raise ValueError("Invalid or excessive stem ZIP directory.") from error
             with ZipFile(stream, "r") as archive:
-                index = _archive_index(archive)
-
-                @contextmanager
-                def member(name):
-                    row = index[name]
-                    with archive.open(row) as data:
-                        yield data, row.file_size
-
-                def listed(expected):
-                    if set(index) != expected:
-                        raise ValueError("ZIP members disagree with the stem manifest's exact file list.")
-
-                report = _verify_streams(source, member, listed, cancelled)
+                yield archive, _archive_index(archive), size
     except (BadZipFile, StructError, NotImplementedError, EOFError) as error:
         raise ValueError("Invalid or damaged mix-stem ZIP.") from error
+
+
+def _verify_open_archive(source, archive, index, cancelled):
+    @contextmanager
+    def member(name):
+        row = index[name]
+        with archive.open(row) as data:
+            yield data, row.file_size
+
+    def listed(expected):
+        if set(index) != expected:
+            raise ValueError("ZIP members disagree with the stem manifest's exact file list.")
+
+    return _verify_streams(source, member, listed, cancelled)
+
+
+def verify_stem_archive(source, *, cancelled=None):
+    """Check the ZIP directly without extracting any members to disk."""
+    source = Path(source).expanduser().absolute()
+    _cancel(cancelled)
+    with _open_stem_archive(source) as (archive, index, size):
+        report = _verify_open_archive(source, archive, index, cancelled)
     return StemArchive(source, size, report)
 
 
@@ -151,3 +159,98 @@ def pack_stem_archive(folder, destination, *, cancelled=None):
         return StemArchive(destination, checked.size, checked.verification)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _same_directory(folder, stamp):
+    try:
+        return _folder_id(folder) == stamp
+    except (OSError, ValueError):
+        return False
+
+
+def _publish_restored_folder(stage, destination, names, *, windows=os.name == "nt"):
+    if windows:
+        # Python's Windows directory rename fails if the destination exists,
+        # and both directories reside on the same destination filesystem.
+        os.rename(stage, destination)
+        return
+    # POSIX rename may replace an existing empty directory. Reserve the new
+    # name and use exclusive links, with the verified manifest committed last.
+    destination.mkdir(exist_ok=False)
+    stamp = _folder_id(destination)
+    published = []
+    try:
+        for name in [*(name for name in names if name != MANIFEST), MANIFEST]:
+            if not _same_directory(destination, stamp):
+                raise ValueError("Restore destination changed during publication.")
+            src = stage / name
+            info = src.lstat()
+            publish_staged_file(src, destination / name, overwrite=False)
+            published.append((name, info.st_dev, info.st_ino))
+    except BaseException:
+        # Only remove files still identifiable as ours. Never remove other
+        # contents or a replacement folder created by a concurrent process.
+        if _same_directory(destination, stamp):
+            for name, device, inode in reversed(published):
+                with suppress(OSError):
+                    path = destination / name
+                    info = path.lstat()
+                    if (info.st_dev, info.st_ino) == (device, inode):
+                        path.unlink()
+            with suppress(OSError):
+                destination.rmdir()
+        raise
+
+
+@dataclass(frozen=True)
+class RestoredStemFolder:
+    directory: Path
+    source: Path
+    verification: StemVerification
+
+    def to_dict(self):
+        return {**self.verification.to_dict(), "directory": str(self.directory), "source_zip": str(self.source)}
+
+
+def restore_stem_archive(source, destination, *, cancelled=None):
+    """Restore only verified members to a new folder, without project import."""
+    source = Path(source).expanduser().absolute()
+    destination = Path(destination).expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Choose a fresh folder; an existing destination will not be replaced.")
+    parent_id = _folder_id(destination.parent)
+    _cancel(cancelled)
+    with TemporaryDirectory(dir=destination.parent, prefix="tm-stems-restore-") as scratch:
+        stage = Path(scratch) / "handoff"
+        stage.mkdir()
+        with _open_stem_archive(source) as (archive, index, _):
+            original = _verify_open_archive(source, archive, index, cancelled)
+            if not original.within_one_lsb:
+                raise ValueError("The archive mix differs by more than one PCM16 step; nothing was restored.")
+            payload = sum(row.file_size for row in index.values())
+            if shutil.disk_usage(stage).free < payload + MAX_HEADERS:
+                raise ValueError("Not enough free disk space to restore the mix-stem ZIP.")
+            for name in original.members:
+                _cancel(cancelled)
+                member = index[name]
+                with archive.open(member) as reader, (stage / name).open("xb") as writer:
+                    remaining = member.file_size
+                    while remaining:
+                        _cancel(cancelled)
+                        data = reader.read(min(COPY_BLOCK, remaining))
+                        if not data:
+                            raise ValueError(f"Truncated stem ZIP member while restoring: {name}.")
+                        writer.write(data)
+                        remaining -= len(data)
+                    if reader.read(1):
+                        raise ValueError(f"Unexpected extra bytes while restoring: {name}.")
+                    writer.flush()
+                    os.fsync(writer.fileno())
+        staged = verify_mix_stems(stage, cancelled=cancelled)
+        if staged.manifest_sha256 != original.manifest_sha256 or not staged.within_one_lsb:
+            raise ValueError("The staged folder does not reproduce the verified archive.")
+        if not _same_directory(destination.parent, parent_id):
+            raise ValueError("Restore destination parent changed before publication.")
+        _cancel(cancelled)
+        _publish_restored_folder(stage, destination, original.members)
+    return RestoredStemFolder(destination, source, replace(staged, directory=str(destination)))

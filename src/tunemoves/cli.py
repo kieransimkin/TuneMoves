@@ -176,6 +176,9 @@ def _parser() -> argparse.ArgumentParser:
     pack_stems = commands.add_parser("pack-stems", help="Package a verified mix-stem folder as an ordinary ZIP")
     pack_stems.add_argument("directory", type=Path)
     pack_stems.add_argument("destination", type=Path, help="New .zip outside the source export folder")
+    restore_stems = commands.add_parser("restore-stems", help="Restore a verified mix-stem ZIP to a fresh folder")
+    restore_stems.add_argument("source", type=Path)
+    restore_stems.add_argument("destination", type=Path, help="New folder in an existing directory")
     stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
     stems.add_argument("project", type=Path)
     stems.add_argument("directory", type=Path, help="New folder in an existing directory")
@@ -701,6 +704,10 @@ def main(argv: list[str] | None = None) -> int:
             from .render.stem_archive import pack_stem_archive
 
             _output(pack_stem_archive(args.directory, args.destination).to_dict())
+        elif args.command == "restore-stems":
+            from .render.stem_archive import restore_stem_archive
+
+            _output(restore_stem_archive(args.source, args.destination).to_dict())
         elif args.command == "export-stems":
             from .integrations.vibeflow import run_render
             from .render.stems import export_mix_stems

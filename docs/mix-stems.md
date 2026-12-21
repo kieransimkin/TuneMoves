@@ -84,3 +84,25 @@ supports ZIP64 and a 64 GiB payload limit; TuneMoves verification expects
 the original uncompressed package, without added names, directories,
 links or encryption. Results identify the exact manifest digest and measured
 reconstruction difference; they do not establish authorship or authenticity.
+
+
+## Restore a stem handoff to a new folder
+
+Choose **Audio → Restore mix stem ZIP…**, or run:
+
+```
+tunemoves restore-stems review.zip /path/to/new-folder
+```
+
+TuneMoves checks the archive before copying any members, then checks the
+staged folder's manifest, WAV bytes and PCM reconstruction again. Only the
+listed plain files are written. The destination must be a new name under an
+existing ordinary directory. The ZIP and the open score are unchanged.
+Nothing is imported into the score automatically.
+
+Windows hands over the checked folder with a same-filesystem,
+no-overwrite rename. On POSIX the destination is reserved exclusively and
+the manifest is published last, so the folder name can briefly be visible
+before handoff is complete. Cancellation is accepted before this short
+publication step; an interrupted write without a manifest is not a
+verified folder. Existing files or folders are never overwritten.
