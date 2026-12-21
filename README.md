@@ -175,7 +175,8 @@ and delay without changing source media.
 shared return bus. [Pack a portable project bundle](docs/project-bundles.md)
 to move the score, clip media and frozen prints together.
 [Lock audio to a precise sample or let it follow the beat grid](docs/clip-timebases.md).
-[Duplicate a section across tracks](docs/arrangement.md#duplicate-a-section-across-tracks),
+[Duplicate](docs/arrangement.md#duplicate-a-section-across-tracks) or
+[move](docs/arrangement.md#move-a-section-across-tracks) a section across tracks,
 [duplicate or reorder tracks](docs/arrangement.md#duplicate-and-reorder-tracks), or
 [split clips and crossfade their overlaps](docs/arrangement.md#split-clips-and-crossfade-an-overlap).
 [Check a project's render readiness](docs/render-check.md) without launching instruments.

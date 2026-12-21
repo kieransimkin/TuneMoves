@@ -109,6 +109,46 @@ Use the section ID from `tunemoves show`; the example ID is a placeholder.
 An optional fresh `new_section_id` UUID makes the new section addressable
 from subsequent commands in the same file.
 
+### Move a section across tracks
+
+Choose **Edit > Arrangement sections**, select a named section, and click
+**Move contents…**. Enter the start tick of a clear, non-overlapping range.
+The named section, complete MIDI notes, and audio clips move as one undoable
+edit. The section keeps its ID, name and tick length; clips keep their IDs,
+source references, trim, fades, and crossfade links. The source range is
+vacated, not replaced with duplicates. This is not a ripple edit: no other
+notes, clips or section markers are moved, and nothing on disk is rewritten.
+
+The same boundary and clear destination checks as duplication apply.
+The end is exclusive, but a note can release on the end boundary. A move
+also rejects non-note MIDI messages in the source range (such as CC, program
+change or SysEx) rather than stranding them. Move or clear those explicitly
+before moving the section. A containing or straddling audio clip, or a link
+to a clip outside the section, is not moved. Use the marker editor if you
+only want to change the section range without moving contents.
+
+MIDI notes keep their tick offsets and follow the destination tempo.
+For audio, the two ranges must have matching local tempo patterns.
+Beat-locked clips keep their tick offsets. Sample-locked clips keep their
+original clock rate, translating the anchor by the exact elapsed time
+between section starts. If that translation is not a whole number of
+samples on the original anchor clock, or would change rendered offsets
+on the project's sample clock, the move is rejected. Trim and clip fades
+travel with the clip. Track, send, bus, master and spatial automation
+are authored at absolute score ticks and stay where they are. TuneMoves
+does not currently store section-relative automation. Tempo and meter are
+not moved, and effect tails still depend on surrounding material.
+
+To save the edit to a new project:
+
+```powershell
+tunemoves section-move score.json --id SECTION_UUID --start-tick 7680 -o moved.json
+```
+
+For an edit command file, use
+`{"type":"move_section_contents","section_id":"...","start_tick":7680}`.
+Get the section UUID from `tunemoves section-list score.json`.
+
 ### Duplicate and reorder tracks
 
 Open **Edit > Duplicate track**, choose any MIDI or audio track, and give

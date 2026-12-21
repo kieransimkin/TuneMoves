@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - move section contents
+
+- Move an arrangement section and its complete notes and clips into a clear
+  non-overlapping range, preserving section/clip IDs and linked crossfades.
+  Keep absolute automation and all other content fixed. Preserve audio anchor
+  clocks exactly or reject the edit. Desktop and CLI use the same transaction.
+
 ## Unreleased - multi-track section duplication
 
 - Copy complete MIDI notes and audio clips into a clear named destination in

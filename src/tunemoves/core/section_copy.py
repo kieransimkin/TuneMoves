@@ -1,4 +1,4 @@
-"""Copy a named passage in-place across tracks without moving existing media."""
+"""Copy or move a named passage across tracks without touching media files."""
 from bisect import bisect_right
 from copy import deepcopy
 from dataclasses import replace
@@ -29,7 +29,7 @@ def _tempo_shape(clock, start, end):
     return result
 
 
-def _copy_notes(track, source, target):
+def _edit_notes(track, source, target, *, move):
     from .commands import _Pair, _finish_notes, _pairs
 
     pairs = _pairs(track)
@@ -49,6 +49,8 @@ def _copy_notes(track, source, target):
             continue
         if target.start_tick <= event.tick < target.end_tick:
             raise ValueError(f"Destination contains MIDI messages on {track.name!r}.")
+        if move and source.start_tick <= event.tick < source.end_tick:
+            raise ValueError(f"Source contains MIDI messages other than complete notes on {track.name!r}.")
         if (chosen and event.message["type"] in {"note_on", "note_off"}
                 and (source.start_tick <= event.tick < source.end_tick
                      or event.message["type"] == "note_on" and event.message["velocity"] > 0
@@ -58,9 +60,16 @@ def _copy_notes(track, source, target):
     if not chosen:
         return 0
     if FROZEN in track.metadata:
-        raise ValueError(f"Thaw {track.name!r} before copying notes on that track.")
-    translated = []
+        raise ValueError(f"Thaw {track.name!r} before editing section notes on that track.")
     offset = target.start_tick - source.start_tick
+    if move:
+        changed = {id(event) for pair in chosen for event in (pair.on, pair.off)}
+        for pair in chosen:
+            pair.on.tick += offset
+            pair.off.tick += offset
+        _finish_notes(track, pairs, changed)
+        return len(chosen)
+    translated = []
     # Preserve source raw-event ordering, including zero-velocity releases.
     events = {i: deepcopy(event) for pair in chosen
               for i, event in ((pair.on_index, pair.on), (pair.off_index, pair.off))}
@@ -78,7 +87,7 @@ def _copy_notes(track, source, target):
     return len(translated)
 
 
-def _copy_clips(project, track, assets, clock, source, target, source_span, target_span, same_tempo):
+def _edit_clips(project, track, assets, clock, source, target, source_span, target_span, same_tempo, *, move):
     clips = track_clips(track)
     rate = project.sample_rate
     source_frames = source.sample_range(project, rate)
@@ -95,18 +104,30 @@ def _copy_clips(project, track, assets, clock, source, target, source_span, targ
         if first < source_span[0] or last > source_span[1]:
             raise ValueError(f"An audio clip crosses a source boundary on {track.name!r}.")
         if not same_tempo:
-            raise ValueError("Copying audio requires matching tempo maps within source and destination.")
+            raise ValueError("Transferring audio requires matching tempo maps within source and destination.")
         if rendered[0] < source_frames[0] or rendered[1] > source_frames[1]:
             raise ValueError(f"An audio clip crosses a rendered source boundary on {track.name!r}.")
 
+        identity = clip.id if move else str(uuid4())
         if clip.sample_anchor is None:
-            new = replace(clip, id=str(uuid4()), start_tick=clip.start_tick + target.start_tick - source.start_tick)
+            new = replace(clip, id=identity, start_tick=clip.start_tick + target.start_tick - source.start_tick)
             # A fractional section start can cause independent rounding by a sample.
             if new.start_sample_at(clock, rate) - target_frames[0] != rendered[0] - source_frames[0]:
                 raise ValueError(f"These section boundaries would shift a beat-locked clip by a sample on {track.name!r}.")
         else:
-            anchor = SampleAnchor(target_frames[0] + rendered[0] - source_frames[0], rate)
-            new = replace(clip, id=str(uuid4()), sample_anchor=anchor, start_tick=clock.to_tick(anchor.seconds))
+            if move:
+                # Moving translates the exact anchor, not a rounded proxy on the render clock.
+                anchor_rate = clip.sample_anchor.sample_rate
+                shift = (target_span[0] - source_span[0]) * anchor_rate
+                if shift.denominator != 1:
+                    raise ValueError(f"The move is not an exact shift on the clip's sample clock on {track.name!r}.")
+                anchor = SampleAnchor(clip.sample_anchor.sample + int(shift), anchor_rate)
+                relative = round(anchor.seconds * rate) - target_frames[0]
+                if relative != rendered[0] - source_frames[0]:
+                    raise ValueError(f"The move would shift a sample-locked clip by a render sample on {track.name!r}.")
+            else:
+                anchor = SampleAnchor(target_frames[0] + rendered[0] - source_frames[0], rate)
+            new = replace(clip, id=identity, sample_anchor=anchor, start_tick=clock.to_tick(anchor.seconds))
         if new.start_sample_at(clock, rate) < target_frames[0] or new.end_sample(clock, asset, rate) > target_frames[1]:
             raise ValueError(f"An audio clip would cross the rendered destination boundary on {track.name!r}.")
         copies[clip.id] = new
@@ -126,21 +147,33 @@ def _copy_clips(project, track, assets, clock, source, target, source_span, targ
             if bool(old) != bool(new) or (old and old[1] - old[0] != new[1] - new[0]):
                 raise ValueError(f"The crossfade timing would change on {track.name!r}.")
             linked.append(Crossfade(copies[left].id, copies[right].id, link.curve))
-    track.metadata[CLIPS] = [item.to_dict() for item in [*clips, *copies.values()]]
-    store_crossfades(track, [*links, *linked])
+    if move:
+        # Keep clip IDs/links and their track ordering; no media or other clips change.
+        track.metadata[CLIPS] = [copies.get(item.id, item).to_dict() for item in clips]
+    else:
+        track.metadata[CLIPS] = [item.to_dict() for item in [*clips, *copies.values()]]
+        store_crossfades(track, [*links, *linked])
     return len(copies)
 
 
-def duplicate_section(project, command):
+def edit_section_contents(project, command):
     from .commands import _shape
 
-    _shape(command, {"type", "section_id", "start_tick", "name"}, {"new_section_id"})
+    move = command["type"] == "move_section_contents"
+    if move:
+        _shape(command, {"type", "section_id", "start_tick"})
+    else:
+        _shape(command, {"type", "section_id", "start_tick", "name"}, {"new_section_id"})
     source = section_by_id(project, command["section_id"])
     length = source.end_tick - source.start_tick
     start = require_int(command["start_tick"], "destination start tick", 0, MAX_TICK - length)
-    target = Section.from_dict({"id": command.get("new_section_id", str(uuid4())),
-                                "name": command["name"], "start_tick": start, "end_tick": start + length})
-    project.metadata[SECTIONS] = [row.to_dict() for row in [*sections(project), target]]
+    if move and _overlaps(start, start + length, source.start_tick, source.end_tick):
+        raise ValueError("Choose a destination that does not overlap the original section.")
+    target = Section.from_dict({"id": source.id if move else command.get("new_section_id", str(uuid4())),
+                                "name": source.name if move else command["name"],
+                                "start_tick": start, "end_tick": start + length})
+    others = [row for row in sections(project) if not move or row.id != source.id]
+    project.metadata[SECTIONS] = [row.to_dict() for row in sorted([*others, target], key=lambda row: row.start_tick)]
     sections(project)  # Check section ID, overlaps, time and count before inspecting each track.
     clock = project.tempo_map
     source_span = (clock.seconds_fraction(source.start_tick), clock.seconds_fraction(source.end_tick))
@@ -151,8 +184,10 @@ def duplicate_section(project, command):
     count = 0
     for track in project.tracks:
         if CLIPS in track.metadata:
-            count += _copy_clips(project, track, assets, clock, source, target, source_span, target_span, same_tempo)
+            count += _edit_clips(project, track, assets, clock, source, target, source_span, target_span,
+                                 same_tempo, move=move)
         else:
-            count += _copy_notes(track, source, target)
+            count += _edit_notes(track, source, target, move=move)
     if not count:
-        raise ValueError("The source section has no complete MIDI notes or audio clips to copy.")
+        action = "move" if move else "copy"
+        raise ValueError(f"The source section has no complete MIDI notes or audio clips to {action}.")
