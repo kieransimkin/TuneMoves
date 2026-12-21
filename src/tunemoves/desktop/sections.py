@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QSpinBox, QVBoxLayout,
 )
 
+from tunemoves.core.insert_bars import MAX_BARS, plan_insert_bars
+from tunemoves.core.meter import MeterMap
 from tunemoves.core.section_clear import plan_section_clear
 from tunemoves.core.sections import MAX_TICK, sections
 
@@ -53,13 +55,15 @@ class SectionDialog(QDialog):
         self.move.clicked.connect(self.move_contents)
         self.clear_media = QPushButton("Clear contents…")
         self.clear_media.clicked.connect(self.clear_contents)
+        self.gap = QPushButton("Insert empty bars...")
+        self.gap.clicked.connect(self.insert_gap)
         close = QPushButton("Done")
         close.clicked.connect(self.accept)
         for button in (self.new, self.save, self.remove, close):
             buttons.addWidget(button)
         media = QHBoxLayout()
         outer.addLayout(media)
-        for button in (self.copy, self.move, self.clear_media):
+        for button in (self.copy, self.move, self.clear_media, self.gap):
             media.addWidget(button)
         self.status = QLabel("Sections follow the score tempo. Adding a section does not move any notes or audio.")
         self.status.setWordWrap(True)
@@ -185,6 +189,43 @@ class SectionDialog(QDialog):
         if self.apply(command, project.revision):
             self.refresh(plan.section.id if picked is keep else None)
             self.status.setText("Section contents cleared. No source files were changed. Undo is available.")
+
+    def insert_gap(self):
+        project = self.current()
+        default = MeterMap(project.meter_changes, project.ticks_per_beat).position(self.start.value()).bar
+        bar, ok = QInputDialog.getInt(self, "Insert empty bars", "Before bar (first bar is 1):",
+                                     min(default, MAX_TICK), 1, MAX_TICK)
+        if not ok:
+            return
+        count, ok = QInputDialog.getInt(self, "Insert empty bars", "Number of bars:", 1, 1, MAX_BARS)
+        if not ok:
+            return
+        try:
+            plan = plan_insert_bars(project, bar, count)
+        except ValueError as error:
+            self.status.setText(str(error))
+            return
+        summary = plan.to_dict()
+        review = QMessageBox(self)
+        review.setWindowTitle("Review inserted bars")
+        review.setTextFormat(Qt.TextFormat.PlainText)
+        review.setText(f"Insert {count} empty bar(s) before bar {bar}, at tick {plan.first}?")
+        review.setInformativeText(
+            f"All later material shifts to make room for ticks [{plan.first}, {plan.last}). "
+            f"{summary['sections']} section marker(s) will move. Source media will not change."
+        )
+        review.setDetailedText("\n".join(
+            f"{row['name'] or 'Untitled track'}: {row['midi_events']} MIDI events, {row['audio_clips']} audio clips"
+            for row in summary["tracks"]
+        ))
+        review.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        review.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if review.exec() != QMessageBox.StandardButton.Ok:
+            return
+        command = {"type": "insert_bars", "before_bar": bar, "bars": count}
+        if self.apply(command, plan.revision):
+            self.refresh(self.identity)
+            self.status.setText("Empty bars inserted. No source files changed. Undo is available.")
 
     def delete(self):
         if self.identity is not None and self.apply({"type": "remove_section", "section_id": self.identity},

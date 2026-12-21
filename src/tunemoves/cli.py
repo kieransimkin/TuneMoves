@@ -231,6 +231,14 @@ def _parser() -> argparse.ArgumentParser:
     clear_mode = section_clear.add_mutually_exclusive_group(required=True)
     clear_mode.add_argument("--preview", action="store_true", help="Report track and content counts without saving")
     clear_mode.add_argument("--output", "-o", type=Path, help="Save to a new project without replacing the input")
+    gap = commands.add_parser("insert-bars", help="Preview or ripple-insert empty bars before existing content")
+    gap.add_argument("project", type=Path)
+    gap.add_argument("--before-bar", type=int, required=True, help="One-based bar number")
+    gap.add_argument("--bars", type=int, required=True, help="Number of whole bars to insert")
+    gap.add_argument("--expected-revision", type=int, help="Optional revision returned by preview")
+    gap_mode = gap.add_mutually_exclusive_group(required=True)
+    gap_mode.add_argument("--preview", action="store_true", help="Review effects without saving")
+    gap_mode.add_argument("--output", "-o", type=Path, help="Save to a new project without replacing input")
     freeze = commands.add_parser("freeze-track", help="Render a reversible pre-fader instrument print")
     thaw = commands.add_parser("thaw-track", help="Restore an instrument without deleting its print")
     relocate = commands.add_parser("relink-frozen", help="Relink a byte-identical frozen WAV")
@@ -612,6 +620,21 @@ def main(argv: list[str] | None = None) -> int:
             result = plan.to_dict()
             if not args.preview:
                 changed = ProjectSession(project).apply(batch, plan.revision)
+                result["project"] = str(save_project(changed, args.output))
+                result["result_revision"] = changed.revision
+            _output(result)
+        elif args.command == "insert-bars":
+            from .core.commands import ProjectSession
+            from .core.insert_bars import plan_insert_bars
+
+            project = load_project(args.project)
+            if args.expected_revision is not None and args.expected_revision != project.revision:
+                raise ValueError("Project revision changed; preview the current score again.")
+            plan = plan_insert_bars(project, args.before_bar, args.bars)
+            result = plan.to_dict()
+            if not args.preview:
+                command = {"type": "insert_bars", "before_bar": args.before_bar, "bars": args.bars}
+                changed = ProjectSession(project).apply(command, plan.revision)
                 result["project"] = str(save_project(changed, args.output))
                 result["result_revision"] = changed.revision
             _output(result)

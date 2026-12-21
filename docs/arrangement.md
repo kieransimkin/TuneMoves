@@ -387,3 +387,33 @@ with exact sample assertions for trim, fades, complementary overlap, mono/stereo
 variable-tempo starts, resampling across block boundaries, clipping, mix with the
 existing instrument fixtures, cache reuse, solo/mute, undo/reopen, relink, source
 protection and cancellation. No hosted calls or physical devices are used.
+
+
+### Insert empty bars
+
+In **Edit → Arrangement sections → Insert empty bars…**, choose a 1-based bar
+and a count (1–256). Review the tick range and the affected tracks and
+markers. Confirming is one Undo. This inserts space before existing material;
+it is not an append, split, time-stretch or silence-generating render.
+
+- The score must use one time signature and have integer ticks per bar.
+  The new bars hold the preceding tempo (opening tempo at bar 1).
+  Later tempo changes, including one at the cut, move with the material.
+- A note or clip ending at the cut stays on the left; an item beginning
+  there moves right. The operation rejects crossing notes, clips, sections,
+  crossfades, unpaired MIDI, sustain/sostenuto/hold pedals, channel-mode
+  commands and SysEx. Later eligible MIDI events keep their order.
+- MIDI, beat-locked audio and later section markers keep their tick offsets
+  and IDs. Sample-locked audio keeps its exact original sample clock and is
+  translated by the new gap's duration. When moved audio can't align to
+  whole samples at the project rate and any saved anchor rate, the edit
+  refuses rather than rounding the shift. Clip trims, fades, crossfades and
+  WAVs aren't rewritten.
+- Thaw instrument prints before the operation. Time-varying spatial and
+  mixer automation are not retimed by this version; projects containing
+  those curves are rejected rather than silently leaving them behind. A
+  synth release or effect tail can continue into the inserted space.
+
+CLI: `tunemoves insert-bars score.json --before-bar 5 --bars 2 --preview`.
+Use `--output expanded.json --expected-revision N` instead of `--preview` to
+write a separate score using the reported revision.
