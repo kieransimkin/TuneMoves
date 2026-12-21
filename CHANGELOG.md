@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - clocked MIDI repeats
+
+- Add optional MIDI Clock to repeated ticks, bars and arrangement sections.
+  Stop and re-cue on one open output, retaining the same musical tempo map
+  in each pass. Desktop progress distinguishes cueing from score playback.
+
 ## Unreleased - offline mix automation
 
 - Author track and bus gain and balance, send gain, and master gain curves

@@ -161,7 +161,9 @@ For MIDI hardware, install `uv sync --locked --extra midi-devices` and run
 `uv run --locked --extra midi-devices tunemoves midi-ports`. To use the desktop
 recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
 Record MIDI take**. See [MIDI recording](docs/midi-recording.md). You can also [play or repeat a bar range or named section through a MIDI output](docs/midi-playback.md).
-For external sequencers, enable the opt-in **Send MIDI Clock and transport** for one pass.
+For external sequencers, enable **Send MIDI Clock and transport**. Repeated
+ranges send Stop and a short cue before each restart; they are not seamless
+clocked loops.
 You can also [record an audio take with headphone backing and review its placement](docs/audio-recording.md).
 [Review MIDI note proposals](docs/note-proposals.md) from local musical edits or
 model-generated JSON before applying them as one undoable edit.

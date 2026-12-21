@@ -18,6 +18,12 @@ class ClockSync:
     first_period_ns: int
     song_position: int
 
+    @property
+    def cue_ns(self):
+        after_last = POSITION_GAP_NS if self.song_position else TRANSPORT_GAP_NS
+        return max(LEAD_IN_PULSES * self.first_period_ns,
+                   (LEAD_IN_PULSES - 1) * self.first_period_ns + after_last)
+
 
 def plan_clock(tempo, start, end, max_events):
     """Return pre-roll and a bounded iterator of half-open, exact pulse ticks."""

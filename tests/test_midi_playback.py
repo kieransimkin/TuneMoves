@@ -156,9 +156,10 @@ def test_cli_does_not_open_an_output_for_an_empty_selection(tmp_path, monkeypatc
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("mode", ["normal", "repeat", "clock"])
+@pytest.mark.parametrize("mode", ["normal", "repeat", "clock", "clock-repeat"])
 def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, monkeypatch, mode):
-    repeat_section = mode == "repeat"
+    repeat_section = mode in ("repeat", "clock-repeat")
+    using_clock = mode in ("clock", "clock-repeat")
     pytest.importorskip("PySide6.QtWebEngineWidgets")
     from PySide6.QtGui import QAction
     from PySide6.QtTest import QTest
@@ -171,6 +172,11 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
     app = QApplication.instance() or QApplication(["native-midi-transport-test"])
     monkeypatch.setattr(devices, "list_outputs", lambda: ["Virtual fixture"])
     project = section_project() if repeat_section else project_fixture()
+    if mode == "clock-repeat":
+        session = ProjectSession(project)
+        original_section, = sections(project)
+        project = session.apply({"type": "set_section", "section_id": original_section.id,
+                                 "name": "Pickup", "start_tick": 120, "end_tick": 440}, session.revision)
     path = save_project(project, tmp_path / "untouched.tunemoves.json")
     before = path.read_bytes()
     opened, packets = [], []
@@ -206,11 +212,10 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
             dialog.section.setCurrentIndex(1)
             dialog.passes.setValue(3)
         assert not dialog.send_clock.isChecked()
-        if mode == "clock":
+        if using_clock:
+            assert dialog.send_clock.isEnabled()
             dialog.send_clock.setChecked(True)
-            assert not dialog.passes.isEnabled()
-        if repeat_section:
-            assert not dialog.send_clock.isEnabled()
+            assert dialog.passes.isEnabled()
         dialog.play_button.click()
         if repeat_section:
             wait_for(lambda: sum(packet.type == "note_on" for packet in packets) == 2)
@@ -221,10 +226,14 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
         wait_for(lambda: closed.is_set() and dialog.future is None)
         assert opened == [("Virtual fixture", False)]
         assert packets[-1] == msg("note_off", note=57, velocity=0)
-        if mode == "clock":
+        if using_clock:
             assert packets[-2].bytes() == [0xFC]
-            assert sum(item.type == "start" for item in packets) == 1
             assert any(item.type == "clock" for item in packets)
+            if repeat_section:
+                assert [item.pos for item in packets if item.type == "songpos"] == [1, 1]
+                assert sum(item.type == "continue" for item in packets) == 2
+            else:
+                assert sum(item.type == "start" for item in packets) == 1
         else:
             assert not any(item.type in {"start", "clock", "stop"} for item in packets)
         assert not any(item.type == "note_on" and item.note == 62 for item in packets)

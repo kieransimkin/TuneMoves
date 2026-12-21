@@ -1,5 +1,13 @@
 # Dated decisions
 
+## 2026-12-21 - Clocked MIDI repeats
+
+- A repeat with MIDI Clock stops and releases only the session's state, then
+  re-cues the receiver. Do not advertise this as a gapless clocked loop.
+- Separate lead-in pulses from running clock pulses and nominal wall time from
+  score time. The desktop position comes from each pass's actual clock origin,
+  not elapsed wall time divided by the score duration.
+
 ## 2026-12-21 - Offline mix automation
 
 - Edit one typed curve per command so changes never overwrite racks, routes,

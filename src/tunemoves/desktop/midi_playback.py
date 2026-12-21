@@ -27,7 +27,7 @@ class MidiPlaybackDialog(QDialog):
         self.operation = None
         self.cancel = Event()
         self.close_after_stop = False
-        self.play_began = None
+        self.pass_position = None
         self.total_ns = 0
         self.pass_ns = 0
         self.range_origin = Fraction(0)
@@ -40,8 +40,8 @@ class MidiPlaybackDialog(QDialog):
         self.start_tick = QSpinBox()
         self.end_tick = QSpinBox()
         end = min(project.midi_duration_ticks, 2**31 - 1)
-        self.start_tick.setRange(0, end)
-        self.end_tick.setRange(0, end)
+        self.start_tick.setRange(0, 2**31 - 1)
+        self.end_tick.setRange(0, 2**31 - 1)
         self.end_tick.setValue(end)
         self.use_end_tick = QCheckBox("Stop before tick")
         self.range_mode = QComboBox()
@@ -61,7 +61,7 @@ class MidiPlaybackDialog(QDialog):
         self.chase = QCheckBox("Restore program and common controllers at the start")
         self.chase.setChecked(True)
         self.send_clock = QCheckBox("Send MIDI Clock and transport")
-        self.send_clock.setToolTip("Use with gear set to follow external MIDI Clock. Available for one pass.")
+        self.send_clock.setToolTip("Use with gear set to follow MIDI Clock. Repeats stop and re-cue with a short lead-in.")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFormat("%p%")
@@ -116,8 +116,7 @@ class MidiPlaybackDialog(QDialog):
         for widget in (self.output, self.range_mode, self.start_tick, self.use_end_tick, self.start_bar,
                        self.use_end_bar, self.section, self.passes, self.chase, self.refresh_button):
             widget.setEnabled(idle)
-        self.send_clock.setEnabled(idle and self.passes.value() == 1)
-        self.passes.setEnabled(idle and not self.send_clock.isChecked())
+        self.send_clock.setEnabled(idle)
         mode = self.range_mode.currentData()
         for row in (self.start_tick, self.use_end_tick):
             self.form.setRowVisible(row, mode == "ticks")
@@ -147,7 +146,7 @@ class MidiPlaybackDialog(QDialog):
         if self.future is not None or not port:
             return
         self.cancel.clear()
-        self.play_began = None
+        self.pass_position = None
         self.total_ns = 0
         self.sent = 0
         self.shared = ()
@@ -178,11 +177,12 @@ class MidiPlaybackDialog(QDialog):
         self.shared = plan.shared_channels
 
         def progress(_, count):
-            if self.play_began is None:
-                self.play_began = monotonic_ns()
             self.sent = count
 
-        return play_live(port, plan, stop=self.cancel, on_progress=progress, passes=passes)
+        def pass_changed(position):
+            self.pass_position = position
+
+        return play_live(port, plan, stop=self.cancel, on_progress=progress, on_pass=pass_changed, passes=passes)
 
     def stop(self):
         self.cancel.set()
@@ -193,17 +193,25 @@ class MidiPlaybackDialog(QDialog):
             return
         if not self.future.done():
             if self.operation == "play":
-                started = self.play_began
-                elapsed = monotonic_ns() - started if started is not None else 0
-                duration = self.total_ns
-                if duration and started is not None:
-                    self.progress.setValue(round(min(1, elapsed / duration) * 1000))
-                    current, within = divmod(min(elapsed, duration - 1), self.pass_ns)
-                    point = self.clock.tick_fraction(self.range_origin + Fraction(within, 1_000_000_000))
-                    where = self.meter.position(point)
-                    self.position.setText(f"Pass {current + 1}/{self.pass_count}  |  Bar {where.bar}, beat {where.beat}")
+                cursor = self.pass_position
+                started = cursor.started_at_ns if cursor is not None else None
+                if cursor is not None:
+                    prefix = f"Pass {cursor.index + 1}/{self.pass_count}"
+                    within = max(0, min(self.pass_ns, monotonic_ns() - started)) if started is not None else 0
+                    if self.total_ns:
+                        elapsed = cursor.index * self.pass_ns + within
+                        self.progress.setValue(round(min(1, elapsed / self.total_ns) * 1000))
+                    if started is None:
+                        self.position.setText(f"Cueing {prefix.lower()}")
+                    else:
+                        tick = self.clock.tick_fraction(self.range_origin + Fraction(within, 1_000_000_000))
+                        where = self.meter.position(tick)
+                        self.position.setText(f"{prefix}  |  Bar {where.bar}, beat {where.beat}")
                 if self.cancel.is_set():
-                    self.note.setText("Stopping and releasing held notes…")
+                    self.note.setText("Stopping and releasing held notes.")
+                elif cursor is not None and started is None:
+                    self.note.setText("Waiting for the receiving device to re-cue." if self.send_clock.isChecked()
+                                      else "Restoring the playback controls.")
                 elif started is not None:
                     warning = (" · Shared channels: " + ", ".join(str(n + 1) for n in self.shared)
                                if self.shared else "")

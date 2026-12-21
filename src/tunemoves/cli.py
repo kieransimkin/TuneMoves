@@ -303,7 +303,7 @@ def _parser() -> argparse.ArgumentParser:
     play.add_argument("--end-bar", type=int, help="Stop before this authored bar")
     play.add_argument("--section", help="Exact arrangement section name or ID")
     play.add_argument("--passes", type=int, default=1, help="Total plays of this range, including the first")
-    play.add_argument("--midi-clock", action="store_true", help="Send MIDI Clock and transport to the selected port")
+    play.add_argument("--midi-clock", action="store_true", help="Send MIDI Clock; explicitly re-cue the receiving device before every pass")
     play.add_argument("--no-chase", action="store_true")
     record = commands.add_parser("record-midi", help="Record one selected MIDI input into a new project copy")
     record.add_argument("project", type=Path)
@@ -743,13 +743,14 @@ def main(argv: list[str] | None = None) -> int:
                      "extends_source": reviewed.extends_source})
         elif args.command == "play-midi":
             from dataclasses import asdict
-            from .midi.playback import plan_playback, play_live
+            from .midi.playback import plan_playback, planned_total_ns, play_live
 
             plan = plan_playback(load_project(args.project), start_tick=args.start_tick, end_tick=args.end_tick,
                                  start_bar=args.start_bar, end_bar=args.end_bar, section=args.section,
                                  chase=not args.no_chase, passes=args.passes, send_clock=args.midi_clock)
             _output({**asdict(play_live(args.output, plan, passes=args.passes)), "duration_ns": plan.duration_ns,
-                     "passes_requested": args.passes, "planned_total_ns": plan.duration_ns * args.passes,
+                     "passes_requested": args.passes, "planned_score_ns": plan.duration_ns * args.passes,
+                     "planned_total_ns": planned_total_ns(plan, args.passes),
                      "shared_channels": [item + 1 for item in plan.shared_channels]})
         elif args.command == "record-midi":
             from .core.arrangement import protect_audio_source

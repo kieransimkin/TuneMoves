@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from heapq import merge
+from itertools import chain
 from threading import Event
 from time import monotonic_ns
 
@@ -52,6 +53,13 @@ class PlaybackResult:
     stopped: bool
     passes_completed: int = 0
     clock_pulses: int = 0
+    cue_pulses: int = 0
+
+
+@dataclass(frozen=True)
+class PassPosition:
+    index: int
+    started_at_ns: int | None
 
 
 def _positive(msg):
@@ -152,6 +160,28 @@ def validate_passes(duration_ns, passes):
         raise ValueError("MIDI playback is limited to 30 minutes total, including repeats.")
 
 
+def planned_total_ns(plan, passes):
+    """Nominal wall duration, including clock cue time but not driver overhead."""
+    per_pass = plan.duration_ns + (plan.sync.cue_ns if plan.sync else 0)
+    return per_pass * passes
+
+
+def _validate_plan(plan, passes):
+    validate_passes(plan.duration_ns, passes)
+    if planned_total_ns(plan, passes) > MAX_SECONDS * 1_000_000_000:
+        raise ValueError("MIDI playback is limited to 30 minutes total, including clock cue time.")
+    if plan.sync:
+        # Conservatively bound cleanup as well as the score packets and the
+        # clock/transport packets. Any note-on or pedal-on can need a release.
+        release_budget = sum(
+            _positive(msg) or (msg.type == "control_change" and msg.control in _PEDALS and msg.value >= 64)
+            for msg in chain(plan.setup, (item.message for item in plan.events))
+        )
+        per_pass = len(plan.setup) + len(plan.events) + release_budget + LEAD_IN_PULSES + 3
+        if per_pass * passes > MAX_MESSAGES:
+            raise ValueError("Clocked playback exceeds the total MIDI message limit; shorten the range or use fewer passes.")
+
+
 def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, end_bar=None,
                   section=None, chase=True, passes=1, send_clock=False):
     """Use authored MIDI messages and track mute/solo; do not load instruments."""
@@ -162,8 +192,6 @@ def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, en
         raise ValueError("MIDI chase must be enabled or disabled.")
     if type(send_clock) is not bool:
         raise ValueError("MIDI Clock must be enabled or disabled.")
-    if send_clock and passes != 1:
-        raise ValueError("MIDI Clock requires one pass. Repeated ranges need a separate device resync workflow.")
     clock = project.tempo_map
     end = (project.midi_duration_ticks if end_tick is None else
            require_int(end_tick, "playback end tick", 0, 2**53 - 1))
@@ -205,24 +233,25 @@ def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, en
         sync, pulses = plan_clock(clock, start, end, MAX_MESSAGES - len(selected) - len(prefix))
         # At the same score tick, send the clock pulse before channel messages.
         events = merge(pulses, selected, key=lambda entry: entry[0])
-    return PlaybackPlan(_chased(prefix, set(sharing)),
+    plan = PlaybackPlan(_chased(prefix, set(sharing)),
                         tuple(_schedule(clock, events, start)), duration,
                         tuple(channel for channel, copies in sorted(sharing.items()) if copies > 1), start, sync)
+    _validate_plan(plan, passes)
+    return plan
 
 
-def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progress=None, passes=1):
+def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progress=None, on_pass=None, passes=1):
     """Send using absolute deadlines, releasing only this session's notes and pedals."""
-    validate_passes(plan.duration_ns, passes)
-    if plan.sync and passes != 1:
-        raise ValueError("MIDI Clock requires one pass.")
+    _validate_plan(plan, passes)
     stop = stop if stop is not None else Event()
     wait = wait if wait is not None else stop.wait
     keys = Counter()
     pedals = set()
     sent = 0
-    started = None
+    unclocked_epoch = None
     completed = 0
     running_pulses = 0
+    cue_pulses = 0
     transport_started = False
     original_error = None
 
@@ -257,13 +286,14 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
         return False
 
     def arm_transport():
-        nonlocal transport_started
+        nonlocal transport_started, cue_pulses
         sync = plan.sync
         epoch = clock()
         for pulse in range(LEAD_IN_PULSES):
             if not reached(epoch + pulse * sync.first_period_ns) or stop.is_set():
                 return False
             emit(mido.Message("clock"))
+            cue_pulses += 1
         ready = epoch + LEAD_IN_PULSES * sync.first_period_ns
         if sync.song_position:
             if not reached(ready - POSITION_GAP_NS) or stop.is_set():
@@ -307,28 +337,38 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
         for index in range(passes):
             if stop.is_set():
                 break
-            # The first chase happens before the transport clock starts. Later
-            # chases follow scoped releases at the loop boundary, never a device reset.
+            if on_pass:
+                on_pass(PassPosition(index, None))
+            # Chase after any scoped releases at the previous boundary.
+            # In clock mode every pass is an explicit receiver re-cue.
             for msg in plan.setup:
                 if stop.is_set():
                     break
                 emit(msg)
-            if started is None:
-                if plan.sync and not arm_transport():
-                    break
-                started = clock()
+            if stop.is_set():
+                break
             offset = index * plan.duration_ns
+            if plan.sync:
+                if not arm_transport():
+                    break
+                pass_start = clock()
+            else:
+                if unclocked_epoch is None:
+                    unclocked_epoch = clock()
+                pass_start = unclocked_epoch + offset
+            if on_pass:
+                on_pass(PassPosition(index, pass_start))
             if on_progress:
                 on_progress(offset, sent)
             for item in plan.events:
-                if not reached(started + offset + item.offset_ns) or stop.is_set():
+                if not reached(pass_start + item.offset_ns) or stop.is_set():
                     break
                 emit(item.message)
                 if item.message.type == "clock":
                     running_pulses += 1
                 if on_progress:
                     on_progress(offset + item.offset_ns, sent)
-            if not reached(started + offset + plan.duration_ns) or stop.is_set():
+            if not reached(pass_start + plan.duration_ns) or stop.is_set():
                 break
             release_owned()
             completed += 1
@@ -337,14 +377,12 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
         raise
     finally:
         release_owned()
-    return PlaybackResult(sent, stop.is_set(), completed, running_pulses)
+    return PlaybackResult(sent, stop.is_set(), completed, running_pulses, cue_pulses)
 
 
-def play_live(name, plan, *, stop=None, on_progress=None, passes=1):
-    validate_passes(plan.duration_ns, passes)
-    if plan.sync and passes != 1:
-        raise ValueError("MIDI Clock requires one pass.")
+def play_live(name, plan, *, stop=None, on_progress=None, on_pass=None, passes=1):
+    _validate_plan(plan, passes)
     if stop is not None and stop.is_set():
         return PlaybackResult(0, True)
     with devices.open_output(name, autoreset=False) as port:
-        return play_plan(plan, port, stop=stop, on_progress=on_progress, passes=passes)
+        return play_plan(plan, port, stop=stop, on_progress=on_progress, on_pass=on_pass, passes=passes)
