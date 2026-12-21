@@ -396,9 +396,11 @@ and a count (1–256). Review the tick range and the affected tracks and
 markers. Confirming is one Undo. This inserts space before existing material;
 it is not an append, split, time-stretch or silence-generating render.
 
-- The score must use one time signature and have integer ticks per bar.
-  The new bars hold the preceding tempo (opening tempo at bar 1).
-  Later tempo changes, including one at the cut, move with the material.
+- The new bars use the preceding time signature and tempo (opening values
+  at bar 1), even when the cut is exactly at a meter or tempo change. Later
+  authored changes move with the material; beat groups and MIDI signature
+  settings are preserved. A cut after a truncated bar or with fractional
+  bar ticks is refused.
 - A note or clip ending at the cut stays on the left; an item beginning
   there moves right. The operation rejects crossing notes, clips, sections,
   crossfades, unpaired MIDI, sustain/sostenuto/hold pedals, channel-mode
@@ -430,8 +432,12 @@ opening gap keeps the initial tempo unless a tempo change at the far
 boundary becomes the new initial tempo. Later tempo changes move with the
 material.
 
-This uses the same single-meter, supported MIDI, automation and exact PCM
-alignment rules as insertion. It never deletes authored media, stretches
+All selected bars must be complete bars in one signature. A signature at
+the far boundary can move to the splice; when removing an opening region
+it becomes the new initial signature. A non-opening signature marker at
+the first boundary stays there if part of its region survives; removing an
+entire non-opening meter region is refused rather than deleting its marker.
+The same supported MIDI, automation and exact PCM alignment rules apply. It never deletes authored media, stretches
 clips or changes source files. A previously sounding effect tail can
 change when a gap is closed. One Undo restores the gap.
 

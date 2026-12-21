@@ -105,7 +105,7 @@ def test_identical_rendered_audio_samples_and_trim(tmp_path, anchor):
 
 @pytest.mark.parametrize("kind, reason", [
     ("note", "note crosses"), ("stray", "Unpaired"), ("pedal", "Pedals"),
-    ("automation", "automation"), ("meter", "single time signature"), ("section", "split section"),
+    ("automation", "automation"), ("meter", "truncated bar"), ("section", "split section"),
 ])
 def test_refusal_is_transactional(kind, reason):
     p = score().project
@@ -118,7 +118,7 @@ def test_refusal_is_transactional(kind, reason):
     elif kind == "automation":
         p.metadata["master_gain_keyframes"] = [{"tick": 0, "gain_db": -2}]
     elif kind == "meter":
-        p.meter_changes.append(MeterChange(tick=1920, numerator=3))
+        p.meter_changes.append(MeterChange(tick=1400, numerator=3))
     else:
         p.metadata["arrangement_sections"][0]["end_tick"] = 1921
         p.metadata["arrangement_sections"][1]["start_tick"] = 1921

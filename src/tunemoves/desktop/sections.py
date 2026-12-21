@@ -231,6 +231,8 @@ class SectionDialog(QDialog):
             f"All later material {motion} ticks [{plan.first}, {plan.last}). "
             f"{summary['sections']} section marker(s) will move. Source media will not change."
         )
+        if plan.report_meter:
+            review.setInformativeText(review.informativeText() + f" Selected bars use {plan.meter_label}.")
         details = [
             f"{row['name'] or 'Untitled track'}: {row['midi_events']} MIDI events, {row['audio_clips']} audio clips"
             for row in summary["tracks"]

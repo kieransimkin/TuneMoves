@@ -1,11 +1,11 @@
 """Ripple whole empty bars without splitting performances."""
 from dataclasses import dataclass, replace
-from fractions import Fraction
 
 from .arrangement import CLIPS, SampleAnchor, audio_assets, track_clips
 from .crossfades import track_crossfades
 from .freeze import FROZEN
 from .ripple_automation import plan_curves
+from .ripple_meter import splice_meter
 from .sections import MAX_TICK, SECTIONS, sections
 from .timing import TempoMap, require_int
 
@@ -26,12 +26,17 @@ class GapPlan:
     tracks: tuple
     removing: bool = False
     curves: tuple = ()
+    meter: tuple = ()
+    meter_label: str = ""
+    report_meter: bool = False
 
     def to_dict(self):
         return {
             "revision": self.revision, "first_bar" if self.removing else "before_bar": self.bar, "bars": self.bars,
             "start_tick": self.first, "end_tick": self.last, "duration_samples": self.samples,
             "sections": sum(original != new for original, new in self.sections),
+            **({"meter": {"signature": self.meter_label, "changes": len(self.meter)}}
+               if self.report_meter else {}),
             **({"automation": {"mode": "close flat span" if self.removing else "hold at cut",
                                "curves": [curve.label for curve in self.curves]}} if self.curves else {}),
             "tracks": [
@@ -128,15 +133,9 @@ def _plan(project, before_bar, bars, *, removing, retime_automation):
     if type(retime_automation) is not bool:
         raise ValueError("Retime automation must be true or false.")
     require_int(bars, "number of bars", 1, MAX_BARS)
-    if len(project.meter_changes) != 1:
-        raise ValueError("Whole-bar ripple currently requires a single time signature.")
-    meter = project.meter_changes[0]
-    bar_ticks = Fraction(4 * project.ticks_per_beat * meter.numerator, meter.denominator)
-    if bar_ticks.denominator != 1:
-        raise ValueError("This time signature has fractional bar ticks.")
-    first, delta = int(bar_ticks) * (before_bar - 1), int(bar_ticks) * bars
-    last = first + delta
-    require_int(last, "end of inserted bars", 1, MAX_TICK)
+    grid = splice_meter(project, before_bar, bars, removing=removing)
+    first, last = grid.first, grid.last
+    delta = last - first
 
     stop = last if removing else first
     if removing:
@@ -161,6 +160,8 @@ def _plan(project, before_bar, bars, *, removing, retime_automation):
     new_clock = TempoMap(tempos, project.ticks_per_beat)
     if tempos[-1].tick > MAX_TICK or new_clock.seconds_fraction(tempos[-1].tick) > MAX_SECONDS:
         raise ValueError("Ripple would extend the tempo map beyond the supported timeline.")
+    if new_clock.seconds_fraction(grid.changes[-1].tick) > MAX_SECONDS:
+        raise ValueError("Ripple would extend the meter map beyond the supported timeline.")
     seconds = (clock.seconds_fraction(first) - clock.seconds_fraction(stop) if removing
                else new_clock.seconds_fraction(last) - clock.seconds_fraction(first))
     rate = project.sample_rate
@@ -217,7 +218,8 @@ def _plan(project, before_bar, bars, *, removing, retime_automation):
     samples = ((clock.to_samples(last, rate) if removing else new_clock.to_samples(last, rate))
                - clock.to_samples(first, rate))
     return GapPlan(project.revision, before_bar, bars, first, last, samples, tempos,
-                   tuple(markers), tuple(tracks), removing, curves)
+                   tuple(markers), tuple(tracks), removing, curves, grid.changes,
+                   f"{grid.signature.numerator}/{grid.signature.denominator}", len(project.meter_changes) > 1)
 
 
 def insert_bars(project, command):
@@ -229,6 +231,7 @@ def insert_bars(project, command):
     plan = _plan(project, command[start], command["bars"], removing=removing,
                  retime_automation=command.get("retime_automation", False))
     project.tempo_changes = list(plan.tempos)
+    project.meter_changes = list(plan.meter)
     for track, (_, _, ticks, clips) in zip(project.tracks, plan.tracks, strict=True):
         for index, tick in ticks.items():
             track.events[index].tick = tick
