@@ -30,6 +30,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   source-bound downbeat groups can suggest constant or
   sustained mixed meter with an explicit beat unit. TuneMoves never applies
   the suggestion without review.
+- External MIDI transport: bar, tick and named-section ranges with bounded
+  repeats on an absolute monotonic clock. Each pass boundary releases owned
+  notes and pedals. Windows desktop and CLI are verified with a fixture port;
+  physical output timing, device sync and audio overdubbing are separate.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled.

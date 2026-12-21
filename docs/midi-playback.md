@@ -2,8 +2,12 @@
 
 Install the [MIDI devices extra](midi-recording.md), then open **Audio → Play
 to MIDI device**. Select an output explicitly before pressing **Play**. Choose
-a start tick and optionally a range end. **Stop** releases the pressed notes
-and pedals owned by this playback and closes the port. The score stays unchanged.
+a range by **Ticks**, **Score bars**, or **Arrangement section**. Bar numbers
+follow the authored time signatures; a bar or tick end is exclusive. Named
+sections use their stored boundaries. Set **Total passes** to repeat the same
+range (1–64 passes, at most 30 minutes total). The readout shows the current
+pass and score position. **Stop** releases the pressed notes and pedals owned
+by this playback and closes the port. The score stays unchanged.
 Use an output dedicated to this session; two applications sending to the same
 physical device and channel can interfere with each other.
 
@@ -17,18 +21,26 @@ The default plays through the last MIDI event. A supplied end tick is exclusive.
 An optional start chase restores the prior bank/program, common controls,
 channel pressure and pitch bend on channels used in the range. It does not
 retrigger notes already down or replay arbitrary RPN/NRPN transactions.
-Scheduler deadlines use the stepped tempo map and an absolute host monotonic
-clock. This is not an audio-synchronized, MIDI-clock or latency-compensated
-transport. There is no simultaneous soundfont/VST or audio-clip playback.
-Use passes of up to 30 minutes.
+Scheduler deadlines use the stepped tempo map and one absolute host
+monotonic clock across all passes. The output stays open between passes.
+Owned notes and pedals are released before the next pass, then the optional
+start chase runs again. Notes are not held across a loop boundary. Controllers
+that are neither chased nor explicitly set in the range keep their device
+state. This is not an audio-synchronized, MIDI-clock or latency-compensated
+transport. There is no simultaneous SoundFont/VST or audio-clip playback.
 
 List ports with `tunemoves midi-ports`, then choose an exact output name:
 
 ```powershell
-tunemoves play-midi .\score.tunemoves.json --output "External synth" --start-tick 480 --end-tick 3840
+tunemoves play-midi .\score.tunemoves.json --output "External synth" --start-bar 5 --end-bar 9 --passes 4
+tunemoves play-midi .\score.tunemoves.json --output "External synth" --section "Chorus" --passes 3
 ```
 
-Omit the end tick to play to the score end, or pass `--no-chase` to disable
+Use one range mode per command. For tick ranges, use `--start-tick` and
+`--end-tick` as before. Omit the range end in tick/bar modes to play through the
+last MIDI event. If a section name is duplicated, pass its ID. The JSON result
+reports requested and completed passes, with per-pass and total planned duration.
+Pass `--no-chase` to disable
 restoring prior controls. Ctrl+C stops and attempts the same scoped cleanup.
 If a port disconnects, it may not accept release messages; use the instrument's
 panic control if notes remain held.

@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - External MIDI bar and section transport
+
+- Resolve the transport range on the score clock. Repeat with absolute
+  deadlines and one output port. Release only owned notes/pedals at each
+  wrap before restoring known start controls; never reset the whole device.
+
 ## 2026-12-20 - Authored beat groups
 
 - Store grouping on the meter row and keep numeric meter and MIDI click

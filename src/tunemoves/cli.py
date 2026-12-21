@@ -297,8 +297,12 @@ def _parser() -> argparse.ArgumentParser:
     play = commands.add_parser("play-midi", help="Send project MIDI to an explicitly selected output")
     play.add_argument("project", type=Path)
     play.add_argument("--output", required=True, help="Exact MIDI port name")
-    play.add_argument("--start-tick", type=int, default=0)
+    play.add_argument("--start-tick", type=int)
     play.add_argument("--end-tick", type=int, help="Exclusive end; omit to play through the score end")
+    play.add_argument("--start-bar", type=int, help="First authored bar, numbered from 1")
+    play.add_argument("--end-bar", type=int, help="Stop before this authored bar")
+    play.add_argument("--section", help="Exact arrangement section name or ID")
+    play.add_argument("--passes", type=int, default=1, help="Total plays of this range, including the first")
     play.add_argument("--no-chase", action="store_true")
     record = commands.add_parser("record-midi", help="Record one selected MIDI input into a new project copy")
     record.add_argument("project", type=Path)
@@ -734,9 +738,11 @@ def main(argv: list[str] | None = None) -> int:
             from dataclasses import asdict
             from .midi.playback import plan_playback, play_live
 
-            plan = plan_playback(load_project(args.project), start_tick=args.start_tick,
-                                 end_tick=args.end_tick, chase=not args.no_chase)
-            _output({**asdict(play_live(args.output, plan)), "duration_ns": plan.duration_ns,
+            plan = plan_playback(load_project(args.project), start_tick=args.start_tick, end_tick=args.end_tick,
+                                 start_bar=args.start_bar, end_bar=args.end_bar, section=args.section,
+                                 chase=not args.no_chase, passes=args.passes)
+            _output({**asdict(play_live(args.output, plan, passes=args.passes)), "duration_ns": plan.duration_ns,
+                     "passes_requested": args.passes, "planned_total_ns": plan.duration_ns * args.passes,
                      "shared_channels": [item + 1 for item in plan.shared_channels]})
         elif args.command == "record-midi":
             from .core.arrangement import protect_audio_source

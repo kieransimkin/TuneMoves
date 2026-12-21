@@ -135,7 +135,8 @@ and does not qualify device drivers or native instruments by itself.
    live Stable Audio and broader recovery/qualification gates remain open.
 
 Phase 3 now includes bounded, explicitly armed MIDI input capture into an
-undoable editable take, plus external MIDI playback and scoped note cleanup.
+undoable editable take, plus [bar/section-aware external MIDI playback](midi-playback.md),
+bounded repeating ranges, and scoped note cleanup at each boundary.
 The desktop also records, reviews and inserts bounded PCM WAV takes. Live
 software monitoring, compensated overdubbing, synchronized device transport
 and sustained hardware qualification are still open. Independent adapter work

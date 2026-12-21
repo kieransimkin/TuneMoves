@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - external MIDI section transport
+
+- Play a tick range, authored bar range or named section to an external MIDI
+  device. Repeat a bounded range on one clock and release notes at each wrap.
+
 ## Unreleased - authored compound and additive meter
 
 - Save per-signature beat groups, audition compound and additive pulses,

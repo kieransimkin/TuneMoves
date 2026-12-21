@@ -9,8 +9,10 @@ import pytest
 
 from tunemoves.cli import main
 from tunemoves.core import MidiEvent, TempoChange, Track, new_project, save_project
+from tunemoves.core.commands import ProjectSession
+from tunemoves.core.sections import sections
 from tunemoves.midi import devices, playback
-from tunemoves.midi.playback import PlaybackPlan, Scheduled, plan_playback, play_plan
+from tunemoves.midi.playback import PlaybackPlan, Scheduled, plan_playback, play_plan, resolve_range
 
 
 def msg(kind, channel=2, **data):
@@ -154,7 +156,8 @@ def test_cli_does_not_open_an_output_for_an_empty_selection(tmp_path, monkeypatc
     assert path.read_bytes() == before
 
 
-def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, monkeypatch):
+@pytest.mark.parametrize("repeat_section", [False, True])
+def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, monkeypatch, repeat_section):
     pytest.importorskip("PySide6.QtWebEngineWidgets")
     from PySide6.QtGui import QAction
     from PySide6.QtTest import QTest
@@ -166,7 +169,8 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance() or QApplication(["native-midi-transport-test"])
     monkeypatch.setattr(devices, "list_outputs", lambda: ["Virtual fixture"])
-    path = save_project(project_fixture(), tmp_path / "untouched.tunemoves.json")
+    project = section_project() if repeat_section else project_fixture()
+    path = save_project(project, tmp_path / "untouched.tunemoves.json")
     before = path.read_bytes()
     opened, packets = [], []
     closed = Event()
@@ -195,13 +199,23 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
         wait_for(lambda: dialog.output.count() == 2 and dialog.future is None)
         assert not dialog.play_button.isEnabled() and not opened
         dialog.output.setCurrentIndex(1)
+        if repeat_section:
+            dialog.range_mode.setCurrentIndex(dialog.range_mode.findData("section"))
+            assert not dialog.play_button.isEnabled() and not opened
+            dialog.section.setCurrentIndex(1)
+            dialog.passes.setValue(3)
         dialog.play_button.click()
-        wait_for(lambda: any(value.type == "note_on" for value in packets))
+        if repeat_section:
+            wait_for(lambda: sum(packet.type == "note_on" for packet in packets) == 2)
+            wait_for(lambda: "Pass 2/3" in dialog.position.text())
+        else:
+            wait_for(lambda: any(value.type == "note_on" for value in packets))
         dialog.stop_button.click()
         wait_for(lambda: closed.is_set() and dialog.future is None)
         assert opened == [("Virtual fixture", False)]
         assert packets[-1] == msg("note_off", note=57, velocity=0)
         assert not any(item.type == "note_on" and item.note == 62 for item in packets)
+        assert dialog.position.text().startswith("1/3" if repeat_section else "0/1")
         dialog.close()
         return 0
 
@@ -211,7 +225,7 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
         try:
             action, = [item for item in window.findChildren(QAction) if "Play to MIDI" in item.text()]
             action.trigger()
-            assert path.read_bytes() == before and window.controller.project.revision == 0
+            assert path.read_bytes() == before and window.controller.project.revision == project.revision
         finally:
             window.close()
         return 0
@@ -219,3 +233,114 @@ def test_windows_desktop_opens_only_on_play_then_cleans_up_on_stop(tmp_path, mon
     monkeypatch.setattr(MidiPlaybackDialog, "exec", dialog_exec)
     monkeypatch.setattr(QApplication, "exec", window_exec)
     assert desktop_main([str(path)]) == 0
+
+
+def section_project():
+    session = ProjectSession(project_fixture())
+    return session.apply(
+        {"type": "set_section", "name": "Pickup", "start_tick": 200, "end_tick": 440}, session.revision
+    )
+
+
+def test_bar_range_crosses_shortened_bar_and_keeps_section_boundaries():
+    session = ProjectSession(section_project())
+    project = session.apply({"type": "set_meter_map", "changes": [
+        {"tick": 0, "numerator": 4, "denominator": 4},
+        {"tick": 480, "numerator": 6, "denominator": 8, "groups": [3, 3]},
+    ]}, session.revision)
+    assert resolve_range(project, start_bar=2, end_bar=3) == (480, 1920)
+    by_bar = plan_playback(project, start_bar=2, end_bar=3, passes=2)
+    assert by_bar.duration_ns == 2_500_000_000
+    assert resolve_range(project, section="Pickup") == (200, 440)
+    assert resolve_range(project, section=sections(project)[0].id) == (200, 440)
+    with pytest.raises(ValueError, match="not both"):
+        plan_playback(project, start_tick=480, start_bar=2)
+    with pytest.raises(ValueError, match="after its start"):
+        plan_playback(project, start_bar=2, end_bar=2)
+    with pytest.raises(ValueError, match="No arrangement section"):
+        plan_playback(project, section="not there")
+    duplicate = session.apply(
+        {"type": "set_section", "name": "Pickup", "start_tick": 480, "end_tick": 650}, session.revision
+    )
+    with pytest.raises(ValueError, match="use its section ID"):
+        plan_playback(duplicate, section="Pickup")
+    assert resolve_range(duplicate, section=sections(duplicate)[1].id) == (480, 650)
+
+
+def test_fractional_bar_start_and_repeat_limits_refuse_before_open():
+    project = project_fixture()
+    project.ticks_per_beat = 7
+    session = ProjectSession(project)
+    project = session.apply({"type": "set_meter_map", "changes": [
+        {"tick": 0, "numerator": 3, "denominator": 8}
+    ]}, session.revision)
+    with pytest.raises(ValueError, match="between MIDI ticks"):
+        plan_playback(project, start_bar=2)
+    with pytest.raises(ValueError, match="30 minutes total"):
+        plan_playback(project, end_tick=10_000, passes=64)
+    for invalid in (0, True, 65):
+        with pytest.raises(ValueError, match="passes"):
+            plan_playback(project, passes=invalid)
+
+
+def test_repeat_does_not_drift_and_releases_before_restarting_each_pass():
+    timer = FakeTime()
+    report = []
+    plan = PlaybackPlan((msg("program_change", program=19),), (
+        Scheduled(0, msg("control_change", control=64, value=127)),
+        Scheduled(100_000_000, msg("note_on", note=62, velocity=90)),
+    ), 200_000_000, ())
+    result = play_plan(plan, timer, clock=timer.clock, wait=timer.wait, passes=3,
+                       on_progress=lambda offset, count: report.append((offset, count)))
+    assert result.passes_completed == 3 and result.sent == 9
+    assert [tick for tick, packet in timer.sent if packet.type == "note_on"] == [
+        10_101_000_000, 10_301_000_000, 10_501_000_000,
+    ]
+    assert [tick for tick, packet in timer.sent if packet.type == "note_off"] == [
+        10_202_000_000, 10_402_000_000, 10_602_000_000,
+    ]
+    assert [packet.type for _, packet in timer.sent] == [
+        "program_change", "control_change", "note_on", "control_change", "note_off"
+    ] * 3
+    assert [offset for offset, _ in report] == sorted(offset for offset, _ in report)
+
+
+def test_cancel_during_repeat_releases_and_does_not_start_a_third_pass():
+    stop = Event()
+    timer = FakeTime()
+    plan = PlaybackPlan((), (Scheduled(0, msg("note_on", note=62, velocity=90)),), 200_000_000, ())
+
+    def progress(offset, count):
+        if offset >= 200_000_000 and count == 2:
+            stop.set()
+
+    result = play_plan(plan, timer, clock=timer.clock, wait=timer.wait, passes=4, stop=stop, on_progress=progress)
+    assert result.stopped and result.passes_completed == 1
+    assert [packet.type for _, packet in timer.sent] == ["note_on", "note_off"] * 2
+
+
+def test_cli_repeats_named_section_in_one_open_port(tmp_path, monkeypatch, capsys):
+    path = save_project(section_project(), tmp_path / "score.json")
+    before = path.read_bytes()
+    timer = FakeTime()
+    opened = []
+
+    @contextmanager
+    def open_output(name, *, autoreset):
+        opened.append((name, autoreset))
+        yield timer
+
+    original = playback.play_plan
+
+    def accelerated(plan, port, **kwargs):
+        return original(plan, port, **kwargs, clock=timer.clock, wait=timer.wait)
+
+    monkeypatch.setattr(devices, "open_output", open_output)
+    monkeypatch.setattr(playback, "play_plan", accelerated)
+    args = ["play-midi", str(path), "--output", "Fixture", "--section", "Pickup", "--passes", "2"]
+    assert main([*args, "--start-bar", "1"]) == 2 and not opened
+    assert main(args) == 0 and opened == [("Fixture", False)]
+    result = json.loads(capsys.readouterr().out)
+    assert result["duration_ns"] == 250_000_000 and result["planned_total_ns"] == 500_000_000
+    assert result["passes_completed"] == result["passes_requested"] == 2
+    assert path.read_bytes() == before

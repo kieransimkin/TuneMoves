@@ -11,11 +11,14 @@ import mido
 
 from tunemoves.core import mixer_settings
 from tunemoves.core.arrangement import CLIPS
+from tunemoves.core.meter import MeterMap
+from tunemoves.core.sections import sections
 from tunemoves.core.timing import require_int
 from . import devices
 
 MAX_MESSAGES = 200_000
 MAX_SECONDS = 1_800
+MAX_REPEATS = 64
 _ALLOWED = frozenset(("note_on", "note_off", "control_change", "program_change",
                       "polytouch", "aftertouch", "pitchwheel"))
 # Data-entry/RPN/NRPN and channel-mode state cannot be reconstructed from only
@@ -37,12 +40,14 @@ class PlaybackPlan:
     events: tuple[Scheduled, ...]
     duration_ns: int
     shared_channels: tuple[int, ...]
+    start_tick: int = 0
 
 
 @dataclass(frozen=True)
 class PlaybackResult:
     sent: int
     stopped: bool
+    passes_completed: int = 0
 
 
 def _positive(msg):
@@ -106,8 +111,48 @@ def _schedule(clock, events, start):
         yield Scheduled(round((seconds - origin) * 1_000_000_000), msg)
 
 
-def plan_playback(project, *, start_tick=0, end_tick=None, chase=True):
+def resolve_range(project, *, start_tick=None, end_tick=None, start_bar=None, end_bar=None, section=None):
+    """Resolve one exclusive range by ticks, authored bars or a section ID/name."""
+    if section is not None:
+        if any(value is not None for value in (start_tick, end_tick, start_bar, end_bar)):
+            raise ValueError("Choose a section or a tick/bar range, not both.")
+        items = sections(project)
+        keyed = [item for item in items if item.id == section]
+        matches = keyed or [item for item in items if item.name == section]
+        if not matches:
+            raise ValueError(f"No arrangement section matches {section!r}.")
+        if len(matches) != 1:
+            raise ValueError("More than one section has that name; use its section ID.")
+        return matches[0].start_tick, matches[0].end_tick
+    if start_bar is not None or end_bar is not None:
+        if start_tick is not None or end_tick is not None:
+            raise ValueError("Choose a bar range or a tick range, not both.")
+        meter = MeterMap(project.meter_changes, project.ticks_per_beat)
+
+        def bar_tick(bar):
+            require_int(bar, "playback bar", 1, 1_000_000)
+            tick = meter.bar_start(bar)
+            if tick.denominator != 1:
+                raise ValueError("That bar starts between MIDI ticks at this project resolution.")
+            return int(tick)
+
+        return bar_tick(1 if start_bar is None else start_bar), None if end_bar is None else bar_tick(end_bar)
+    return 0 if start_tick is None else start_tick, end_tick
+
+
+def validate_passes(duration_ns, passes):
+    require_int(passes, "MIDI playback passes", 1, MAX_REPEATS)
+    if passes > 1 and duration_ns <= 0:
+        raise ValueError("Choose a non-zero playback range before repeating it.")
+    if duration_ns * passes > MAX_SECONDS * 1_000_000_000:
+        raise ValueError("MIDI playback is limited to 30 minutes total, including repeats.")
+
+
+def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, end_bar=None,
+                  section=None, chase=True, passes=1):
     """Use authored MIDI messages and track mute/solo; do not load instruments."""
+    start_tick, end_tick = resolve_range(project, start_tick=start_tick, end_tick=end_tick,
+                                        start_bar=start_bar, end_bar=end_bar, section=section)
     start = require_int(start_tick, "playback start tick", 0, 2**53 - 1)
     if type(chase) is not bool:
         raise ValueError("MIDI chase must be enabled or disabled.")
@@ -117,8 +162,7 @@ def plan_playback(project, *, start_tick=0, end_tick=None, chase=True):
     if end < start or (end == start and end_tick is not None):
         raise ValueError("Choose a playback range with an end after its start.")
     duration = round((clock.seconds_fraction(end) - clock.seconds_fraction(start)) * 1_000_000_000)
-    if duration > MAX_SECONDS * 1_000_000_000:
-        raise ValueError("MIDI playback is limited to 30 minutes per pass.")
+    validate_passes(duration, passes)
     tracks = [(track, mixer_settings(track)) for track in project.tracks if CLIPS not in track.metadata]
     solo = any(settings["solo"] for _, settings in tracks)
     prefix, selected = [], []
@@ -149,17 +193,19 @@ def plan_playback(project, *, start_tick=0, end_tick=None, chase=True):
     selected.sort(key=lambda entry: entry[0])
     return PlaybackPlan(_chased(prefix, set(sharing)),
                         tuple(_schedule(clock, selected, start)), duration,
-                        tuple(channel for channel, copies in sorted(sharing.items()) if copies > 1))
+                        tuple(channel for channel, copies in sorted(sharing.items()) if copies > 1), start)
 
 
-def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progress=None):
+def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progress=None, passes=1):
     """Send using absolute deadlines, releasing only this session's notes and pedals."""
+    validate_passes(plan.duration_ns, passes)
     stop = stop if stop is not None else Event()
     wait = wait if wait is not None else stop.wait
     keys = Counter()
     pedals = set()
     sent = 0
     started = None
+    completed = 0
     original_error = None
 
     def emit(msg):
@@ -192,25 +238,7 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
             wait(remaining / 1_000_000_000)
         return False
 
-    try:
-        for msg in plan.setup:
-            if stop.is_set():
-                break
-            emit(msg)
-        started = clock()
-        if on_progress:
-            on_progress(0, sent)
-        for item in plan.events:
-            if not reached(started + item.offset_ns) or stop.is_set():
-                break
-            emit(item.message)
-            if on_progress:
-                on_progress(item.offset_ns, sent)
-        reached(started + plan.duration_ns)
-    except BaseException as error:
-        original_error = error
-        raise
-    finally:
+    def release_owned():
         failures = []
         cleanup = [
             mido.Message("control_change", channel=channel, control=control, value=0)
@@ -223,17 +251,51 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
                 port.send(msg)
             except Exception as error:
                 failures.append(error)
+        keys.clear()
+        pedals.clear()
         if failures:
             message = "The MIDI output failed while releasing notes; check the device and use its panic control."
             if original_error is not None:
                 original_error.add_note(message)
             else:
                 raise RuntimeError(message) from failures[0]
-    return PlaybackResult(sent, stop.is_set())
+
+    try:
+        for index in range(passes):
+            if stop.is_set():
+                break
+            # The first chase happens before the transport clock starts. Later
+            # chases follow scoped releases at the loop boundary, never a device reset.
+            for msg in plan.setup:
+                if stop.is_set():
+                    break
+                emit(msg)
+            if started is None:
+                started = clock()
+            offset = index * plan.duration_ns
+            if on_progress:
+                on_progress(offset, sent)
+            for item in plan.events:
+                if not reached(started + offset + item.offset_ns) or stop.is_set():
+                    break
+                emit(item.message)
+                if on_progress:
+                    on_progress(offset + item.offset_ns, sent)
+            if not reached(started + offset + plan.duration_ns) or stop.is_set():
+                break
+            release_owned()
+            completed += 1
+    except BaseException as error:
+        original_error = error
+        raise
+    finally:
+        release_owned()
+    return PlaybackResult(sent, stop.is_set(), completed)
 
 
-def play_live(name, plan, *, stop=None, on_progress=None):
+def play_live(name, plan, *, stop=None, on_progress=None, passes=1):
+    validate_passes(plan.duration_ns, passes)
     if stop is not None and stop.is_set():
         return PlaybackResult(0, True)
     with devices.open_output(name, autoreset=False) as port:
-        return play_plan(plan, port, stop=stop, on_progress=on_progress)
+        return play_plan(plan, port, stop=stop, on_progress=on_progress, passes=passes)
