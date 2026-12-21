@@ -92,3 +92,10 @@ button[aria-pressed="true"] { background:#77426c; border-color:#db89c1; }
 .tm-audio-block .tm-trim { flex:0 0 7px; background:#b77cb456; cursor:ew-resize; }
 .tm-audio-block button:focus-visible { position:relative; z-index:2; outline-offset:-2px; }
 .tm-audio-block.tm-clip-selected { z-index:1; border-color:#e6a4d5; background:#59315b; }
+
+.tm-mix-automation { padding: 0.55rem 0.8rem; border-bottom: 1px solid #344055; }
+.tm-mix-automation select { max-width: min(26rem, 75vw); }
+.tm-automation-readout { margin-top: 0.35rem; }
+.tm-automation-readout .panel-help { margin: 0.3rem 0 0; }
+.tm-automation-readout [role="group"]:focus-visible { outline: 2px solid #7ee1c5; outline-offset: 2px; }
+.tm-automation-readout output { font-variant-numeric: tabular-nums; }

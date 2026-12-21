@@ -178,6 +178,7 @@ to move the score, clip media and frozen prints together.
 [Duplicate](docs/arrangement.md#duplicate-a-section-across-tracks) or
 [move](docs/arrangement.md#move-a-section-across-tracks) a section across tracks,
 [preview and clear a section](docs/arrangement.md#clear-a-section-across-tracks),
+[inspect authored mix curves on the shared timeline](docs/mix-automation.md#inspect-curves-on-the-timeline),
 [duplicate or reorder tracks](docs/arrangement.md#duplicate-and-reorder-tracks), or
 [split clips and crossfade their overlaps](docs/arrangement.md#split-clips-and-crossfade-an-overlap).
 [Check a project's render readiness](docs/render-check.md) without launching instruments.

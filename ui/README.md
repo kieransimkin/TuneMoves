@@ -39,6 +39,8 @@ In the desktop app, an editable project snapshot enables:
   and quantization of either the selected note or the active track's notes.
 - Tempo points at an explicit quarter-note beat, plus gain/mute/solo per track.
 - Local audition and playback of a native offline render aligned to project zero.
+- Read-only authored mix automation curves on the shared timeline, with a
+  keyboard-operated authored point navigator. The native mix editor owns writes.
 
 The desktop menus own project open/save, MIDI import/export, instrument selection,
 rendering and audio export. Audio playback here auditions a rendered or selected
@@ -70,7 +72,8 @@ duration across tempo boundaries; resizing changes the selected tick edge.
 Native callbacks are:
 
 - `window.tunemovesLoadProject(snapshot)`: validated version-1 DTO with score clock,
-  optional note edit metadata, history state and mixer/instrument summaries.
+  optional note edit metadata, history state, mixer/instrument summaries, and
+  bounded authored automation point data on the project sample clock.
 - `window.tunemovesStatus({request_id,ok,message})`: releases the matching request
   and displays its outcome.
 - `window.tunemovesLoadAudio({project_id,session_id,revision,url,name,duration_seconds})`:

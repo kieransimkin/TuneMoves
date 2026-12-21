@@ -12,6 +12,7 @@ from tunemoves.core import Project, editable_notes, mixer_settings
 from tunemoves.core.arrangement import CLIPS, audio_assets, track_clips
 from tunemoves.core.spatial import SpatialSettings
 from tunemoves.core.sections import sections
+from .mix_timeline import mix_automation_snapshot
 
 
 def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
@@ -72,6 +73,7 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
                               "end": clock.to_seconds(section.end_tick), "start_sample": first,
                               "end_sample": last, "sample_rate": section_rate,
                               "playable": 0 <= first < last <= material_end})
+    automation = mix_automation_snapshot(project, clock)
     return {
         "schema_version": 1, "project_id": project.id, "revision": project.revision,
         "title": project.title, "duration_seconds": max(project.duration_seconds, 1.0),
@@ -80,4 +82,5 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         "editing": {"enabled": editable, "can_undo": can_undo, "can_redo": can_redo},
         "lanes": lanes, "grid": grid,
         **({"sections": section_items} if section_items else {}),
+        **({"automation": automation} if automation["curves"] or automation["omitted"] else {}),
     }

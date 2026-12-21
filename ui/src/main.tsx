@@ -6,6 +6,8 @@ import { demo, editableNote, validateSnapshot, type EditableNoteItem, type Proje
 import { commandPayload, nativeStatus, renderedAudio, timelineEditCommand, type CommandEnvelope, type ProjectCommand } from "./commands";
 import { AudioClipLane } from "./AudioClipLane";
 import { ClipInspector } from "./ClipInspector";
+import { MixAutomationControls } from "./MixAutomationControls";
+import { curvePoints } from "./automation";
 import "./styles.css";
 
 type Selection = { trackId: string; noteId: string } | null;
@@ -85,6 +87,7 @@ function App() {
   const chooseClip = (id: string) => { selectedClip.current = id; setClipId(id); };
   const [dropTrack, setDropTrack] = useState<string | null>(null);
   const [trackId, setTrackId] = useState(demo.lanes[0]?.id ?? "");
+  const [automationId, setAutomationId] = useState("");
   const [audio, setAudio] = useState<AudioSource | null>(null);
   const [mediaLength, setMediaLength] = useState<{ url: string; seconds: number }>();
   const [error, setError] = useState("");
@@ -177,7 +180,10 @@ function App() {
     if (enabled && original && editableNote(original)) send(timelineEditCommand(projectRef.current, track.id, original, edited, kind));
   }
   const clip = lane?.audio_clips?.find(item => item.id === clipId) ?? lane?.audio_clips?.[0];
-  const timelineLength = Math.max(project.duration_seconds + 2, project.sections.at(-1)?.end ?? 0, 8);
+  const automationCurve = project.automation.curves.find(item => item.id === automationId);
+  const projectRate = project.sample_rate ?? 48000;
+  const timelineLength = Math.max(project.duration_seconds + 2, project.sections.at(-1)?.end ?? 0,
+    (automationCurve?.points.at(-1)?.sample ?? 0) / projectRate, 8);
   const sectionLoops = audio?.source === "render" && audio.revision === project.revision ?
     project.sections.filter(section => section.playable).map(section => ({
       id: section.id, label: section.name, startSample: section.start_sample, endSample: section.end_sample,
@@ -199,6 +205,11 @@ function App() {
       onEdit: (item, kind) => editFromTimeline(track, item, kind),
     },
   }));
+  if (automationCurve) lanes.unshift({
+    id: "tunemoves:mix-automation", title: "Mix automation", kind: "mix automation", height: 64,
+    meta: automationCurve.title,
+    content: { type: "curve", points: curvePoints(automationCurve, projectRate, axis), colour: "#7ee1c5" },
+  });
   if (project.sections.length) lanes.unshift({
     id: "tunemoves:arrangement-sections", title: "Sections", kind: "sections", height: 40,
     meta: `${project.sections.length} named ranges`,
@@ -224,6 +235,8 @@ function App() {
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
         <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
+        <MixAutomationControls curves={project.automation.curves} omitted={project.automation.omitted}
+          curve={automationCurve} select={setAutomationId} sampleRate={projectRate} duration={axis} />
         <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength} loops={sectionLoops}
           onDurationChange={seconds => { if (audio) setMediaLength({ url: audio.url, seconds }); }} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}

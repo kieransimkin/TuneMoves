@@ -1,3 +1,5 @@
+import type { MixAutomationCurve } from "./automation";
+
 export interface NoteItem {
   start: number; end: number; value: number; label?: string;
   id?: string; start_tick?: number; end_tick?: number; pitch?: number;
@@ -35,6 +37,7 @@ export interface ProjectSnapshot {
   editing: { enabled: boolean; can_undo: boolean; can_redo: boolean };
   lanes: ProjectLane[];
   sections: ProjectSection[];
+  automation: { curves: MixAutomationCurve[]; omitted: number };
   grid: { time: number; label?: string; emphasis?: boolean }[];
 }
 function record(value: unknown): Record<string, unknown> {
@@ -188,10 +191,44 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
     return { id, name, start, end, start_tick: startTick, end_tick: endTick, start_sample: startSample,
       end_sample: endSample, sample_rate: sampleRate, playable };
   });
+  const projectRate = data.sample_rate === undefined ? undefined : integer(data.sample_rate, "project sample rate", 8000, 384000);
+  const automationData = data.automation === undefined ? {} : record(data.automation);
+  const curveIds = new Set<string>();
+  let totalPoints = 0;
+  const automationCurves = array(automationData.curves ?? [], 256, "automation curves").map((entry): MixAutomationCurve => {
+    const item = record(entry);
+    const id = text(item.id, "automation curve ID");
+    const title = text(item.title, "automation curve title");
+    const { parameter } = item;
+    if (!id || !title || curveIds.has(id) || !projectRate || (parameter !== "gain" && parameter !== "balance")) {
+      throw new Error("Invalid automation curve.");
+    }
+    curveIds.add(id);
+    const ordinate = (value: unknown): number => {
+      const [min, max] = parameter === "gain" ? [-96, 12] : [-1, 1];
+      if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) throw new Error("Invalid automation value.");
+      return value;
+    };
+    const initial = ordinate(item.initial);
+    if (parameter === "gain" && initial !== 0) throw new Error("Gain automation offset must start from a neutral default.");
+    let lastTick = -1;
+    let lastSample = 0;
+    const points = array(item.points, 4096, "automation points").map(raw => {
+      const point = record(raw);
+      const tick = integer(point.tick, "automation tick"), sample = integer(point.sample, "automation sample", lastSample, projectRate * 604800);
+      if (tick <= lastTick) throw new Error("Automation ticks must be strictly increasing.");
+      lastTick = tick; lastSample = sample;
+      return { tick, sample, value: ordinate(point.value) };
+    });
+    totalPoints += points.length;
+    if (!points.length || totalPoints > 16384) throw new Error("Invalid or excessive timeline automation points.");
+    return { id, title, parameter, initial, disabled: bool(item.disabled, "automation route disabled"), points };
+  });
+  const automation = { curves: automationCurves, omitted: integer(automationData.omitted ?? 0, "omitted automation curves") };
   return { schema_version: 1, project_id: projectId, revision, title: text(data.title, "title"), duration_seconds: duration,
     ...(sessionId === undefined ? {} : { session_id: sessionId }),
-    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections,
-    ...(data.sample_rate === undefined ? {} : { sample_rate: integer(data.sample_rate, "project sample rate", 8000, 384000) }) };
+    ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections, automation,
+    ...(projectRate === undefined ? {} : { sample_rate: projectRate }) };
 }
 function demoLane(id: string, title: string, pitches: number[], spacing: number): ProjectLane {
   return { id, title, kind: "midi", instrument: null, mixer: { gain_db: 0, mute: false, solo: false }, content: { type: "notes", items: pitches.map((value, index) => ({ id: `note:${index * 2}:${index * 2 + 1}`, start: index * spacing,
@@ -201,7 +238,7 @@ function demoLane(id: string, title: string, pitches: number[], spacing: number)
 export const demo: ProjectSnapshot = {
   schema_version: 1, project_id: "browser-original-demo", revision: 0, title: "First phrases", duration_seconds: 8,
   ticks_per_beat: 480, tempo_changes: [{ tick: 0, microseconds_per_beat: 500000 }], editing: { enabled: false, can_undo: false, can_redo: false },
-  sections: [],
+  sections: [], automation: { curves: [], omitted: 0 },
   lanes: [demoLane("melody", "Melody", [60, 63, 67, 70, 67, 63, 62, 67], 1), demoLane("bass", "Bass", [36, 39, 34, 31], 2)],
   grid: Array.from({ length: 17 }, (_, index) => ({ time: index / 2, label: index % 4 === 0 ? String(index / 4 + 1) : "", emphasis: index % 4 === 0 })),
 };

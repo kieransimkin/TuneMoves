@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - shared timeline automation preview
+
+- Inspect authored track, bus, send and master mix automation in a read-only
+  lane on the shared time and zoom axis. Inspect exact keyframes with
+  keyboard controls. Gain curves use amplitude interpolation and show
+  authored dB offsets in the point navigator. Native editing is unchanged.
+
 ## Unreleased - preview and clear section contents
 
 - Preview the notes, clips and linked crossfades affected by clearing a section.
