@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("project", nargs="?", type=Path)
     args = parser.parse_args(argv)
     try:
-        from PySide6.QtCore import QFile, QIODevice, QObject, QTimer, QUrl, Slot
+        from PySide6.QtCore import QFile, QIODevice, QObject, Qt, QTimer, QUrl, Slot
         from PySide6.QtGui import QAction, QCloseEvent
         from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMainWindow, QMessageBox
         from PySide6.QtWebChannel import QWebChannel
@@ -184,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             self.pack_stems_action = self.menu_action(render, "Pack mix stem ZIP...", "", self.pack_stems)
             self.verify_stem_zip_action = self.menu_action(render, "Verify mix stem ZIP...", "", self.verify_stem_zip)
             self.restore_stem_zip_action = self.menu_action(render, "Restore mix stem ZIP...", "", self.restore_stem_zip)
+            self.stem_project_action = self.menu_action(render, "Create editable stem project...", "", self.stem_project)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
@@ -895,11 +896,58 @@ def main(argv: list[str] | None = None) -> int:
             self.start_stem_job("restore-stem-zip", "Checking and restoring the stem ZIP into a new folder.",
                                 restore_stem_archive, source, Path(parent) / folder)
 
-        def start_stem_job(self, kind, message, function, *args):
+        def stem_project(self):
+            if self.job is not None:
+                return
+            folder = QFileDialog.getExistingDirectory(self, "Choose a verified or restored mix stem folder")
+            if not folder:
+                return
+            from tunemoves.render.stem_project import plan_stem_project
+
+            positions = ["Keep the original sample offset", "Place the stems at sample zero"]
+            position, ok = QInputDialog.getItem(self, "Create editable stem project", "Audio placement:", positions,
+                                                0, False)
+            if ok:
+                self.start_stem_job("stem-project-plan", "Verifying the handoff for an editable project.",
+                                    plan_stem_project, Path(folder), start_at_zero=position == positions[1])
+
+        def review_stem_project(self, plan):
+            from tunemoves.render.stem_project import save_stem_project
+
+            report = plan.verification
+            review = QMessageBox(self)
+            review.setWindowTitle("Review editable stem project")
+            review.setTextFormat(Qt.TextFormat.PlainText)
+            review.setText(f"Create {len(plan.tracks)} unity-gain audio tracks at sample {plan.start_sample:,}?")
+            warning = (" The master delta is also excluded; this is a pre-rack edit, not the reference mix."
+                       if report.master_delta else "")
+            review.setInformativeText(
+                f"{report.sample_rate:,} Hz. The reference WAV is not imported.{warning} "
+                "Source WAVs and the open project will not change."
+            )
+            review.setDetailedText("\n".join(f"{kind}: {name}" for name, kind in plan.tracks))
+            review.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+            review.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            if review.exec() != QMessageBox.StandardButton.Ok:
+                self.status("Editable stem project cancelled; no score was saved.")
+                return
+            folder = Path(report.directory)
+            title = folder.with_name(folder.name + "-editable.tunemoves.json")
+            name, _ = QFileDialog.getSaveFileName(self, "Save a new TuneMoves project", str(title),
+                                                   "TuneMoves score (*.json)")
+            if not name:
+                return
+            destination = Path(name)
+            if not destination.suffix:
+                destination = destination.with_suffix(".json")
+            self.start_stem_job("stem-project-save", "Rechecking the selected handoff before saving.",
+                                save_stem_project, plan, destination)
+
+        def start_stem_job(self, kind, message, function, *args, **kwargs):
             self.cancelled.clear()
             self.job_identity = self.active_identity()
             self.job_kind = kind
-            self.job = self.pool.submit(function, *args, cancelled=self.cancelled.is_set)
+            self.job = self.pool.submit(function, *args, cancelled=self.cancelled.is_set, **kwargs)
             self.update_job_actions()
             self.status(message)
             self.timer.start()
@@ -1027,7 +1075,7 @@ def main(argv: list[str] | None = None) -> int:
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action,
                            self.verify_stems_action, self.pack_stems_action, self.verify_stem_zip_action,
-                           self.restore_stem_zip_action,
+                           self.restore_stem_zip_action, self.stem_project_action,
                            self.pack_action,
                            self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
                            self.beat_grid_action, self.beat_analysis_action, self.loudness_action):
@@ -1459,6 +1507,13 @@ def main(argv: list[str] | None = None) -> int:
                 return
             if kind == "pack-stems":
                 self.status(f"Packed and verified {result.verification.stem_count} stems and reference: {result.path}")
+                return
+            if kind == "stem-project-plan":
+                if not self.cancelled.is_set():
+                    self.review_stem_project(result)
+                return
+            if kind == "stem-project-save":
+                self.status(f"Saved editable stem project: {result.path}. The open score was not changed.")
                 return
             if kind == "restore-stem-zip":
                 self.status(f"Restored and verified {result.verification.stem_count} stems and reference: "

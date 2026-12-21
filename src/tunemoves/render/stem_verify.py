@@ -23,6 +23,15 @@ BLOCK_FRAMES = 4096
 
 
 @dataclass(frozen=True)
+class VerifiedStemRoute:
+    kind: str
+    id: str
+    label: str
+    file: str
+    sha256: str
+
+
+@dataclass(frozen=True)
 class StemVerification:
     directory: str
     project_id: str
@@ -38,13 +47,16 @@ class StemVerification:
     max_pcm_error_lsb: int
     manifest_sha256: str
     members: tuple[str, ...]
+    routes: tuple[VerifiedStemRoute, ...]
 
     @property
     def within_one_lsb(self):
         return self.max_pcm_error_lsb <= 1
 
     def to_dict(self):
-        return {**asdict(self), "channels": 2, "integrity_verified": True,
+        result = asdict(self)
+        result.pop("routes")
+        return {**result, "channels": 2, "integrity_verified": True,
                 "within_one_lsb": self.within_one_lsb}
 
 
@@ -257,4 +269,6 @@ def _verify_streams(source, member, listed, cancelled):
         listed(expected)
     return StemVerification(str(source), data["project_id"], data["project_revision"], rate, frames, start,
                             section, len(data["stems"]), delta, data["master"]["clipped_samples"], differing,
-                            max_error, manifest_hash, tuple(sorted(expected)))
+                            max_error, manifest_hash, tuple(sorted(expected)),
+                            tuple(VerifiedStemRoute(*(r[key] for key in ("kind", "id", "label", "file", "sha256")))
+                                  for r in data["stems"]))

@@ -106,3 +106,31 @@ the manifest is published last, so the folder name can briefly be visible
 before handoff is complete. Cancellation is accepted before this short
 publication step; an interrupted write without a manifest is not a
 verified folder. Existing files or folders are never overwritten.
+
+
+## Create a separate editable stem project
+
+From a verified handoff folder, choose **Audio → Create editable stem
+project…**. For a ZIP, first use **Restore mix stem ZIP…**. Preview the
+route labels and the placement, then save a new project outside the
+handoff folder. The currently open score and the source audio are unchanged.
+
+```
+tunemoves stem-project restored-folder --preview
+tunemoves stem-project restored-folder --output editable.tunemoves.json
+```
+
+Each direct track and bus contribution becomes one editable stereo audio
+track, with one source-linked clip at unity gain and no added processing.
+The source WAVs stay where they are; the new project links them by absolute
+path and verified identity. The tracks share the original sample rate,
+length, and sample-locked offset. To start a section at sample zero
+instead, select that option in the desktop or add `--start-at-zero` to
+both CLI commands. The original score's tempo map, instruments, routing
+and automation aren't in the stem handoff and are not recreated.
+
+The reference master is never imported. If the archive included a
+master-rack delta, that delta is also excluded: editable tracks are
+pre-rack contributions and are not expected to reproduce the reference
+master until separately remastered. The verified handoff remains available
+for comparison. No playback or automatic project switch occurs.

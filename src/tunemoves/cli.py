@@ -179,6 +179,12 @@ def _parser() -> argparse.ArgumentParser:
     restore_stems = commands.add_parser("restore-stems", help="Restore a verified mix-stem ZIP to a fresh folder")
     restore_stems.add_argument("source", type=Path)
     restore_stems.add_argument("destination", type=Path, help="New folder in an existing directory")
+    stem_project = commands.add_parser("stem-project", help="Preview or create a new editable session from a stem folder")
+    stem_project.add_argument("directory", type=Path)
+    stem_project.add_argument("--start-at-zero", action="store_true", help="Rebase an exported section to sample zero")
+    stem_project_mode = stem_project.add_mutually_exclusive_group(required=True)
+    stem_project_mode.add_argument("--preview", action="store_true")
+    stem_project_mode.add_argument("--output", "-o", type=Path, help="New .json project outside the handoff folder")
     stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
     stems.add_argument("project", type=Path)
     stems.add_argument("directory", type=Path, help="New folder in an existing directory")
@@ -708,6 +714,11 @@ def main(argv: list[str] | None = None) -> int:
             from .render.stem_archive import restore_stem_archive
 
             _output(restore_stem_archive(args.source, args.destination).to_dict())
+        elif args.command == "stem-project":
+            from .render.stem_project import plan_stem_project, save_stem_project
+
+            plan = plan_stem_project(args.directory, start_at_zero=args.start_at_zero)
+            _output(plan.to_dict() if args.preview else save_stem_project(plan, args.output).to_dict())
         elif args.command == "export-stems":
             from .integrations.vibeflow import run_render
             from .render.stems import export_mix_stems

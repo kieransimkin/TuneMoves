@@ -68,7 +68,8 @@ direct tracks and shared bus/return contributions from the same render clock
 as the reference master, for an offline DAW handoff. Full and section stem
 folders can be checked for manifest integrity and measured PCM reconstruction.
 A verified stem handoff can be packed as a portable ZIP, rechecked without extraction,
-or restored into a freshly verified folder.
+or restored into a freshly verified folder. It can also seed an independent
+editable sample-locked session without importing the reference master or delta.
 
 ## Portable project bundles
 
