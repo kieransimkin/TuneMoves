@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - preview and batch edit mix automation
+
+- Preview a half-open tick or named-section range on one mix curve. Shift
+  points in time, offset gain or balance, or remove the range as one undoable
+  transaction. Out-of-range or colliding points reject the whole edit.
+  The CLI can preview the same plan or save a separate edited project.
+
 ## Unreleased - retime or remove a selected timeline automation point
 
 - Move the exact selected automation point to an empty tick, retaining its

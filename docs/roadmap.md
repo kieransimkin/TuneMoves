@@ -127,8 +127,10 @@ and does not qualify device drivers or native instruments by itself.
    on the shared timeline's read-only curve lane, or open the selected point
    in the native editor for a guarded undoable update. Draft a first or
    additional point from an exact tick or the playhead, or draft a move or
-   removal of the selected point. Ripple editing, controller transfer and
-   direct timeline point gestures remain open.
+   removal of the selected point. [Batch edit a range of automation
+   points](mix-automation.md#batch-edit-a-range) with preview and one undo,
+   or use the same plan from the CLI. Ripple editing, controller transfer
+   and direct timeline point gestures remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.

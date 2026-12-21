@@ -477,6 +477,10 @@ def _execute(project: Project, command: dict) -> None:
         from .mix_routing import apply_bus
 
         apply_bus(project, command)
+    elif kind == "batch_mix_automation":
+        from .mix_batch import apply_automation_batch
+
+        apply_automation_batch(project, command)
     elif kind == "set_mix_automation":
         from .mix_routing import apply_automation
 

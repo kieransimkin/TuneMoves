@@ -69,6 +69,34 @@ it was. Removing the last point returns that parameter to its base setting
 and leaves the target available for a new point. Retime and removal can
 change the shape of the curve; render again to hear it.
 
+### Batch edit a range
+
+In the native **Mix automation** editor, select a curve and click
+**Batch edit points…**. Enter a tick range or fill it from a named section.
+The start tick is included; the end tick is not. The dialog starts with
+the whole curve and the controls never select points outside the stated
+range.
+
+- **Adjust ticks and values** can shift all selected points earlier or
+  later, add an offset to their values, or do both. Tick positions use the
+  authored score clock. For gain, enter an additive dB change. For balance,
+  enter an additive change in the left-to-right balance value.
+- **Remove points** removes all points in the range. Removing the last
+  point restores that parameter's base setting; it does not remove the
+  routing or strip.
+
+Click **Preview changes** to see old and new ticks and values before any
+write. Points outside the range remain unchanged. A tick shift may move
+points outside the selected range, but cannot overwrite a point or put an
+adjusted point outside the supported seven-day timeline. Out-of-range
+values are rejected; they are not clamped. Distinct authored ticks may
+land on the same output sample, where the later tick still wins.
+
+Changing the dialog controls or the project after preview requires another
+preview. **Apply batch** commits one undoable edit for the whole curve.
+Cancel changes nothing. The table shows up to 512 affected rows and tells
+you when more are included. The CLI preview returns every affected row.
+
 For gain, the line connects relative **linear-amplitude** values while the
 navigator shows the authored **dB offsets**. Balance is plotted directly
 on its left-to-right scale. The vertical view fits each curve; compare
@@ -126,3 +154,31 @@ Use the fields `track_id` and `bus_id`; master takes neither. Use
 `parameter: "balance"` for tracks and buses only. Points must have unique,
 increasing ticks; an empty array removes that curve. This command does not
 replace routing, mute/solo, faders, inserts, or other curves.
+
+Save a batch like this as `batch.json`:
+
+```json
+{
+  "type": "batch_mix_automation",
+  "target": "master",
+  "parameter": "gain",
+  "operation": "adjust",
+  "start_tick": 480,
+  "end_tick": 1920,
+  "tick_delta": -120,
+  "value_delta": -2
+}
+```
+
+Omit either offset to leave it at zero. To remove points, use
+`"operation": "remove"` and omit both offsets. Track, bus and send target IDs
+follow the same rules as `set_mix_automation`.
+
+```powershell
+tunemoves automation-batch song.json --command batch.json --preview
+tunemoves automation-batch song.json --command batch.json -o adjusted.json
+```
+
+The second command writes a new project and does not overwrite the input.
+Optionally supply the preview's revision as `--expected-revision` to reject
+a changed project. The same JSON command also works with `tunemoves edit`.

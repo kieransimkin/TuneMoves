@@ -4,6 +4,32 @@
   "title": "TuneMoves musical session command",
   "$comment": "The host supplies expected_revision separately and also checks project_id. Commands are atomic; note references are track-scoped raw-event index pairs from that revision. Cross-field constraints and referenced tracks/notes are validated by ProjectSession. Unknown keys are rejected.",
   "oneOf": [
+    {"type": "object", "additionalProperties": false,
+      "required": ["type", "target", "parameter", "operation", "start_tick", "end_tick"],
+      "properties": {
+        "type": {"const": "batch_mix_automation"}, "target": {"enum": ["master", "track", "bus", "send"]},
+        "parameter": {"enum": ["gain", "balance"]}, "operation": {"enum": ["adjust", "remove"]},
+        "start_tick": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "end_tick": {"type": "integer", "minimum": 1, "maximum": 9007199254740992},
+        "tick_delta": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "value_delta": {"type": "number", "minimum": -108, "maximum": 108},
+        "track_id": {"$ref": "#/$defs/track_id"}, "bus_id": {"$ref": "#/$defs/track_id"}
+      },
+      "allOf": [
+        {"if": {"properties": {"target": {"const": "track"}}},
+         "then": {"required": ["track_id"], "properties": {"bus_id": false}}},
+        {"if": {"properties": {"target": {"const": "bus"}}},
+         "then": {"required": ["bus_id"], "properties": {"track_id": false}}},
+        {"if": {"properties": {"target": {"const": "send"}}},
+         "then": {"required": ["track_id", "bus_id"], "properties": {"parameter": {"const": "gain"}}}},
+        {"if": {"properties": {"target": {"const": "master"}}},
+         "then": {"properties": {"track_id": false, "bus_id": false, "parameter": {"const": "gain"}}}},
+        {"if": {"properties": {"operation": {"const": "remove"}}},
+         "then": {"properties": {"tick_delta": false, "value_delta": false}}},
+        {"if": {"properties": {"parameter": {"const": "balance"}}},
+         "then": {"properties": {"value_delta": {"minimum": -2, "maximum": 2}}}}
+      ]
+    },
     {"type": "object", "additionalProperties": false, "required": ["type", "section_id"], "properties": {
       "type": {"const": "clear_section_contents"}, "section_id": {"$ref": "#/$defs/track_id"},
       "remove_marker": {"type": "boolean"}

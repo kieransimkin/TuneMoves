@@ -33,6 +33,7 @@ class MixAutomationDialog(QDialog):
         self.remove = QPushButton("Remove selected")
         self.apply_button = QPushButton("Apply curve")
         self.reset = QPushButton("Discard draft")
+        self.batch = QPushButton("Batch edit points…")
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.notice = QLabel()
@@ -44,6 +45,7 @@ class MixAutomationDialog(QDialog):
         actions = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         actions.addButton(self.apply_button, QDialogButtonBox.ButtonRole.ApplyRole)
         actions.addButton(self.reset, QDialogButtonBox.ButtonRole.ResetRole)
+        actions.addButton(self.batch, QDialogButtonBox.ButtonRole.ActionRole)
         actions.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         for widget in (self.target, self.hint, self.table):
@@ -59,6 +61,7 @@ class MixAutomationDialog(QDialog):
         self.remove.clicked.connect(self.remove_rows)
         self.apply_button.clicked.connect(self.apply_curve)
         self.reset.clicked.connect(self.load_curve)
+        self.batch.clicked.connect(self.open_batch)
         project = self.current_project()
         buses = mix_buses(project)
         with QSignalBlocker(self.target):
@@ -210,6 +213,7 @@ class MixAutomationDialog(QDialog):
         self.target.setEnabled(not self.dirty)
         self.reset.setEnabled(self.dirty)
         self.apply_button.setEnabled(self.dirty)
+        self.batch.setEnabled(not self.dirty and self.table.rowCount() > 0)
         has_room = self.table.rowCount() < MAX_POINTS
         self.add.setEnabled(has_room)
         self.at_section.setEnabled(has_room and self.section.count() > 0)
@@ -251,6 +255,25 @@ class MixAutomationDialog(QDialog):
                 for row in sorted(indices, reverse=True):
                     self.table.removeRow(row)
             self.dirty_changed()
+
+    def open_batch(self):
+        from tunemoves.desktop.mix_batch import MixAutomationBatchDialog
+
+        if not self.batch.isEnabled():
+            return
+        scope, parameter, track_id, bus_id = self.target.currentData()
+        target = {"target": scope, "parameter": parameter}
+        if track_id is not None:
+            target["track_id"] = track_id
+        if bus_id is not None:
+            target["bus_id"] = bus_id
+        try:
+            dialog = MixAutomationBatchDialog(self, self.current_project, self.edit, target, self.target.currentText())
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self.load_curve()
+                self.notice.setText("Batch applied. Undo is available. Render again to hear the change.")
+        except (ValueError, TypeError, RuntimeError) as error:
+            self.notice.setText(str(error))
 
     def apply_curve(self):
         target = self.target.currentData()

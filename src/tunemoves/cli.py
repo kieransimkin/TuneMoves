@@ -196,6 +196,14 @@ def _parser() -> argparse.ArgumentParser:
     bundle_restore = commands.add_parser("bundle-restore", help="Restore into a new project folder")
     bundle_restore.add_argument("archive", type=Path)
     bundle_restore.add_argument("destination", type=Path)
+    automation_batch = commands.add_parser("automation-batch", help="Preview or apply a batch of mix automation points")
+    automation_batch.add_argument("project", type=Path)
+    automation_batch.add_argument("--command", dest="batch_command", type=Path, required=True,
+                                  help="One batch_mix_automation JSON object")
+    automation_batch.add_argument("--expected-revision", type=int, help="Optional revision returned by preview")
+    batch_mode = automation_batch.add_mutually_exclusive_group(required=True)
+    batch_mode.add_argument("--preview", action="store_true", help="Report the before/after changes without saving")
+    batch_mode.add_argument("--output", "-o", type=Path, help="Save to a new project without replacing the input")
     section_list = commands.add_parser("section-list", help="List the named arrangement sections")
     section_list.add_argument("project", type=Path)
     section_set = commands.add_parser("section-set", help="Add or update a named arrangement section")
@@ -585,6 +593,24 @@ def main(argv: list[str] | None = None) -> int:
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))
             _output({**result, "sections": [item.to_dict() for item in sections(project)]})
+        elif args.command == "automation-batch":
+            from .core.commands import ProjectSession
+            from .core.mix_batch import plan_automation_batch
+            from .desktop.controller import MAX_COMMAND_BYTES, command_json
+
+            if args.batch_command.stat().st_size > MAX_COMMAND_BYTES:
+                raise ValueError("Command document exceeds the 128 KiB limit.")
+            batch = command_json(args.batch_command.read_text(encoding="utf-8"))
+            project = load_project(args.project)
+            if args.expected_revision is not None and args.expected_revision != project.revision:
+                raise ValueError("Project revision changed; preview the current score again.")
+            plan = plan_automation_batch(project, batch)
+            result = plan.to_dict()
+            if not args.preview:
+                changed = ProjectSession(project).apply(batch, plan.revision)
+                result["project"] = str(save_project(changed, args.output))
+                result["result_revision"] = changed.revision
+            _output(result)
         elif args.command == "section-clear":
             from .core.commands import ProjectSession
             from .core.section_clear import plan_section_clear
