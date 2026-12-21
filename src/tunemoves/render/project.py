@@ -482,9 +482,16 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     if section_id is not None and spatial_format is not None:
         raise ValueError("Section export supports stereo WAV only, not spatial or ADM interchange.")
     window, section_range = _section_window(project, section_id, sample_rate)
+    from tunemoves.core.inserts import master_inserts, validate_insert_rate
+
     buses = mix_buses(project)
     strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
-    routed = any(strip.active for strip in strips.values())
+    master_chain = master_inserts(project)
+    validate_insert_rate(master_chain, sample_rate)
+    master_active = any(item.enabled for item in master_chain)
+    if master_active and spatial_format is not None:
+        raise ValueError("Active master inserts require ordinary stereo WAV. Bypass them before spatial output.")
+    routed = any(strip.active for strip in strips.values()) or master_active
     if routed and spatial_format is not None:
         raise ValueError("Stereo mixer routing, balance, gain automation and inserts require ordinary stereo WAV (including sends). "
                          "Clear the stereo strips before using the spatial renderer.")
@@ -519,7 +526,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
         bus_ids.update(send.bus_id for tid in active for send in strips[tid].sends if send.enabled)
         returns = [("bus", bid, bus.name) for bid, bus in buses.items() if bid in bus_ids and not bus.mute]
         first, last = window or (0, frames)
-        _stems.prepare((*direct, *returns), sample_rate, last - first)
+        delta = [("master_delta", "master", "Master rack difference")] if master_active and (direct or returns) else []
+        _stems.prepare((*direct, *returns, *delta), sample_rate, last - first)
     if cache.is_symlink() or cache.is_junction():
         raise ValueError("Render cache must be an ordinary directory, not a link or junction.")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -565,7 +573,8 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
 
                     signal = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window,
-                                        stems=_stems, encoding=encoding, resampler=resampler, dynamics=dynamics)
+                                        stems=_stems, encoding=encoding, resampler=resampler, dynamics=dynamics,
+                                        master_chain=master_chain)
                 else:
                     signal = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
                                       clips, window=window, stems=_stems, encoding=encoding, resampler=resampler)
@@ -591,11 +600,14 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                          "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
                          "automation_interpolation": "linear amplitude in output samples",
                          **({"dynamics": dynamics} if dynamics else {}),
+                         **({"master_inserts": [item.to_dict() for item in master_chain],
+                             "master_insert_order": "master input trim, then inserts, then WAV encoding"}
+                            if master_chain else {}),
                          **({"send_taps": "after track inserts; pre or post track fader and balance"}
                             if any(strip.sends for strip in strips.values()) else {}),
                          **({"insert_order": "track pre-fader, then bus pre-fader; dry instrument caches"}
                             if any(strip.inserts for strip in strips.values())
-                            or any(bus.inserts for bus in buses.values()) else {})} if routed else None,
+                            or any(bus.inserts for bus in buses.values()) else {})} if routed or master_chain else None,
                         section_range, encoding if signal is not None else None,
                         signal.to_dict() if signal is not None else None, resampling)
             write_json_atomic(receipt_path, {"schema_version": RENDER_SCHEMA,

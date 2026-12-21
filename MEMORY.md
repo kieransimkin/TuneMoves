@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Stereo master rack
+
+- Put export master gain before master inserts, not after the final limiter.
+  Export original pre-rack stem contributions plus a signed master difference
+  for this balance only; never present nonlinear mastering as per-track stems.
+
 ## 2026-12-21 - Mixer dynamics
 
 - Link the two stereo channels to one peak-driven gain envelope. Process

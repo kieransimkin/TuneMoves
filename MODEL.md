@@ -62,8 +62,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.
 - Stereo mixer dynamics: linked peak compressor and sample-peak limiter on
-  track and bus racks during offline rendering. Section renders preserve
-  envelope history; receipts report maximum pre-makeup reduction per stage.
+  track, bus and master racks during offline rendering. Section renders
+  preserve envelope history; receipts report reduction per stage. When master
+  inserts are active, aligned stems carry a separate reference-only difference.
   This is not true-peak limiting or a real-time plug-in host.
 - Render readiness: desktop and CLI check audible sources, frozen prints, instrument
   files and known stereo render limits without executing the instruments.

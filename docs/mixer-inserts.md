@@ -43,6 +43,23 @@ effects do not process samples. This does not add external VST effects, sends,
 effect-parameter automation, realtime FX, or spatial/ADM processing of active
 insert racks.
 
+## Master rack
+
+Open **Audio > Master inserts** to process the full stereo mix. The render's
+master gain is an input trim to the rack. The final rack output goes straight
+to the WAV encoder, so a limiter placed last controls the finished sample
+peaks. It still does not measure intersample true peaks. Master inserts apply
+to stereo preview and export, including section exports. Bypass them before
+using spatial or ADM output.
+
+A mix-stem export with an active master rack preserves the separate track and
+bus contributions before that rack, after its input trim. It also exports
+**Master rack difference**, the signed difference between the processed and
+unprocessed sum. Add it to the stems at their original balance to reconstruct
+the reference master before PCM clipping (subject to float precision). Do
+not use the difference stem when rebalancing. A compressor or limiter reacts
+to the combined signal, so the old difference no longer applies.
+
 ## Command JSON
 
 Use `tunemoves edit` with a command JSON file. The insert list is ordered:
@@ -58,3 +75,5 @@ Include the existing track routing, balance and automation when replacing a
 strip. Older strip edits that omit `inserts` retain the rack; send
 `"inserts":[]` to clear it. To edit a bus, use
 `{"type":"set_mix_bus","bus_id":"BUS_UUID","changes":{"inserts":[]}}`.
+To replace the master rack, use `{"type":"set_master_inserts","inserts":[]}`
+with an ordered list of effects. An empty list clears the rack.

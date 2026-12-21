@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - stereo master rack
+
+- Process the summed stereo mix after master input trim and before WAV
+  encoding. Preserve section history and include a reference-only difference
+  stem when exporting with an active master rack.
+
 ## Unreleased - stereo mixer dynamics
 
 - Add a linked compressor and a sample-peak limiter to offline track and bus

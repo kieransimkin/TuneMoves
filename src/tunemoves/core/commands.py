@@ -438,6 +438,15 @@ def _execute(project: Project, command: dict) -> None:
         from .mix_routing import apply_bus
 
         apply_bus(project, command)
+    elif kind == "set_master_inserts":
+        from .inserts import MASTER_INSERTS, insert_chain
+
+        _shape(command, {"type", "inserts"})
+        items = insert_chain(command["inserts"])
+        if items:
+            project.metadata[MASTER_INSERTS] = [item.to_dict() for item in items]
+        else:
+            project.metadata.pop(MASTER_INSERTS, None)
     elif kind == "set_track_strip":
         from .mix_routing import STRIP, StereoStrip
 

@@ -11,6 +11,7 @@ import wave
 from tunemoves.core import Project
 from tunemoves.core.arrangement import audio_assets, track_clips
 from tunemoves.core.freeze import FrozenTrack
+from tunemoves.core.inserts import master_inserts, validate_insert_rate
 from tunemoves.core.mix_routing import StereoStrip, mix_buses
 from tunemoves.core.timing import require_int
 from tunemoves.instruments.vst3 import VST3Instrument, worker_interpreter
@@ -119,6 +120,7 @@ def inspect_render(
             add(code, f"{track.name}: {issue}", track=track, asset=asset)
 
     attempt("unsupported-midi", lambda: _guard_sysex(project))
+    attempt("master-insert-rate", lambda: validate_insert_rate(master_inserts(project), rate))
     window_check = attempt("invalid-section", lambda: _section_window(project, section_id, rate))
     window, section_range = window_check or (None, None)
     target = None if destination is None else attempt(

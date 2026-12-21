@@ -132,13 +132,18 @@ def export_mix_stems(project, directory, *, sample_rate=48_000, tail_seconds=2.0
         records = capture.finish()
         if _hashed(stage / MASTER, cancelled) != result.sha256:
             raise RenderError("The reference master changed during stem verification.")
+        delta = any(item["kind"] == "master_delta" for item in records)
         write_json_atomic(stage / MANIFEST, {
             "schema_version": 1, "kind": "tunemoves-mix-stems", "project_id": result.project_id,
             "project_revision": result.project_revision, "sample_rate": result.sample_rate,
             "channels": 2, "frames": result.frames,
             "start_sample": result.section_range["start_sample"] if result.section_range else 0,
             "section": result.section_range, "stem_encoding": "ieee_float32", "resampling": result.resampling,
-            "master_gain_db": master_gain_db, "stem_tap": "master input after master gain, before PCM clipping",
+            "master_gain_db": master_gain_db,
+            "stem_tap": ("track and bus contributions after master input trim, before the master rack"
+                         if delta else "master input after master gain, before PCM clipping"),
+            **({"master_delta": "Add to the pre-rack stems at original balance to reconstruct this master before clipping. "
+                                 "Do not reuse after changing the stem mix."} if delta else {}),
             "master": {"file": MASTER, "encoding": "pcm16", "sha256": result.sha256,
                        "clipped_samples": result.clipped_samples},
             "stems": records,

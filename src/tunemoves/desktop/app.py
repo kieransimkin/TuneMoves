@@ -182,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             render.addSeparator()
             self.menu_action(render, "&Stereo mixer…", "", self.open_stereo_mixer)
             self.menu_action(render, "Track / bus &inserts...", "", self.edit_inserts)
+            self.menu_action(render, "Master &inserts...", "", self.edit_master_inserts)
             self.menu_action(render, "Track &sends...", "", self.edit_sends)
             self.menu_action(render, "Track &spatial position…", "", self.edit_spatial)
             self.spatial_preview_action = self.menu_action(
@@ -639,6 +640,22 @@ def main(argv: list[str] | None = None) -> int:
                                "strip": {**strip.to_dict(), "sends": dialog.result_items}}
                     if self.edit(command, project.revision):
                         self.status("Auxiliary sends updated. Render for playback to hear them.")
+
+        def edit_master_inserts(self):
+            from tunemoves.core.inserts import master_inserts
+            from tunemoves.desktop.inserts import InsertDialog
+
+            identity = self.active_identity()
+            items = master_inserts(self.controller.project)
+            dialog = InsertDialog(self, "Stereo master", items)
+            dialog.message.setText("Master trim feeds this rack. The final WAV is encoded after the last insert.")
+            if not dialog.exec() or dialog.result_items is None:
+                return
+            if identity != self.active_identity():
+                self.status("The score changed. Reopen the master rack before applying.", ok=False)
+            elif dialog.result_items != [item.to_dict() for item in items]:
+                if self.edit({"type": "set_master_inserts", "inserts": dialog.result_items}, identity[1]):
+                    self.status("Master rack updated. Render for playback to hear it.")
 
         def edit_inserts(self):
             from tunemoves.core.mix_routing import StereoStrip, mix_buses

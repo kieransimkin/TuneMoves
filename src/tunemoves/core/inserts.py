@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .spatial import number
 
+MASTER_INSERTS = "master_inserts"
 MAX_INSERTS = 8
 MAX_PROJECT_INSERTS = 128
 MAX_DELAY_SECONDS = 8
@@ -49,6 +50,18 @@ def insert_chain(data):
     if not isinstance(data, list) or len(data) > MAX_INSERTS:
         raise ValueError(f"Use at most {MAX_INSERTS} inserts per strip or bus.")
     return tuple(Insert.from_dict(item) for item in data)
+
+
+def master_inserts(project):
+    return insert_chain(project.metadata.get(MASTER_INSERTS, []))
+
+
+def validate_insert_rate(items, rate):
+    for item in items:
+        if item.enabled and item.kind in {"lowpass", "highpass"}:
+            hz = dict(item.values)["hz"]
+            if hz >= rate / 2:
+                raise ValueError(f"{item.kind} cutoff {hz:g} Hz must be below Nyquist ({rate / 2:g} Hz).")
 
 
 def validate_insert_budget(chains):

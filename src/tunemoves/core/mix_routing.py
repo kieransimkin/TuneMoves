@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from uuid import uuid4
 
-from .inserts import Insert, insert_chain, validate_insert_budget
+from .inserts import Insert, insert_chain, master_inserts, validate_insert_budget
 from .project import _validate_id
 from .spatial import number
 from .timing import require_int
@@ -162,7 +162,7 @@ def mix_buses(project):
 
 def validate_routing(project):
     buses = mix_buses(project)
-    chains = [bus.inserts for bus in buses.values()]
+    chains = [master_inserts(project), *(bus.inserts for bus in buses.values())]
     send_count = 0
     for track in project.tracks:
         strip = StereoStrip.from_track(track)

@@ -49,7 +49,7 @@ def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
                master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16", resampler="linear",
-               dynamics=None):
+               dynamics=None, master_chain=()):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -76,7 +76,9 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
     }
     track_fx = {tid: InsertChain(strips[tid].inserts, rate) for tid in source_tracks}
     bus_fx = {bid: InsertChain(buses[bid].inserts, rate) for bid in bus_curves}
-    needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values()))
+    master_fx = InsertChain(master_chain, rate)
+    master_enabled = any(item.enabled for item in master_chain)
+    needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values(), master_fx))
     scale = 10 ** (master_gain_db / 20)
     with ExitStack() as stack:
         audio = AudioMixer(placements, rate, stack, 0, cancel, resampler=resampler)
@@ -134,16 +136,31 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                 _add(master, data, bus_curves[bid].block(start, count), stem=stem)
                 if stem is not None:
                     stems.write("bus", bid, stem[offset:], gain=scale)
+            # The export trim feeds the rack so a final limiter is not undone
+            # by a later gain stage. The stems remain pre-rack contributions.
+            output_gain = scale
+            if master_enabled:
+                for index in range(len(master)):
+                    master[index] *= scale
+                before = master[offset:] if capture else None
+                master_fx.apply(master)
+                if before is not None:
+                    delta = (value - dry for value, dry in zip(master[offset:], before, strict=True))
+                    stems.write("master_delta", "master", delta)
+                output_gain = 1.0
             # Process earlier samples to build effect state, but do not publish
             # them or count any clipping outside the requested section.
             if offset < len(master):
-                writer.write(master[offset:] if offset else master, gain=scale)
+                writer.write(master[offset:] if offset else master, gain=output_gain)
         audio.verify()
         if dynamics is not None:
             for label, chains in (("tracks", track_fx), ("buses", bus_fx)):
                 stats = {key: row for key, chain in chains.items() if (row := chain.dynamics())}
                 if stats:
                     dynamics[label] = stats
+            master_stats = master_fx.dynamics()
+            if master_stats:
+                dynamics["master"] = master_stats
             if dynamics:
                 dynamics["scope"] = "rendered signal and any preceding effect history"
         return writer.finish()

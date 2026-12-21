@@ -58,7 +58,9 @@ this does not close the live/device or spatial routing gates.
 [Native stereo inserts](mixer-inserts.md) add ordered track and group-bus
 processing without baking effects into instrument freezes. Linked compression
 and sample-peak limiting retain state during section exports and report gain
-reduction in receipts.
+reduction in receipts. The same inserts can process the stereo master.
+Stem exports keep pre-rack contributions and a separate master difference
+so the reference stays reconstructable at its original balance.
 [Auxiliary sends](mixer-sends.md) add pre/post taps with automatable levels
 and shared stereo return racks. [Mix stem export](mix-stems.md) prints
 direct tracks and shared bus/return contributions from the same render clock
