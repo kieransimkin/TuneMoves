@@ -1,34 +1,62 @@
 import { useEffect, useState } from "react";
-import type { MixAutomationCurve } from "./automation";
+import type { MixAutomationCurve, MixAutomationTarget } from "./automation";
 
-export function MixAutomationControls({ curves, omitted, curve, select, sampleRate, duration, editPoint, editEnabled }: {
+export function MixAutomationControls({ curves, targets, currentId, omitted, curve, select, sampleRate, duration,
+  editPoint, draftPoint, playheadTick, editEnabled }: {
   curves: MixAutomationCurve[];
+  targets: MixAutomationTarget[];
+  currentId: string;
   omitted: number;
   curve?: MixAutomationCurve;
   select: (id: string) => void;
   sampleRate: number;
   duration: number;
   editPoint?: (curveId: string, tick: number) => void;
+  draftPoint?: (curveId: string, tick: number) => void;
+  playheadTick?: () => number | undefined;
   editEnabled?: boolean;
 }) {
   const [index, setIndex] = useState(0);
+  const [tickText, setTickText] = useState("0");
   useEffect(() => setIndex(0), [curve?.id]);
   const count = curve?.points.length ?? 0;
   const position = Math.min(index, Math.max(0, count - 1));
   const point = curve?.points[position];
-  if (!curves.length && !omitted) return null;
+  const options = targets.length ? targets : curves;
+  const selected = options.find(item => item.id === currentId);
+  const tick = /^[0-9]+$/.test(tickText.trim()) ? Number(tickText) : NaN;
+  const validTick = Number.isSafeInteger(tick) && tick >= 0;
+  if (!options.length && !omitted) return null;
   const jump = (where: number) => setIndex(Math.max(0, Math.min(count - 1, where)));
   const reported = point && curve?.parameter === "gain"
     ? `${point.value > 0 ? "+" : ""}${point.value} dB offset`
     : point && point.value === 0 ? "centred" : point && `${Math.round(Math.abs(point.value) * 100)}% ${point.value < 0 ? "left" : "right"}`;
   return <section className="tm-mix-automation" aria-label="Mix automation preview">
     <div className="toolbar">
-      <label>Mix automation <select value={curve?.id ?? ""} onChange={event => select(event.target.value)}>
+      <label>Mix automation <select value={selected?.id ?? ""} onChange={event => select(event.target.value)}>
         <option value="">Hide automation</option>
-        {curves.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        {options.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>
       {omitted > 0 && <small>{omitted} curves omitted by the timeline limits.</small>}
     </div>
+    {selected && draftPoint && <form className="toolbar tm-automation-draft" onSubmit={event => {
+      event.preventDefault();
+      if (editEnabled && validTick) draftPoint(selected.id, tick);
+    }}>
+      <label>Point tick <input aria-label="Automation point tick" inputMode="numeric" value={tickText}
+        onChange={event => setTickText(event.target.value)} disabled={!editEnabled} /></label>
+      <button type="button" disabled={!editEnabled || !playheadTick}
+        title={!playheadTick ? "Unaligned local audio does not provide a score playhead." : undefined}
+        onClick={() => {
+          const where = playheadTick?.();
+          if (where !== undefined) setTickText(String(where));
+        }}>Use playhead</button>
+      <button type="submit" disabled={!editEnabled || !validTick}>Draft point…</button>
+    </form>}
+    {selected && !curve && "has_points" in selected && <p className="panel-help">
+      {selected.has_points ? "The curve is outside the preview limits. You can still draft a point at an exact tick."
+        : "This curve has no points yet. Draft its first point in the native editor."}
+    </p>}
     {point && curve && <div className="tm-automation-readout">
       <div className="toolbar" role="group" aria-label="Inspect authored automation points" tabIndex={0}
         onKeyDown={event => {

@@ -1,4 +1,4 @@
-import type { MixAutomationCurve } from "./automation";
+import type { MixAutomationCurve, MixAutomationTarget } from "./automation";
 
 export interface NoteItem {
   start: number; end: number; value: number; label?: string;
@@ -38,6 +38,7 @@ export interface ProjectSnapshot {
   lanes: ProjectLane[];
   sections: ProjectSection[];
   automation: { curves: MixAutomationCurve[]; omitted: number };
+  automation_targets: MixAutomationTarget[];
   grid: { time: number; label?: string; emphasis?: boolean }[];
 }
 function record(value: unknown): Record<string, unknown> {
@@ -225,9 +226,18 @@ export function validateSnapshot(value: unknown): ProjectSnapshot {
     return { id, title, parameter, initial, disabled: bool(item.disabled, "automation route disabled"), points };
   });
   const automation = { curves: automationCurves, omitted: integer(automationData.omitted ?? 0, "omitted automation curves") };
+  const targetIds = new Set<string>();
+  const targets = array(data.automation_targets ?? [], 1024, "automation targets").map((entry): MixAutomationTarget => {
+    const target = record(entry);
+    const id = text(target.id, "automation target ID"), title = text(target.title, "automation target title");
+    if (!id || !title || targetIds.has(id)) throw new Error("Invalid automation target.");
+    targetIds.add(id);
+    return {id, title, has_points: bool(target.has_points, "automation target has points")};
+  });
   return { schema_version: 1, project_id: projectId, revision, title: text(data.title, "title"), duration_seconds: duration,
     ...(sessionId === undefined ? {} : { session_id: sessionId }),
     ticks_per_beat: ticksPerBeat, tempo_changes: tempos, editing, lanes, grid, sections, automation,
+    automation_targets: editing.enabled && sessionId ? targets : [],
     ...(projectRate === undefined ? {} : { sample_rate: projectRate }) };
 }
 function demoLane(id: string, title: string, pitches: number[], spacing: number): ProjectLane {
@@ -238,7 +248,7 @@ function demoLane(id: string, title: string, pitches: number[], spacing: number)
 export const demo: ProjectSnapshot = {
   schema_version: 1, project_id: "browser-original-demo", revision: 0, title: "First phrases", duration_seconds: 8,
   ticks_per_beat: 480, tempo_changes: [{ tick: 0, microseconds_per_beat: 500000 }], editing: { enabled: false, can_undo: false, can_redo: false },
-  sections: [], automation: { curves: [], omitted: 0 },
+  sections: [], automation: { curves: [], omitted: 0 }, automation_targets: [],
   lanes: [demoLane("melody", "Melody", [60, 63, 67, 70, 67, 63, 62, 67], 1), demoLane("bass", "Bass", [36, 39, 34, 31], 2)],
   grid: Array.from({ length: 17 }, (_, index) => ({ time: index / 2, label: index % 4 === 0 ? String(index / 4 + 1) : "", emphasis: index % 4 === 0 })),
 };

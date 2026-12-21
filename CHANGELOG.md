@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - draft a mix point from the timeline
+
+- Start a native automation draft at an exact tick or at the timeline
+  playhead, including on an empty track, bus, send, or master curve.
+  Seed its value from existing sample-clock interpolation or the base
+  setting. An existing exact tick opens its row instead of making a copy.
+  Apply is one undoable edit; closing the draft writes nothing.
+
 ## Unreleased - open a timeline automation point in the native editor
 
 - Open the selected automation curve and exact authored tick from the shared

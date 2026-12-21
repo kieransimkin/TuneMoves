@@ -32,9 +32,27 @@ Opening the editor, discarding its draft or closing without applying
 does not change the project. **Apply curve** commits one undoable edit
 and refreshes the timeline. A stale selection or removed route does not
 open another curve by accident. If the score changes while a draft is
-open, discard the draft to reload before applying. To add a new curve
-for a target that has no points, use **Audio > Mix automation** as before.
-Saved browser snapshots remain read-only and do not offer this button.
+open, discard the draft to reload before applying. Saved browser
+snapshots remain read-only and do not offer the native editing buttons.
+
+### Add a point from the timeline
+
+Choose a master, track, bus or existing send target, even if it has no
+points yet. Enter an exact **Point tick** or click **Use playhead** to
+convert the current timeline position to the nearest score tick at the
+authored tempo. Unaligned local audition audio does not provide a score
+playhead. Tick entry still works without audio, and out-of-range requests
+are rejected.
+
+Click **Draft point…** to open the native editor. If the exact tick is
+already in the curve, the editor opens that row without duplicating it.
+A new draft starts from the current curve's value on the project sample
+clock (gain is evaluated in linear amplitude and shown in dB). On an empty
+curve, gain starts at 0 dB offset and balance at its existing base.
+This avoids a sudden default offset; differences in sampling and floating
+point mean it does not promise bit-identical audio. The draft is not a
+project edit until you click **Apply curve**. Cancel leaves the score
+untouched, and one Undo removes the applied change.
 
 For gain, the line connects relative **linear-amplitude** values while the
 navigator shows the authored **dB offsets**. Balance is plotted directly

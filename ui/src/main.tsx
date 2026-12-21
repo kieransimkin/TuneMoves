@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { TimelineSequence, type TimelineLane, type TimelineNote, type TimelineNoteEditKind } from "react-timeline-sequence";
 import "react-timeline-sequence/styles.css";
 import { demo, editableNote, validateSnapshot, type EditableNoteItem, type ProjectLane, type ProjectSnapshot } from "./snapshot";
-import { commandPayload, nativeStatus, renderedAudio, timelineEditCommand, type CommandEnvelope, type ProjectCommand } from "./commands";
+import { commandPayload, nativeStatus, renderedAudio, secondsToTick, timelineEditCommand, type CommandEnvelope, type ProjectCommand } from "./commands";
 import { AudioClipLane } from "./AudioClipLane";
 import { ClipInspector } from "./ClipInspector";
 import { MixAutomationControls } from "./MixAutomationControls";
@@ -97,6 +97,7 @@ function App() {
   const [tempoBeat, setTempoBeat] = useState("0");
   const [newTrackName, setNewTrackName] = useState("New track");
   const jsonInput = useRef<HTMLInputElement>(null), audioInput = useRef<HTMLInputElement>(null);
+  const playhead = useRef(0);
 
   useEffect(() => {
     const nativeReady = () => {
@@ -111,7 +112,9 @@ function App() {
         const previous = projectRef.current;
         projectRef.current = snapshot; setProject(snapshot);
         if (previous.project_id !== snapshot.project_id || previous.revision !== snapshot.revision || previous.session_id !== snapshot.session_id) { setAudio(null); setSelection(null); }
-        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) { pendingRef.current = null; setPending(null); chooseClip(""); }
+        if (previous.project_id !== snapshot.project_id || previous.session_id !== snapshot.session_id) {
+          pendingRef.current = null; setPending(null); chooseClip(""); setAutomationId(""); playhead.current = 0;
+        }
         setDropTrack(null);
         const clipTrack = selectedClip.current && snapshot.lanes.find(lane => lane.audio_clips?.some(clip => clip.id === selectedClip.current));
         setTrackId(current => clipTrack ? clipTrack.id : snapshot.lanes.some(lane => lane.id === current) ? current : snapshot.lanes[0]?.id ?? "");
@@ -160,7 +163,7 @@ function App() {
     catch { setError("Cannot read this timeline snapshot JSON. Export a snapshot using TuneMoves first."); }
   }
   function saveSnapshot() {
-    const { session_id: _session, ...snapshot } = project;
+    const { session_id: _session, automation_targets: _targets, ...snapshot } = project;
     const exportData = { ...snapshot, editing: { enabled: false, can_undo: false, can_redo: false },
       lanes: snapshot.lanes.map(track => track.audio_track ? { ...track,
         audio_clips: track.audio_clips?.map(({ edit, ...block }) => ({ ...block, ...edit })),
@@ -181,6 +184,20 @@ function App() {
   }
   const clip = lane?.audio_clips?.find(item => item.id === clipId) ?? lane?.audio_clips?.[0];
   const automationCurve = project.automation.curves.find(item => item.id === automationId);
+  const nativeAutomation = !!(native && project.editing.enabled && project.session_id);
+  function tickAtPlayhead() {
+    const time = playhead.current;
+    if (!Number.isFinite(time) || time < 0 || time > 604800) {
+      setError("The playhead must be within the seven-day project timeline.");
+      return undefined;
+    }
+    const tick = secondsToTick(time, projectRef.current);
+    if (!Number.isSafeInteger(tick) || tick < 0) {
+      setError("The playhead does not resolve to a supported score tick.");
+      return undefined;
+    }
+    return tick;
+  }
   const projectRate = project.sample_rate ?? 48000;
   const timelineLength = Math.max(project.duration_seconds + 2, project.sections.at(-1)?.end ?? 0,
     (automationCurve?.points.at(-1)?.sample ?? 0) / projectRate, 8);
@@ -235,11 +252,17 @@ function App() {
       </section>
       <section className="timeline-card" aria-label="Musical timeline">
         <div className="timeline-card-heading"><div><span className="eyebrow">ARRANGEMENT</span><h2>Your next idea starts here</h2></div><span className="view-label">{enabled ? lane?.audio_track ? "Drag clip or trim its edges" : "Select · move · resize · pitch" : pending ? "Applying project command…" : "Read-only timeline"}</span></div>
-        <MixAutomationControls curves={project.automation.curves} omitted={project.automation.omitted}
+        <MixAutomationControls key={project.session_id ?? project.project_id}
+          curves={project.automation.curves} targets={nativeAutomation ? project.automation_targets : []}
+          currentId={automationId} omitted={project.automation.omitted}
           curve={automationCurve} select={setAutomationId} sampleRate={projectRate} duration={axis}
-          editEnabled={enabled} editPoint={native && project.editing.enabled && project.session_id
-            ? (curveId, tick) => send({type: "open_mix_automation", curve_id: curveId, tick}) : undefined} />
+          editEnabled={enabled} editPoint={nativeAutomation
+            ? (curveId, tick) => send({type: "open_mix_automation", curve_id: curveId, tick}) : undefined}
+          draftPoint={nativeAutomation
+            ? (curveId, tick) => send({type: "draft_mix_automation_point", curve_id: curveId, tick}) : undefined}
+          playheadTick={audio?.source === "local" ? undefined : tickAtPlayhead} />
         <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength} loops={sectionLoops}
+          onTimeChange={seconds => { playhead.current = seconds; }}
           onDurationChange={seconds => { if (audio) setMediaLength({ url: audio.url, seconds }); }} title={project.title}
           subtitle={audio ? `${audio.source === "render" ? `Project render · revision ${audio.revision}` : "Unaligned local audition"}: ${audio.name}` : "Use the desktop Render menu to hear the score, or open local audio for audition."}
           labelWidth={170} laneControls wheelNavigation followPlayheadByDefault={false} onPlaybackError={() => setError(audio ? "This audio could not be played. Try rendering or opening a PCM WAV file." : "Render the project from the desktop menu, or open a local audio file first.")} /></div>

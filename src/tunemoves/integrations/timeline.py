@@ -12,7 +12,7 @@ from tunemoves.core import Project, editable_notes, mixer_settings
 from tunemoves.core.arrangement import CLIPS, audio_assets, track_clips
 from tunemoves.core.spatial import SpatialSettings
 from tunemoves.core.sections import sections
-from .mix_timeline import mix_automation_snapshot
+from .mix_timeline import MAX_TARGETS, mix_automation_entries, mix_automation_snapshot
 
 
 def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool = False,
@@ -73,7 +73,8 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
                               "end": clock.to_seconds(section.end_tick), "start_sample": first,
                               "end_sample": last, "sample_rate": section_rate,
                               "playable": 0 <= first < last <= material_end})
-    automation = mix_automation_snapshot(project, clock)
+    automation_entries = tuple(mix_automation_entries(project))
+    automation = mix_automation_snapshot(project, clock, entries=automation_entries)
     return {
         "schema_version": 1, "project_id": project.id, "revision": project.revision,
         "title": project.title, "duration_seconds": max(project.duration_seconds, 1.0),
@@ -83,4 +84,5 @@ def project_snapshot(project: Project, *, editable: bool = False, can_undo: bool
         "lanes": lanes, "grid": grid,
         **({"sections": section_items} if section_items else {}),
         **({"automation": automation} if automation["curves"] or automation["omitted"] else {}),
+        **({"automation_targets": [item.target() for item in automation_entries[:MAX_TARGETS]]} if editable else {}),
     }

@@ -42,3 +42,13 @@ test("projection is additive, rejects malformed points without enabling editing"
   assert.throws(() => validateSnapshot({...snapshot([gain]), sample_rate: undefined}), /automation/i);
   assert.deepEqual(validateSnapshot(snapshot([gain])).automation.curves, [gain]);
 });
+
+test("draft targets are additive and kept only in an editable native-session snapshot", () => {
+  const target = {id: "master:gain", title: "Master", has_points: false};
+  const native = {...demo, session_id: "a".repeat(32), editing: {...demo.editing, enabled: true},
+    automation_targets: [target]};
+  assert.deepEqual(validateSnapshot(native).automation_targets, [target]);
+  assert.deepEqual(validateSnapshot({...native, session_id: undefined}).automation_targets, []);
+  assert.deepEqual(validateSnapshot({...native, editing: demo.editing}).automation_targets, []);
+  assert.throws(() => validateSnapshot({...native, automation_targets: [target, target]}), /automation target/i);
+});

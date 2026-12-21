@@ -42,6 +42,8 @@ In the desktop app, an editable project snapshot enables:
 - Read-only authored mix automation curves on the shared timeline, with a
   keyboard-operated authored point navigator. Native sessions can open the
   selected curve and exact tick in the native editor, which owns writes.
+  Draft a point at a typed tick or use the playhead, including on empty
+  native targets. Exported browser snapshots do not carry draft targets.
 
 The desktop menus own project open/save, MIDI import/export, instrument selection,
 rendering and audio export. Audio playback here auditions a rendered or selected
@@ -69,7 +71,9 @@ command fields. Validated edits yield a new monotonic revision and fresh
 revision-scoped note IDs; the UI clears the old note selection. The
 desktop-only `open_mix_automation` action validates the current curve and
 authored tick before opening the native dialog; the action itself does not
-write the project or advance the revision. UI preview coordinates
+write the project or advance the revision. `draft_mix_automation_point`
+uses the same boundary, validating a current target and tick before adding
+an unapplied row seeded from the project sample clock. UI preview coordinates
 are converted through the MIDI tempo map. Moving a note preserves its tick
 duration across tempo boundaries; resizing changes the selected tick edge.
 

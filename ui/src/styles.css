@@ -99,3 +99,6 @@ button[aria-pressed="true"] { background:#77426c; border-color:#db89c1; }
 .tm-automation-readout .panel-help { margin: 0.3rem 0 0; }
 .tm-automation-readout [role="group"]:focus-visible { outline: 2px solid #7ee1c5; outline-offset: 2px; }
 .tm-automation-readout output { font-variant-numeric: tabular-nums; }
+
+.tm-automation-draft { margin-top: 0.45rem; }
+.tm-automation-draft input { max-width: 10rem; }

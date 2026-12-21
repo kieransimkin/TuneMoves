@@ -31,6 +31,16 @@
         "omitted": {"type": "integer", "minimum": 0}
       }
     },
+    "automation_targets": {
+      "type": "array", "maxItems": 1024, "items": {
+        "type": "object", "required": ["id", "title", "has_points"], "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 512},
+          "title": {"type": "string", "minLength": 1, "maxLength": 512},
+          "has_points": {"type": "boolean"}
+        }
+      }
+    },
     "lanes": {
       "type": "array", "maxItems": 256,
       "items": {

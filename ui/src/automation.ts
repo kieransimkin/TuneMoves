@@ -1,3 +1,5 @@
+export interface MixAutomationTarget { id: string; title: string; has_points: boolean }
+
 export interface AutomationPoint { tick: number; sample: number; value: number }
 export interface MixAutomationCurve {
   id: string;
