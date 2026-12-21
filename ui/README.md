@@ -43,7 +43,8 @@ In the desktop app, an editable project snapshot enables:
   keyboard-operated authored point navigator. Native sessions can open the
   selected curve and exact tick in the native editor, which owns writes.
   Draft a point at a typed tick or use the playhead, including on empty
-  native targets. Exported browser snapshots do not carry draft targets.
+  native targets. Move or remove an exact selected point in the native draft
+  before applying it. Exported browser snapshots do not carry draft targets.
 
 The desktop menus own project open/save, MIDI import/export, instrument selection,
 rendering and audio export. Audio playback here auditions a rendered or selected
@@ -73,7 +74,10 @@ desktop-only `open_mix_automation` action validates the current curve and
 authored tick before opening the native dialog; the action itself does not
 write the project or advance the revision. `draft_mix_automation_point`
 uses the same boundary, validating a current target and tick before adding
-an unapplied row seeded from the project sample clock. UI preview coordinates
+an unapplied row seeded from the project sample clock. The
+`draft_move_mix_automation_point` and `draft_remove_mix_automation_point`
+actions require a current authored point. Move requires an empty destination
+tick; neither action writes a project until the native editor applies it. UI preview coordinates
 are converted through the MIDI tempo map. Moving a note preserves its tick
 duration across tempo boundaries; resizing changes the selected tick edge.
 

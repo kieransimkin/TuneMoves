@@ -54,6 +54,21 @@ point mean it does not promise bit-identical audio. The draft is not a
 project edit until you click **Apply curve**. Cancel leaves the score
 untouched, and one Undo removes the applied change.
 
+### Move or remove a point
+
+Inspect the exact source point in the timeline, then enter the destination in
+**Point tick** (or click **Use playhead**) and choose **Draft move to tick…**.
+The native draft keeps its existing value. Choose an empty tick: moving
+does not overwrite another authored point. Two distinct ticks remain
+separate even if they share a rendered sample.
+
+To remove the inspected point, choose **Draft removal…**. The native editor
+shows the result before any project change. **Apply curve** commits a
+single undoable edit. Close or discard the draft to leave the project as
+it was. Removing the last point returns that parameter to its base setting
+and leaves the target available for a new point. Retime and removal can
+change the shape of the curve; render again to hear it.
+
 For gain, the line connects relative **linear-amplitude** values while the
 navigator shows the authored **dB offsets**. Balance is plotted directly
 on its left-to-right scale. The vertical view fits each curve; compare

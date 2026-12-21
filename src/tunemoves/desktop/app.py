@@ -262,7 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         def receive_command(self, raw):
             before = self.controller.session.revision
             result = self.controller.dispatch(raw, automation_editor=self.open_mix_automation,
-                                              automation_draft=self.open_mix_automation)
+                                              automation_draft=self.open_mix_automation,
+                                              automation_transform=self.transform_automation)
             if self.controller.session.revision != before:
                 self.last_render = None
                 self.interceptor.audio_paths = frozenset()
@@ -620,7 +621,11 @@ def main(argv: list[str] | None = None) -> int:
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
 
-        def open_mix_automation(self, curve_id=None, tick=None, draft_value=None):
+        def transform_automation(self, curve_id, tick, destination_tick):
+            transform = ("remove", None) if destination_tick is None else ("move", destination_tick)
+            self.open_mix_automation(curve_id, tick, transform=transform)
+
+        def open_mix_automation(self, curve_id=None, tick=None, draft_value=None, *, transform=None):
             from tunemoves.desktop.mix_automation import MixAutomationDialog
 
             if getattr(self, "_automation_editor_open", False):
@@ -640,7 +645,8 @@ def main(argv: list[str] | None = None) -> int:
                     MixAutomationDialog(self, lambda: self.controller.project, apply).exec()
                 else:
                     MixAutomationDialog(self, lambda: self.controller.project, apply,
-                                        curve_id=curve_id, tick=tick, draft_value=draft_value).exec()
+                                        curve_id=curve_id, tick=tick, draft_value=draft_value,
+                                        transform=transform).exec()
             finally:
                 self._automation_editor_open = False
 

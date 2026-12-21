@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MixAutomationCurve, MixAutomationTarget } from "./automation";
 
 export function MixAutomationControls({ curves, targets, currentId, omitted, curve, select, sampleRate, duration,
-  editPoint, draftPoint, playheadTick, editEnabled }: {
+  editPoint, draftPoint, movePoint, removePoint, playheadTick, editEnabled }: {
   curves: MixAutomationCurve[];
   targets: MixAutomationTarget[];
   currentId: string;
@@ -13,12 +13,22 @@ export function MixAutomationControls({ curves, targets, currentId, omitted, cur
   duration: number;
   editPoint?: (curveId: string, tick: number) => void;
   draftPoint?: (curveId: string, tick: number) => void;
+  movePoint?: (curveId: string, tick: number, destination: number) => void;
+  removePoint?: (curveId: string, tick: number) => void;
   playheadTick?: () => number | undefined;
   editEnabled?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   const [tickText, setTickText] = useState("0");
+  const [proposedMove, setProposedMove] = useState<{ id: string; source: number; destination: number }>();
   useEffect(() => setIndex(0), [curve?.id]);
+  useEffect(() => {
+    if (!proposedMove) return;
+    const arrived = curve?.id === proposedMove.id && !curve.points.some(p => p.tick === proposedMove.source)
+      ? curve.points.findIndex(p => p.tick === proposedMove.destination) : -1;
+    if (arrived >= 0) setIndex(arrived);
+    if (arrived >= 0 || editEnabled) setProposedMove(undefined);
+  }, [curve, editEnabled, proposedMove]);
   const count = curve?.points.length ?? 0;
   const position = Math.min(index, Math.max(0, count - 1));
   const point = curve?.points[position];
@@ -26,6 +36,7 @@ export function MixAutomationControls({ curves, targets, currentId, omitted, cur
   const selected = options.find(item => item.id === currentId);
   const tick = /^[0-9]+$/.test(tickText.trim()) ? Number(tickText) : NaN;
   const validTick = Number.isSafeInteger(tick) && tick >= 0;
+  const taken = curve?.points.some(p => p.tick === tick) ?? false;
   if (!options.length && !omitted) return null;
   const jump = (where: number) => setIndex(Math.max(0, Math.min(count - 1, where)));
   const reported = point && curve?.parameter === "gain"
@@ -52,6 +63,12 @@ export function MixAutomationControls({ curves, targets, currentId, omitted, cur
           if (where !== undefined) setTickText(String(where));
         }}>Use playhead</button>
       <button type="submit" disabled={!editEnabled || !validTick}>Draft point…</button>
+      {curve && point && movePoint && <button type="button" disabled={!editEnabled || !validTick || taken}
+        title={taken ? "Choose an empty tick to move the selected point." : undefined}
+        onClick={() => {
+          setProposedMove({id: curve.id, source: point.tick, destination: tick});
+          movePoint(curve.id, point.tick, tick);
+        }}>Draft move to tick…</button>}
     </form>}
     {selected && !curve && "has_points" in selected && <p className="panel-help">
       {selected.has_points ? "The curve is outside the preview limits. You can still draft a point at an exact tick."
@@ -68,6 +85,8 @@ export function MixAutomationControls({ curves, targets, currentId, omitted, cur
         <button type="button" onClick={() => jump(position + 1)} disabled={position === count - 1}>Next point</button>
         {editPoint && <button type="button" disabled={!editEnabled}
           onClick={() => editPoint(curve.id, point.tick)}>Edit selected point…</button>}
+        {removePoint && <button type="button" className="subtle-danger" disabled={!editEnabled}
+          onClick={() => removePoint(curve.id, point.tick)}>Draft removal…</button>}
         <output aria-live="polite">Point {position + 1} of {count} · tick {point.tick} · {(point.sample / sampleRate).toFixed(3)} s · {reported}</output>
       </div>
       <p className="panel-help">Read-only, on the project sample clock. {curve.parameter === "gain"

@@ -17,7 +17,7 @@ from tunemoves.integrations.mix_timeline import mix_curve_id
 class MixAutomationDialog(QDialog):
     """One draft and one revision-guarded commit per curve."""
 
-    def __init__(self, parent, current_project, edit, *, curve_id=None, tick=None, draft_value=None):
+    def __init__(self, parent, current_project, edit, *, curve_id=None, tick=None, draft_value=None, transform=None):
         super().__init__(parent)
         self.current_project = current_project
         self.edit = edit
@@ -78,6 +78,29 @@ class MixAutomationDialog(QDialog):
             self.load_curve()
         else:
             self.reveal_point(curve_id, tick, draft_value=draft_value)
+            if transform is not None:
+                self.transform_point(*transform)
+
+    def transform_point(self, operation, destination):
+        row = self.table.currentRow()
+        if row < 0:
+            raise ValueError("The automation point is no longer selected.")
+        old_tick = self.table.item(row, 0).text()
+        if operation == "move":
+            if any(self.table.item(index, 0).text() == str(destination)
+                   for index in range(self.table.rowCount())):
+                raise ValueError("That tick already has a point. Choose an empty tick to move it.")
+            self.table.item(row, 0).setText(str(destination))
+            self.notice.setText(f"Draft: move tick {old_tick} to {destination}. Apply to save the move.")
+        elif operation == "remove":
+            with QSignalBlocker(self.table):
+                self.table.removeRow(row)
+                if self.table.rowCount():
+                    self.table.setCurrentCell(min(row, self.table.rowCount() - 1), 1)
+            self.dirty_changed()
+            self.notice.setText(f"Draft: remove tick {old_tick}. Apply to save the removal.")
+        else:
+            raise ValueError("Unknown automation point operation.")
 
     def reveal_point(self, curve_id, tick, *, draft_value=None):
         index = next((i for i in range(self.target.count())

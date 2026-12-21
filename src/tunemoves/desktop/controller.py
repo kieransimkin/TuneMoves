@@ -9,7 +9,7 @@ from uuid import uuid4
 from tunemoves.core import Project, load_project, save_project
 from tunemoves.core.commands import ProjectSession, RevisionConflictError
 from tunemoves.core.timing import require_int
-from tunemoves.integrations.mix_timeline import automation_draft_value, mix_automation_snapshot
+from tunemoves.integrations.mix_timeline import MAX_SECONDS, automation_draft_value, mix_automation_snapshot
 from tunemoves.integrations.timeline import project_snapshot
 
 MAX_COMMAND_BYTES = 128 * 1024
@@ -89,7 +89,7 @@ class ProjectController:
         return self.session.apply(command, expected_revision=(self.session.revision
                                   if expected_revision is None else expected_revision))
 
-    def dispatch(self, raw: str, *, automation_editor=None, automation_draft=None) -> dict:
+    def dispatch(self, raw: str, *, automation_editor=None, automation_draft=None, automation_transform=None) -> dict:
         """Return status and authoritative state even after a rejected edit."""
         request_id = ""
         try:
@@ -110,7 +110,13 @@ class ProjectController:
                 self.inspect_automation(command, envelope["expected_revision"], automation_editor)
                 message = "Automation editor closed."
             elif isinstance(command, dict) and command.get("type") == "draft_mix_automation_point":
-                self.inspect_automation(command, envelope["expected_revision"], automation_draft, draft=True)
+                self.inspect_automation(command, envelope["expected_revision"], automation_draft, mode="add")
+                message = "Automation editor closed."
+            elif isinstance(command, dict) and command.get("type") == "draft_move_mix_automation_point":
+                self.inspect_automation(command, envelope["expected_revision"], automation_transform, mode="move")
+                message = "Automation editor closed."
+            elif isinstance(command, dict) and command.get("type") == "draft_remove_mix_automation_point":
+                self.inspect_automation(command, envelope["expected_revision"], automation_transform, mode="remove")
                 message = "Automation editor closed."
             else:
                 self.apply(command, envelope["expected_revision"])
@@ -120,12 +126,15 @@ class ProjectController:
             status = {"request_id": request_id, "ok": False, "message": str(error)}
         return {"status": status, "snapshot": self.snapshot()}
 
-    def inspect_automation(self, command, expected_revision, automation_editor, *, draft=False):
+    def inspect_automation(self, command, expected_revision, automation_editor, *, mode="inspect"):
         """Open a native editor for an exact, current timeline point without applying an edit."""
         if automation_editor is None:
             raise ValueError("Opening an automation editor requires the native desktop window.")
-        if set(command) != {"type", "curve_id", "tick"}:
-            raise ValueError("An automation editor request needs an exact curve and tick.")
+        fields = {"type", "curve_id", "tick"}
+        if mode == "move":
+            fields.add("destination_tick")
+        if set(command) != fields:
+            raise ValueError("An automation editor request needs exact curve and tick fields.")
         revision = require_int(expected_revision, "expected_revision", 0)
         project = self.project
         if revision != project.revision:
@@ -134,11 +143,25 @@ class ProjectController:
         if not isinstance(curve_id, str) or not 1 <= len(curve_id) <= 512:
             raise ValueError("Invalid automation curve identity.")
         tick = require_int(command["tick"], "automation tick", 0, 2**53 - 1)
-        if draft:
+        if mode == "add":
             automation_editor(curve_id, tick, automation_draft_value(project, curve_id, tick))
             return
-        curves = mix_automation_snapshot(project, project.tempo_map)["curves"]
+        clock = project.tempo_map
+        curves = mix_automation_snapshot(project, clock)["curves"]
         target = next((curve for curve in curves if curve["id"] == curve_id), None)
-        if target is None or not any(point["tick"] == tick for point in target["points"]):
+        point_ticks = set() if target is None else {point["tick"] for point in target["points"]}
+        if tick not in point_ticks:
             raise ValueError("That automation point is no longer in the timeline. Choose a current point.")
-        automation_editor(curve_id, tick)
+        if mode == "inspect":
+            automation_editor(curve_id, tick)
+        elif mode == "remove":
+            automation_editor(curve_id, tick, None)
+        elif mode == "move":
+            destination = require_int(command["destination_tick"], "destination automation tick", 0, 2**53 - 1)
+            if clock.seconds_fraction(destination) > MAX_SECONDS:
+                raise ValueError("An automation point must move within seven days of project time.")
+            if destination == tick:
+                raise ValueError("Choose a different tick to move the automation point.")
+            if destination in point_ticks:
+                raise ValueError("That tick already has a point. Choose an empty tick to move it.")
+            automation_editor(curve_id, tick, destination)

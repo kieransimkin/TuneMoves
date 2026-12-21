@@ -260,6 +260,11 @@ function App() {
             ? (curveId, tick) => send({type: "open_mix_automation", curve_id: curveId, tick}) : undefined}
           draftPoint={nativeAutomation
             ? (curveId, tick) => send({type: "draft_mix_automation_point", curve_id: curveId, tick}) : undefined}
+          movePoint={nativeAutomation
+            ? (curveId, tick, destination) => send({type: "draft_move_mix_automation_point", curve_id: curveId,
+                tick, destination_tick: destination}) : undefined}
+          removePoint={nativeAutomation
+            ? (curveId, tick) => send({type: "draft_remove_mix_automation_point", curve_id: curveId, tick}) : undefined}
           playheadTick={audio?.source === "local" ? undefined : tickAtPlayhead} />
         <div className="timeline-viewport"><TimelineSequence key={project.project_id} audioSrc={audio?.url ?? ""} lanes={lanes} grid={project.grid} duration={timelineLength} loops={sectionLoops}
           onTimeChange={seconds => { playhead.current = seconds; }}

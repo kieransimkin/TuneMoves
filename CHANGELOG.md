@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - retime or remove a selected timeline automation point
+
+- Move the exact selected automation point to an empty tick, retaining its
+  authored value, or remove it from a native draft. Applying the draft is
+  one undoable edit; closing it does not change the project. Reject stale
+  selections and occupied or out-of-range move destinations.
+
 ## Unreleased - draft a mix point from the timeline
 
 - Start a native automation draft at an exact tick or at the timeline
