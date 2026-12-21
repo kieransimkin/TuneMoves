@@ -172,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
             self.menu_action(instruments, "Track &level…", "", self.track_level)
             render = self.menuBar().addMenu("&Audio")
             self.render_check_action = self.menu_action(render, "Check render readiness...", "", self.check_render)
+            self.loudness_action = self.menu_action(render, "Check WAV &loudness...", "", self.check_loudness)
             self.render_action = self.menu_action(render, "Render for &playback", "Ctrl+R", self.render_preview)
             self.export_action = self.menu_action(render, "Render and &export WAV…", "", self.export_audio)
             self.hires_action = self.menu_action(render, "Export high-resolution WAV...", "", self.export_hires)
@@ -865,7 +866,7 @@ def main(argv: list[str] | None = None) -> int:
                            self.spatial_export_action, self.generate_action, self.freeze_action,
                            self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
                            self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
-                           self.beat_grid_action, self.beat_analysis_action):
+                           self.beat_grid_action, self.beat_analysis_action, self.loudness_action):
                 action.setEnabled(not busy)
             self.cancel_action.setEnabled(busy)
             self.cancel_generation_action.setEnabled(busy and self.job_kind == "generation")
@@ -1136,6 +1137,27 @@ def main(argv: list[str] | None = None) -> int:
             if self.edit(result.take.import_command(self.place_tick), expected_revision=identity[1]):
                 self.status(f"Take placed on a new track. Undo is available. Receipt: {result.receipt}")
 
+        def check_loudness(self):
+            from tunemoves.render.loudness import analyze_loudness
+
+            if self.job is not None:
+                return
+            current = self.last_render
+            suggestion = str(current.path) if current is not None and current.channels == 2 else ""
+            name, _ = QFileDialog.getOpenFileName(self, "Check WAV loudness", suggestion, "WAV audio (*.wav)")
+            if not name:
+                return
+            source = Path(name)
+            expected = current.sha256 if current is not None and source.resolve() == current.path.resolve() else None
+            self.cancelled.clear()
+            self.job_identity = self.active_identity()
+            self.job_kind = "loudness-check"
+            self.job = self.pool.submit(analyze_loudness, source, expected_sha256=expected,
+                                        cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Measuring the WAV with local FFmpeg. Audio will not be changed.")
+            self.timer.start()
+
         def check_render(self):
             from tunemoves.render.preflight import inspect_render
 
@@ -1252,6 +1274,12 @@ def main(argv: list[str] | None = None) -> int:
                     if self.edit(dialog.command, expected_revision=identity[1]):
                         maps = "tempo and meter maps" if "suggest_meter_unit" in dialog.command else "tempo map"
                         self.status(f"Reviewed {maps} applied. Reference audio is unchanged. Undo is available.")
+                return
+            if kind == "loudness-check":
+                if not self.cancelled.is_set():
+                    from tunemoves.desktop.loudness import LoudnessDialog
+                    self.status("WAV loudness measured. Audio is unchanged.")
+                    LoudnessDialog(self, result).exec()
                 return
             if kind == "render-check":
                 if self.cancelled.is_set() or identity != self.active_identity():

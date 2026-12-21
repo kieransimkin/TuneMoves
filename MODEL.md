@@ -68,6 +68,8 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   This is not true-peak limiting or a real-time plug-in host.
 - Render readiness: desktop and CLI check audible sources, frozen prints, instrument
   files and known stereo render limits without executing the instruments.
+- WAV delivery check: local FFmpeg input loudness and estimated true peak
+  with a source hash and optional gain-only comparison. The WAV is read-only.
 - High-resolution WAV: offline stereo exports to 24-bit PCM or 32-bit float
   directly from the mixer, with encoding and sample-peak evidence in the receipt.
 - Mix stem export: desktop and CLI print aligned stereo float contributions

@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - WAV delivery measurements
+
+- Measure local WAV input using FFmpeg's loudness filter and discard its output.
+  Store null for missing/gated readings, bind reports to exact source bytes,
+  and keep gain/ceiling comparisons advisory, not automatic normalization.
+
 ## 2026-12-21 - Stereo master rack
 
 - Put export master gain before master inserts, not after the final limiter.

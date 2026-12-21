@@ -312,6 +312,12 @@ def _parser() -> argparse.ArgumentParser:
     record.add_argument("--start-tick", type=int, default=0)
     record.add_argument("--name", default="Recorded MIDI take")
     record.add_argument("--output", "-o", type=Path, required=True)
+    loudness = commands.add_parser("check-loudness", help="Measure a local WAV without changing it")
+    loudness.add_argument("wav", type=Path)
+    loudness.add_argument("--ffmpeg", type=Path, help="Explicit path to a local FFmpeg executable")
+    loudness.add_argument("--target-lufs", type=float, help="Compare against this integrated loudness")
+    loudness.add_argument("--ceiling-dbtp", type=float, help="Compare against this estimated true-peak ceiling")
+    loudness.add_argument("--output", "-o", type=Path, help="Optional new JSON report file")
     commands.add_parser("midi-ports", help="Enumerate native MIDI ports (optional midi-devices extra)")
     commands.add_parser("providers", help="List installed FlowProviders music/audio capability records")
     gui = commands.add_parser("gui", help="Open the optional desktop workspace")
@@ -765,6 +771,16 @@ def main(argv: list[str] | None = None) -> int:
                                    expected_revision=project.revision)
             _output({"project": str(save_project(result, args.output)),
                      "events": len(track.events), "stop_reason": take.reason})
+        elif args.command == "check-loudness":
+            from .platform.files import write_json_atomic
+            from .render.loudness import analyze_loudness
+
+            report = analyze_loudness(args.wav, ffmpeg=args.ffmpeg).to_dict(
+                target_lufs=args.target_lufs, ceiling_dbtp=args.ceiling_dbtp
+            )
+            if args.output is not None:
+                write_json_atomic(args.output, report, overwrite=False)
+            _output(report)
         elif args.command == "midi-ports":
             from .midi.devices import list_ports
             _output(list_ports())

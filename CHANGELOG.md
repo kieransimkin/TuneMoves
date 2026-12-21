@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - WAV delivery measurements
+
+- Measure local WAV loudness, estimated true peak and sample rails without
+  modifying audio. Save source-bound reports and optionally compare with
+  a selected loudness target and peak ceiling.
+
 ## Unreleased - stereo master rack
 
 - Process the summed stereo mix after master input trim and before WAV

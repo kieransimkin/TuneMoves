@@ -100,7 +100,9 @@ an arrangement without transcoding. Instrument caches and recording stay PCM16.
 ## Render readiness
 
 [Project render checks](render-check.md) identify missing sources and other
-known stereo export blockers before rendering. This improves Phase 6 handoff
+known stereo export blockers before rendering. [WAV loudness checks](wav-loudness.md)
+verify an exported master's sample peak, estimated true peak and loudness
+without changing the file. This improves Phase 6 handoff
 and does not qualify device drivers or native instruments by itself.
 
 ## Next concrete work
