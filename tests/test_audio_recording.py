@@ -99,7 +99,8 @@ def test_recorded_take_renders_at_exact_offset_and_is_one_undo_step(tmp_path):
     assert project_path.read_bytes() == previous and Path(asset.path).is_file()
 
 
-@pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment", "backed", "output-failed", "cancel-prep", "calibrated"])
+@pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment", "backed", "output-failed", "cancel-prep",
+                                   "calibrated", "monitor", "monitor-denied"])
 def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, mode):
     pytest.importorskip("PySide6.QtMultimedia")
     pytest.importorskip("PySide6.QtWebEngineWidgets")
@@ -120,9 +121,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
     cue_ports = []
     played = []
     calibrated_mode = mode == "calibrated"
-    backed_mode = mode in {"backed", "output-failed", "cancel-prep", "calibrated"}
-    input_rate = 8000 if calibrated_mode else 48000
-    edited_frame = 3820 if calibrated_mode else 22920 if backed_mode else 23520
+    monitored = mode in {"monitor", "monitor-denied"}
+    backed_mode = monitored or mode in {"backed", "output-failed", "cancel-prep", "calibrated"}
+    input_rate = 8000 if calibrated_mode or monitored else 48000
+    edited_frame = 3820 if calibrated_mode or monitored else 22920 if backed_mode else 23520
 
     class FakeInput:
         def description(self):
@@ -216,14 +218,34 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         def stop(self):
             self.stopped = True
 
+    class Headphones(CuePort):
+        def __init__(self, parent, output, cue, channels, level):
+            super().__init__(parent, output, cue)
+            assert channels == 2 and level == 15
+            self.monitored = bytearray()
+            self.level = level
+            self.pumps = 0
+
+        def feed(self, data):
+            self.monitored.extend(data)
+
+        def pump(self):
+            self.pumps += 1
+
+        def set_level(self, level):
+            self.level = level
+
     def outputs():
         return [SimpleNamespace(description=lambda: "Fixture headphones")]
 
     taps = iter(([1_000_000_000, 1_010_000_000] if calibrated_mode else [])
                 + [2_000_000_000, 2_012_500_000])
-    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: (
+        QMessageBox.StandardButton.No if mode == "monitor-denied" else QMessageBox.StandardButton.Yes
+    ))
     monkeypatch.setattr(audio_record, "monotonic_ns", lambda: next(taps))
     monkeypatch.setattr(audio_record, "QtBackingOutput", CuePort)
+    monkeypatch.setattr(audio_record, "QtHeadphoneOutput", Headphones)
     monkeypatch.setattr(audio_record, "QMediaDevices",
                         SimpleNamespace(audioInputs=lambda: [FakeInput()], audioOutputs=outputs))
     monkeypatch.setattr(audio_record, "QAudioSource", Input)
@@ -279,6 +301,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             dialog.with_backing.setChecked(True)
             assert not dialog.record.isEnabled()
             dialog.output_device.setCurrentIndex(1)
+            assert not dialog.with_monitor.isChecked()
+            if monitored:
+                dialog.with_monitor.setChecked(True)
+                assert not dialog.calibrate.isEnabled()
         assert dialog.record.isEnabled() and not source_ports and not cue_ports
         if calibrated_mode:
             from test_audio_latency import loopback
@@ -292,6 +318,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             assert not list(tmp_path.glob("tm-record-*"))
         before_ports = (len(source_ports), len(cue_ports))
         dialog.record.click()
+        if mode == "monitor-denied":
+            assert dialog.phase == "idle" and not source_ports and not cue_ports and not output.exists()
+            dialog.reject()
+            return 0
         if backed_mode:
             assert dialog.phase == "preparing" and (len(source_ports), len(cue_ports)) == before_ports
             if mode == "cancel-prep":
@@ -305,6 +335,11 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         port = source_ports[-1]
         port.stream.feed(waveform[:3])
         port.stream.feed(waveform[3:])
+        if monitored:
+            assert bytes(cue_ports[-1].monitored) == waveform
+            wait_for(lambda: cue_ports[-1].pumps > 0)
+            dialog.monitor_mute.click()
+            assert cue_ports[-1].level == 0
         if mode == "disconnect":
             port.stateChanged.emit(QtAudio.State.StoppedState)
             assert "unexpectedly" in dialog.note.text()
@@ -316,7 +351,7 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
                 assert "output stopped unexpectedly" in dialog.note.text()
         else:
             dialog.stop_button.click()
-        assert port.stopped and dialog.phase == "review"
+        assert port.stopped and dialog.phase == "review" and not dialog.monitor_timer.isActive()
         assert not output.exists() and not played
         dialog.audition.click()
         assert len(played) == 1 and Path(played[0]).name == "review.wav"
@@ -364,7 +399,7 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             action, = [item for item in window.findChildren(QAction) if "Record audio" in item.text()]
             window.last_render = backing
             action.trigger()
-            if mode == "cancel-prep":
+            if mode in {"cancel-prep", "monitor-denied"}:
                 assert window.controller.project.tracks == project.tracks and not output.exists()
                 return 0
             clip, = track_clips(window.controller.project.tracks[-1])

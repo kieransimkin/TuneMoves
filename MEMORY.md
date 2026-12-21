@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Headphone monitoring
+
+- Opt in and confirm headphones before opening devices. Mix foldback with
+  backing on one bounded push output. Discard stale monitor samples, never
+  substitute them in the recording, and don't reuse a pull-path calibration.
+
 ## 2026-12-21 - Loopback timing calibration
 
 - Require explicit test confirmation and a direct return. Measure three

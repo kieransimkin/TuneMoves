@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - live headphone monitoring
+
+- Hear the live input alongside stereo backing on one selected output while
+  recording. Monitor level and mute do not affect the saved dry WAV.
+
 ## Unreleased - loopback recording calibration
 
 - Measure repeatable residual delay through a selected audio route, reject

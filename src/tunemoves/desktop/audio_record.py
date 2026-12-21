@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
 
 from tunemoves.core.arrangement import AudioClip, protect_audio_source
 from tunemoves.core.audio_recording import MAX_SECONDS, PcmDraft, recording_command
+from tunemoves.core.headphone_monitor import MAX_MONITOR_PERCENT
 from tunemoves.core.latency import CAPTURE_MS, measure_loopback, probe_pcm
 from tunemoves.core.sections import sections
 from tunemoves.desktop.backing_output import QtBackingOutput
 from tunemoves.desktop.beat_audition import QtBeatPlayback
+from tunemoves.desktop.headphone_output import QtHeadphoneOutput
 from tunemoves.platform.process import ProcessCancelled
 from tunemoves.render.overdub import BackingCue, MAX_CUE_SECONDS, audition_overdub, prepare_backing_cue, usable_backing
 
@@ -66,6 +68,11 @@ class AudioRecordDialog(QDialog):
         self.with_backing = QCheckBox("Play stereo backing while recording")
         self.with_backing.setToolTip("Use headphones; no live input is sent to this output. Up to 30 seconds.")
         self.output_device = QComboBox()
+        self.with_monitor = QCheckBox("Monitor live input in headphones")
+        self.with_monitor.setToolTip("Off by default. Use closed-back headphones and turn off hardware direct monitoring.")
+        self.monitor_level = QSpinBox(minimum=0, maximum=MAX_MONITOR_PERCENT, value=15)
+        self.monitor_level.setSuffix(" %")
+        self.monitor_mute = QPushButton("Mute input")
         self.calibrate = QPushButton("Measure loopback…")
         self.calibrate.setToolTip("Requires a direct line or interface loopback, not speakers or a microphone.")
         self.target = QLineEdit()
@@ -122,11 +129,17 @@ class AudioRecordDialog(QDialog):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(75)
+        self.monitor_timer = QTimer(self)
+        self.monitor_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.monitor_timer.setInterval(5)
+        self.monitor_timer.timeout.connect(self.pump_monitor)
 
         form = QFormLayout()
         form.addRow("Audio input", self.row(self.device, self.refresh_button))
         form.addRow(self.with_backing)
         form.addRow("Backing output", self.row(self.output_device, self.calibrate))
+        form.addRow(self.with_monitor)
+        form.addRow("Headphone input level", self.row(self.monitor_level, self.monitor_mute))
         form.addRow("Destination", self.row(self.target, self.choose))
         form.addRow("Track name", self.name)
         form.addRow("Placement reference", self.anchor)
@@ -152,6 +165,10 @@ class AudioRecordDialog(QDialog):
         self.with_backing.toggled.connect(self.clear_calibration)
         self.output_device.currentIndexChanged.connect(self.clear_calibration)
         self.calibrate.clicked.connect(self.start_calibration)
+        self.with_monitor.toggled.connect(self.clear_calibration)
+        self.with_monitor.toggled.connect(self.update_actions)
+        self.monitor_level.valueChanged.connect(self.update_monitor_level)
+        self.monitor_mute.clicked.connect(lambda: self.monitor_level.setValue(0))
         self.choose.clicked.connect(self.choose_file)
         self.refresh_button.clicked.connect(self.refresh)
         self.record.clicked.connect(self.start_capture)
@@ -204,7 +221,11 @@ class AudioRecordDialog(QDialog):
         self.choose.setEnabled(self.phase in {"idle", "review"})
         self.record.setEnabled(ready and self.device.currentData() is not None and bool(self.target.text())
                                and (not backed or self.output_device.currentData() is not None))
-        self.calibrate.setEnabled(ready and backed and self.measure_future is None
+        monitor = backed and self.with_monitor.isChecked()
+        self.with_monitor.setEnabled(ready and backed)
+        self.monitor_level.setEnabled(monitor and self.phase in {"idle", "recording"})
+        self.monitor_mute.setEnabled(monitor and self.phase == "recording")
+        self.calibrate.setEnabled(ready and backed and not monitor and self.measure_future is None
                                   and self.device.currentData() is not None and self.output_device.currentData() is not None)
         self.stop_button.setEnabled(self.phase in {"preparing", "recording", "calibrating", "measuring"})
         self.audition.setEnabled(self.phase in {"review", "saved"})
@@ -409,6 +430,12 @@ class AudioRecordDialog(QDialog):
     def start_capture(self):
         if self.phase != "idle" or not self.record.isEnabled():
             return
+        if self.with_backing.isChecked() and self.with_monitor.isChecked() and QMessageBox.question(
+            self, "Enable live input monitoring",
+            "Use headphones, not speakers. Turn off your interface's direct monitoring if it is enabled. "
+            "Start recording with live input in the selected headphone output?",
+        ) != QMessageBox.StandardButton.Yes:
+            return
         self.capture_origin = None
         if self.with_backing.isChecked():
             self.phase = "preparing"
@@ -437,12 +464,18 @@ class AudioRecordDialog(QDialog):
 
     def open_capture(self, cue=None):
         try:
+            device = self.devices[self.device.currentData()]
+            fmt = choose_format(device, self.project.sample_rate)
             if cue is not None:
                 if not self.can_insert():
                     raise ValueError("The project changed. Render a fresh backing and try again.")
-                self.cue_output = QtBackingOutput(self, self.outputs[self.output_device.currentData()], cue)
-            device = self.devices[self.device.currentData()]
-            fmt = choose_format(device, self.project.sample_rate)
+                output = self.outputs[self.output_device.currentData()]
+                if self.with_monitor.isChecked():
+                    if cue.rate != fmt.sampleRate():
+                        raise ValueError("Live monitoring requires input and backing at the same sample rate.")
+                    self.cue_output = QtHeadphoneOutput(self, output, cue, fmt.channelCount(), self.monitor_level.value())
+                else:
+                    self.cue_output = QtBackingOutput(self, output, cue)
             if self.calibrated_format is not None and (
                 cue is None or self.calibrated_format != (fmt.sampleRate(), fmt.channelCount())
                 or cue.rate != fmt.sampleRate()
@@ -459,6 +492,8 @@ class AudioRecordDialog(QDialog):
                 self.capture_origin = cue.seconds - Fraction(playback_requested - input_requested, 1_000_000_000)
                 self.lock_to_samples.setChecked(True)
             self.phase = "recording"
+            if cue is not None and self.with_monitor.isChecked():
+                self.monitor_timer.start()
             self.last_data = monotonic()
             self.reader.readyRead.connect(self.drain_from_signal)
             self.source.stateChanged.connect(self.on_state)
@@ -483,6 +518,8 @@ class AudioRecordDialog(QDialog):
             if not block:
                 break
             self.last_data = monotonic()
+            if not ending and self.cue_output is not None and self.with_monitor.isChecked():
+                self.cue_output.feed(block)
             if self.draft.append(block):
                 if not ending:
                     self.end_capture("Time limit reached.")
@@ -494,7 +531,20 @@ class AudioRecordDialog(QDialog):
         except (OSError, ValueError, RuntimeError) as error:
             self.fail_capture(error)
 
+    def update_monitor_level(self, level):
+        if self.phase == "recording" and self.cue_output is not None and self.with_monitor.isChecked():
+            self.cue_output.set_level(level)
+
+    def pump_monitor(self):
+        if self.phase != "recording" or self.cue_output is None:
+            return
+        try:
+            self.cue_output.pump()
+        except (OSError, ValueError, RuntimeError):
+            self.end_capture("Headphone monitoring stopped unexpectedly; review the captured portion.")
+
     def release_input(self):
+        self.monitor_timer.stop()
         source, self.source, self.reader = self.source, None, None
         backing, self.cue_output = self.cue_output, None
         try:

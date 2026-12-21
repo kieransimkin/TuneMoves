@@ -55,7 +55,23 @@ estimate based on the backing position and the elapsed host time between the
 input and output start requests. Use the optional loopback measurement, the
 **Timing offset**, and the same mix A/B comparison to correct it. The host
 estimate alone does not measure either device's buffering or drift. Keep the backing in headphones: the app does not send your
-live input to the speakers or try to remove backing picked up by the mic.
+live input to the output unless you separately enable monitoring. It does
+not try to remove backing picked up by the mic.
+
+### Hear your input while recording
+
+With stereo backing enabled, select headphones and turn on **Monitor live
+input in headphones**. Confirm when pressing Record. Input and backing must
+use the same sample rate. Start with the low default input level; **Mute
+input** leaves the backing playing. Turn off any direct monitoring on the
+interface if you hear a doubled signal.
+
+Only the headphone mix includes the live input. The saved WAV is still dry
+input, unaffected by the monitor level, mute or gaps in the monitor. TuneMoves
+bounds its own queue and drops stale monitor samples if it falls behind rather
+than delaying the backing. Device buffering can add delay. The loopback
+calibrator uses the unmonitored output path, so its correction is cleared when
+monitoring changes; use a manual timing offset for monitored takes.
 
 ## Measure a loopback correction
 
@@ -76,5 +92,6 @@ check the result against the backing. Different drivers, routes, gains and
 buffers can change the correction.
 
 Windows tests use synthetic PCM and simulated devices. This does not provide
-live input monitoring, clock locking, drift correction, or qualification of a
-physical interface.
+clock locking, drift correction, or qualification of a physical interface.
+The monitor uses the [Qt push-output interface](https://doc.qt.io/qt-6/qaudiosink.html#start-1)
+with a bounded application queue, not a hardware latency guarantee.
