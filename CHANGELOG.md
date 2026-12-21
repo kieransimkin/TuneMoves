@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - transfer closed MIDI controller gestures with sections
+
+- Opt in to copy or move supported MIDI CC, pitch bend and channel pressure
+  with a section while preserving same-tick note/controller order. Require
+  matching explicit entry states and a return to the entry values before
+  the source ends. Reject shared or unsupported state atomically.
+  The desktop and CLI leave the existing default behavior unchanged.
+
 ## Unreleased - preview and batch edit mix automation
 
 - Preview a half-open tick or named-section range on one mix curve. Shift

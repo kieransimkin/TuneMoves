@@ -83,8 +83,10 @@ clock, with anchors stored at the project sample rate. If a beat-locked
 copy would round to a different relative sample or cross a rendered
 boundary, the edit is rejected rather than shifting the clip. Audio is not
 stretched, resampled, or copied on disk. Linked crossfades inside the range
-are remapped to the new clip IDs. MIDI controller, program, and automation
-data are not copied. Audio renders can differ at the destination because
+are remapped to the new clip IDs. MIDI controls are left behind by default;
+see [Transfer MIDI controller gestures](#transfer-midi-controller-gestures)
+for the opt-in. MIDI program changes and mixer automation are not copied.
+Audio renders can differ at the destination because
 surrounding musical context, global automation and effect tails stay put.
 
 To make a separate edited project from the CLI, run:
@@ -121,9 +123,10 @@ notes, clips or section markers are moved, and nothing on disk is rewritten.
 
 The same boundary and clear destination checks as duplication apply.
 The end is exclusive, but a note can release on the end boundary. A move
-also rejects non-note MIDI messages in the source range (such as CC, program
-change or SysEx) rather than stranding them. Move or clear those explicitly
-before moving the section. A containing or straddling audio clip, or a link
+also rejects non-note MIDI messages in the source range rather than
+stranding them. To move eligible MIDI controls as part of the same edit,
+use [Transfer MIDI controller gestures](#transfer-midi-controller-gestures).
+Program changes and SysEx are never transferred. A containing or straddling audio clip, or a link
 to a clip outside the section, is not moved. Use the marker editor if you
 only want to change the section range without moving contents.
 
@@ -148,6 +151,39 @@ tunemoves section-move score.json --id SECTION_UUID --start-tick 7680 -o moved.j
 For an edit command file, use
 `{"type":"move_section_contents","section_id":"...","start_tick":7680}`.
 Get the section UUID from `tunemoves section-list score.json`.
+
+### Transfer MIDI controller gestures
+
+Enable **Transfer MIDI controller gestures when copying or moving** in
+**Edit > Arrangement sections**, then use **Duplicate contents…** or
+**Move contents…**. This includes closed MIDI gestures alongside notes and
+clips, preserving their original order where a control and a note share
+the same tick. One Undo restores the entire edit. The option defaults off.
+
+Supported messages are pitch bend, channel pressure, and common 7-bit
+CCs: 1, 2, 4, 7, 8, 10, 11, 12, 13, 70–79 and 91–95. Pedals, bank/program,
+SysEx, high-resolution companions, RPN/NRPN and channel-mode messages are
+not transferred. An unsupported message inside the source rejects the
+entire opted-in transfer, rather than moving only part of the MIDI.
+
+For each transferred channel/control on its track, explicitly author
+the same starting value **before** both sections. The last in-range
+message must restore that value before the source's exclusive end. For
+example, a pitch rise can transfer if bend is explicitly neutral before
+both sections and returns to neutral inside the source before it ends.
+No default instrument state is guessed, and a reset or program change can
+invalidate earlier values until they are explicitly set again. Shared
+controller writes or conflicting channel-state resets on other tracks
+make the edit unsafe. Another track's notes alone do not make a control
+ambiguous. The destination must still be clear. Transfer is limited to
+16,384 controller messages per section.
+
+For CLI section copies or moves, add `--include-controls` and save to a new
+project. For command JSON, add `"include_controls": true` to the
+`duplicate_section` or `move_section_contents` command. Clearing a section
+still leaves controllers in place. Automation, tempo, meter and source
+media are not altered. The boundary checks preserve authored channel state,
+not an identical sounding render on every instrument.
 
 ### Clear a section across tracks
 

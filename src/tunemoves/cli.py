@@ -220,6 +220,9 @@ def _parser() -> argparse.ArgumentParser:
     section_copy.add_argument("--name", required=True)
     section_copy.add_argument("--start-tick", type=int, required=True)
     section_move.add_argument("--start-tick", type=int, required=True)
+    for operation in (section_copy, section_move):
+        operation.add_argument("--include-controls", action="store_true",
+                               help="Transfer closed MIDI controller gestures with matching explicit entry states")
     section_clear = commands.add_parser("section-clear", help="Preview or clear complete notes and clips in a section")
     section_clear.add_argument("project", type=Path)
     section_clear.add_argument("--id", required=True, help="Existing section UUID")
@@ -586,9 +589,10 @@ def main(argv: list[str] | None = None) -> int:
                 command = {"type": "remove_section", "section_id": args.id}
             elif args.command == "section-duplicate":
                 command = {"type": "duplicate_section", "section_id": args.id,
-                           "name": args.name, "start_tick": args.start_tick}
+                           "name": args.name, "start_tick": args.start_tick, "include_controls": args.include_controls}
             elif args.command == "section-move":
-                command = {"type": "move_section_contents", "section_id": args.id, "start_tick": args.start_tick}
+                command = {"type": "move_section_contents", "section_id": args.id, "start_tick": args.start_tick,
+                           "include_controls": args.include_controls}
             if args.command != "section-list":
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))

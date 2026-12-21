@@ -37,13 +37,13 @@
     {"type": "object", "additionalProperties": false,
       "required": ["type", "section_id", "start_tick"], "properties": {
         "type": {"const": "move_section_contents"}, "section_id": {"$ref": "#/$defs/track_id"},
-        "start_tick": {"type": "integer", "minimum": 0, "maximum": 2147483646}
+        "include_controls": {"type": "boolean"}, "start_tick": {"type": "integer", "minimum": 0, "maximum": 2147483646}
       }
     },
     {"type": "object", "additionalProperties": false,
       "required": ["type", "section_id", "start_tick", "name"], "properties": {
         "type": {"const": "duplicate_section"}, "section_id": {"$ref": "#/$defs/track_id"},
-        "new_section_id": {"$ref": "#/$defs/track_id"},
+        "include_controls": {"type": "boolean"}, "new_section_id": {"$ref": "#/$defs/track_id"},
         "start_tick": {"type": "integer", "minimum": 0, "maximum": 2147483646},
         "name": {"type": "string", "minLength": 1, "maxLength": 80}
       }

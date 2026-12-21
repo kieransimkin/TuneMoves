@@ -29,7 +29,7 @@ def _tempo_shape(clock, start, end):
     return result
 
 
-def _edit_notes(track, source, target, *, move):
+def _edit_notes(track, source, target, *, move, control_indexes=()):
     from .commands import _Pair, _finish_notes, _pairs
 
     pairs = _pairs(track)
@@ -44,35 +44,44 @@ def _edit_notes(track, source, target, *, move):
                 raise ValueError(f"A MIDI note crosses a source boundary on {track.name!r}.")
             chosen.append(pair)
 
+    control_indexes = set(control_indexes)
     for index, event in enumerate(track.events):
-        if event.is_meta or index in matched:
+        if event.is_meta or index in matched or index in control_indexes:
             continue
         if target.start_tick <= event.tick < target.end_tick:
             raise ValueError(f"Destination contains MIDI messages on {track.name!r}.")
         if move and source.start_tick <= event.tick < source.end_tick:
             raise ValueError(f"Source contains MIDI messages other than complete notes on {track.name!r}.")
-        if (chosen and event.message["type"] in {"note_on", "note_off"}
+        if ((chosen or control_indexes) and event.message["type"] in {"note_on", "note_off"}
                 and (source.start_tick <= event.tick < source.end_tick
-                     or event.message["type"] == "note_on" and event.message["velocity"] > 0
+                     or event.message["type"] == "note_on" and event.message.get("velocity", 64) > 0
                      and event.tick < max(source.end_tick, target.end_tick))):
             raise ValueError(f"Unpaired MIDI notes prevent a safe section copy on {track.name!r}.")
 
-    if not chosen:
+    if not chosen and not control_indexes:
         return 0
     if FROZEN in track.metadata:
-        raise ValueError(f"Thaw {track.name!r} before editing section notes on that track.")
+        raise ValueError(f"Thaw {track.name!r} before editing section notes or controllers on that track.")
     offset = target.start_tick - source.start_tick
+    indexes = sorted(control_indexes | {i for pair in chosen for i in (pair.on_index, pair.off_index)})
+
+    def finish(intended, transferred):
+        ids = {id(event) for event in transferred}
+        _finish_notes(track, intended, ids)
+        if control_indexes and ([id(event) for event in track.events if id(event) in ids]
+                                != [id(event) for event in transferred]):
+            raise ValueError(f"The edit would reorder notes and controller messages on {track.name!r}.")
+
     if move:
-        changed = {id(event) for pair in chosen for event in (pair.on, pair.off)}
-        for pair in chosen:
-            pair.on.tick += offset
-            pair.off.tick += offset
-        _finish_notes(track, pairs, changed)
-        return len(chosen)
+        transferred = [track.events[i] for i in indexes]
+        for event in transferred:
+            event.tick += offset
+        finish(pairs, transferred)
+        return len(chosen) + len(control_indexes)
     translated = []
-    # Preserve source raw-event ordering, including zero-velocity releases.
-    events = {i: deepcopy(event) for pair in chosen
-              for i, event in ((pair.on_index, pair.on), (pair.off_index, pair.off))}
+    # Preserve source raw-event ordering, including zero-velocity releases
+    # and controllers before or after a note at the same tick.
+    events = {i: deepcopy(track.events[i]) for i in indexes}
     next_index = len(track.events)
     positions = {}
     for i, event in sorted(events.items()):
@@ -83,8 +92,8 @@ def _edit_notes(track, source, target, *, move):
     for pair in chosen:
         a, b = pair.on_index, pair.off_index
         translated.append(_Pair(positions[a], positions[b], events[a], events[b]))
-    _finish_notes(track, pairs + translated, {id(event) for event in events.values()})
-    return len(translated)
+    finish(pairs + translated, tuple(events.values()))
+    return len(translated) + len(control_indexes)
 
 
 def _edit_clips(project, track, assets, clock, source, target, source_span, target_span, same_tempo, *, move):
@@ -158,12 +167,16 @@ def _edit_clips(project, track, assets, clock, source, target, source_span, targ
 
 def edit_section_contents(project, command):
     from .commands import _shape
+    from .section_controls import plan_section_controls
 
     move = command["type"] == "move_section_contents"
     if move:
-        _shape(command, {"type", "section_id", "start_tick"})
+        _shape(command, {"type", "section_id", "start_tick"}, {"include_controls"})
     else:
-        _shape(command, {"type", "section_id", "start_tick", "name"}, {"new_section_id"})
+        _shape(command, {"type", "section_id", "start_tick", "name"}, {"new_section_id", "include_controls"})
+    include_controls = command.get("include_controls", False)
+    if type(include_controls) is not bool:
+        raise ValueError("Include MIDI controllers must be true or false.")
     source = section_by_id(project, command["section_id"])
     length = source.end_tick - source.start_tick
     start = require_int(command["start_tick"], "destination start tick", 0, MAX_TICK - length)
@@ -181,13 +194,14 @@ def edit_section_contents(project, command):
     same_tempo = _tempo_shape(clock, source.start_tick, source.end_tick) == _tempo_shape(
         clock, target.start_tick, target.end_tick)
     assets = audio_assets(project)
+    controls = plan_section_controls(project, source, target) if include_controls else {}
     count = 0
     for track in project.tracks:
         if CLIPS in track.metadata:
             count += _edit_clips(project, track, assets, clock, source, target, source_span, target_span,
                                  same_tempo, move=move)
         else:
-            count += _edit_notes(track, source, target, move=move)
+            count += _edit_notes(track, source, target, move=move, control_indexes=controls.get(track.id, ()))
     if not count:
         action = "move" if move else "copy"
         raise ValueError(f"The source section has no complete MIDI notes or audio clips to {action}.")

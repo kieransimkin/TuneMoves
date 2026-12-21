@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
+    QCheckBox, QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox,
+    QPushButton,
     QSpinBox, QVBoxLayout,
 )
 
@@ -32,6 +33,12 @@ class SectionDialog(QDialog):
         form.addRow("Section name", self.name)
         form.addRow("Start tick", self.start)
         form.addRow("End tick (exclusive)", self.end)
+        self.include_controls = QCheckBox("Transfer MIDI controller gestures when copying or moving")
+        self.include_controls.setToolTip(
+            "Selected 7-bit controls, pitch bend and channel pressure must have matching explicit entry "
+            "values and return to those values within the source. Shared or unsupported controls are rejected."
+        )
+        form.addRow(self.include_controls)
         buttons = QHBoxLayout()
         outer.addLayout(buttons)
         self.new = QPushButton("New section")
@@ -89,6 +96,7 @@ class SectionDialog(QDialog):
         self.copy.setEnabled(item is not None)
         self.move.setEnabled(item is not None)
         self.clear_media.setEnabled(item is not None)
+        self.include_controls.setEnabled(item is not None)
 
     def commit(self):
         project = self.current()
@@ -116,14 +124,16 @@ class SectionDialog(QDialog):
         last_start = MAX_TICK - (source.end_tick - source.start_tick)
         append = max(project.duration_ticks, self.rows[-1].end_tick)
         action = "Move" if move else "Duplicate"
+        controls = self.include_controls.isChecked()
+        scope = "including eligible MIDI controller gestures" if controls else "MIDI notes and audio clips only"
         position, accepted = QInputDialog.getInt(
             self, f"{action} section contents",
-            "Start tick in an empty destination (MIDI notes and audio clips only):",
+            f"Start tick in an empty destination ({scope}):",
             min(append, last_start), 0, last_start)
         if not accepted:
             return
         command = {"type": "move_section_contents" if move else "duplicate_section",
-                   "section_id": source.id, "start_tick": position}
+                   "section_id": source.id, "start_tick": position, "include_controls": controls}
         if not move:
             name, accepted = QInputDialog.getText(
                 self, "Name the copied section", "New section name:", text=f"{source.name[:75]} copy")
@@ -133,7 +143,10 @@ class SectionDialog(QDialog):
         if self.apply(command, project.revision):
             selected = next(row.id for row in sections(self.current()) if row.start_tick == position)
             self.refresh(selected)
-            if move:
+            if controls:
+                self.status.setText(f"{'Moved' if move else 'Copied'} section contents, with eligible MIDI controls "
+                                    "where present. Undo is available.")
+            elif move:
                 self.status.setText("Moved the section, notes and clips. Other content is unchanged. Undo is available.")
             else:
                 self.status.setText("Copied notes and audio clips. Source and timing maps are unchanged. Undo is available.")
