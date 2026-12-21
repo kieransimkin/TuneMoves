@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - track variations and order
+
+- Duplicate MIDI or audio tracks into an independently editable muted copy,
+  preserving authored mix routing and shared WAV references. Remap copied
+  crossfades to new clip IDs without copying media or frozen instrument prints.
+- Reorder track lanes without moving notes or clips in time. Both commands
+  support desktop undo and validated CLI project edits.
+
 ## Unreleased - incoming MIDI Clock
 
 - Follow external MIDI Clock in the Windows desktop and CLI, using separate

@@ -152,6 +152,14 @@
       "start_tick": {"$ref": "#/$defs/tick"},
       "sample_anchor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sample_anchor"}]}
     }},
+    {"type": "object", "additionalProperties": false, "required": ["type", "track_id"], "properties": {
+      "type": {"const": "duplicate_track"}, "track_id": {"$ref": "#/$defs/track_id"},
+      "new_track_id": {"$ref": "#/$defs/track_id"}, "name": {"$ref": "#/$defs/name"}
+    }},
+    {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "index"], "properties": {
+      "type": {"const": "move_track"}, "track_id": {"$ref": "#/$defs/track_id"},
+      "index": {"type": "integer", "minimum": 0}
+    }},
     {"type": "object", "additionalProperties": false, "required": ["type", "track_id", "name"], "properties": {
       "type": {"const": "rename_track"}, "track_id": {"$ref": "#/$defs/track_id"}, "name": {"$ref": "#/$defs/name"}
     }},

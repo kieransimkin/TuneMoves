@@ -117,6 +117,9 @@ and does not qualify device drivers or native instruments by itself.
 3. Merge/release the canonical shared timeline extension and replace its pinned
    development package with that verified public release.
 4. Expand reusable clip/automation interactions and routing for Phase 2.
+   [Duplicate and reorder tracks](arrangement.md#duplicate-and-reorder-tracks)
+   preserves authored positions and references while providing an editable, muted
+   copy; multi-track section edits and shared automation lanes remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.

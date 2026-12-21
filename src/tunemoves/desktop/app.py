@@ -164,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
             self.undo_action = self.menu_action(edit, "&Undo", "Ctrl+Z", lambda: self.edit({"type": "undo"}))
             self.redo_action = self.menu_action(edit, "&Redo", "Ctrl+Shift+Z", lambda: self.edit({"type": "redo"}))
             self.menu_action(edit, "Arrangement &sections...", "", self.edit_sections)
+            self.menu_action(edit, "&Duplicate track...", "", self.duplicate_track)
+            self.menu_action(edit, "&Move track...", "", self.move_track)
             self.meter_action = self.menu_action(edit, "Time &signatures...", "", self.edit_meter)
             self.menu_action(edit, "Clip splits and &crossfades...", "", self.edit_clips)
             instruments = self.menuBar().addMenu("&Instruments")
@@ -730,6 +732,55 @@ def main(argv: list[str] | None = None) -> int:
                     self.status("The score changed. Reopen Time signatures.", ok=False)
                 elif self.edit(dialog.command, expected_revision=identity[1]):
                     self.status("Meter map applied. Note and audio timing are unchanged. Undo is available.")
+
+        def choose_arrangement_track(self, title):
+            from PySide6.QtWidgets import QInputDialog
+
+            project = self.controller.project
+            choices = {f"{index + 1}. {track.name or 'Untitled track'}": (index, track)
+                       for index, track in enumerate(project.tracks)}
+            if not choices:
+                self.status("There are no tracks in the project.")
+                return None
+            generation = self.controller.generation
+            picked, accepted = QInputDialog.getItem(self, title, "Track:", list(choices), 0, False)
+            if accepted:
+                return generation, project, *choices[picked]
+            return None
+
+        def duplicate_track(self):
+            from PySide6.QtWidgets import QInputDialog
+
+            choice = self.choose_arrangement_track("Duplicate track")
+            if choice is None:
+                return
+            generation, project, _, track = choice
+            name, accepted = QInputDialog.getText(
+                self, "Duplicate track", "Name the new track. It will start muted.",
+                text=f"{(track.name or 'Track')[:250]} copy",
+            )
+            if accepted and self.apply_arrangement_track(
+                    generation, project.revision, {"type": "duplicate_track", "track_id": track.id, "name": name}):
+                self.status(f"Created muted track: {name or 'Untitled track'}")
+
+        def move_track(self):
+            from PySide6.QtWidgets import QInputDialog
+
+            choice = self.choose_arrangement_track("Move track")
+            if choice is None:
+                return
+            generation, project, index, track = choice
+            position, accepted = QInputDialog.getInt(self, "Move track", "Final track position:",
+                                                     index + 1, 1, len(project.tracks))
+            if accepted and position != index + 1 and self.apply_arrangement_track(
+                    generation, project.revision, {"type": "move_track", "track_id": track.id, "index": position - 1}):
+                self.status(f"Moved {track.name or 'Untitled track'} to position {position}.")
+
+        def apply_arrangement_track(self, generation, revision, command):
+            if self.controller.generation != generation or self.controller.session.revision != revision:
+                self.status("The score changed. Reopen the track editor.", ok=False)
+                return False
+            return self.edit(command, revision)
 
         def edit_sections(self):
             from tunemoves.desktop.sections import SectionDialog

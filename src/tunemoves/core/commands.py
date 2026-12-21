@@ -285,6 +285,37 @@ def _rename(track: Track, name: Any) -> None:
     track.events.insert(0, MidiEvent(0, {"type": "track_name", "name": name}, True))
 
 
+def _duplicate_track(project: Project, track: Track, command) -> None:
+    from .arrangement import CLIPS, track_clips
+    from .crossfades import Crossfade, store_crossfades, track_crossfades
+    from .freeze import FROZEN
+
+    new_id = command.get("new_track_id", str(uuid4()))
+    _validate_id(new_id, "new_track_id")
+    if any(item.id == new_id for item in project.tracks):
+        raise CommandError("Choose a new track ID for the duplicate.")
+
+    duplicate = deepcopy(track)
+    duplicate.id = new_id
+    _rename(duplicate, command.get("name", f"{(track.name or 'Track')[:250]} copy"))
+    # The original render/print remains attached only to its original track.
+    duplicate.metadata.pop(FROZEN, None)
+    # Neither the desktop mixer nor external MIDI playback should begin sounding
+    # a new copy on the existing instrument/output without an explicit edit.
+    duplicate.metadata["mixer"] = {**mixer_settings(track), "mute": True, "solo": False}
+    if CLIPS in duplicate.metadata:
+        copies = {}
+        for clip in track_clips(track):
+            copies[clip.id] = {**clip.to_dict(), "id": str(uuid4())}
+        duplicate.metadata[CLIPS] = list(copies.values())
+        store_crossfades(duplicate, (
+            Crossfade(copies[link.outgoing_id]["id"], copies[link.incoming_id]["id"], link.curve)
+            for link in track_crossfades(track)
+        ))
+    index = next(i for i, item in enumerate(project.tracks) if item.id == track.id)
+    project.tracks.insert(index + 1, duplicate)
+
+
 def _split_channels(project: Project, track: Track) -> None:
     channels: dict[int, list[tuple[int, MidiEvent]]] = defaultdict(list)
     retained = []
@@ -515,6 +546,15 @@ def _execute(project: Project, command: dict) -> None:
             track.id = command["track_id"]
         _rename(track, command["name"])
         index = require_int(command.get("index", len(project.tracks)), "index", 0, len(project.tracks))
+        project.tracks.insert(index, track)
+    elif kind == "duplicate_track":
+        _shape(command, {"type", "track_id"}, {"new_track_id", "name"})
+        _duplicate_track(project, _track(project, command["track_id"]), command)
+    elif kind == "move_track":
+        _shape(command, {"type", "track_id", "index"})
+        track = _track(project, command["track_id"])
+        index = require_int(command["index"], "destination index", 0, len(project.tracks) - 1)
+        project.tracks.remove(track)
         project.tracks.insert(index, track)
     elif kind in {"rename_track", "remove_track", "assign_instrument", "set_mixer", "split_track_channels"}:
         required = {"type", "track_id"}

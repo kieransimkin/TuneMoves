@@ -56,6 +56,34 @@ in the inspector. The original clip identity, source WAV and generated-take
 provenance travel with the clip. Track-level mixer settings belong to the
 destination; clip gain, trim and fades stay with the clip.
 
+### Duplicate and reorder tracks
+
+Open **Edit > Duplicate track**, choose any MIDI or audio track, and give
+the copy a name. The copy sits immediately below the original. It starts
+muted and not soloed so the audible stereo mix and live MIDI playback do
+not change. Unmute it in the mixer when you're ready; if the original is
+soloed, adjust solo as well. TuneMoves' MIDI file export is score export,
+not a mixer bounce: it can include MIDI from muted tracks.
+
+The copy has independent note events and new clip IDs, with the original
+mixer settings (except mute and solo), automation, inserts, sends, and
+instrument assignment. Audio trims, fades and crossfade pairs are copied;
+both tracks refer to the same registered WAV sources, without copying or
+rewriting files. Relinking a shared source affects both tracks. A frozen
+instrument's print stays on the source track only. The duplicate uses the
+original instrument assignment when unmuted; freeze it separately if needed.
+
+Use **Edit > Move track** and enter its final one-based position to
+reorder the lanes without moving notes or clips in time or changing their
+routing. For MIDI tracks sharing one channel, order at the same tick can
+change with track order. Either edit is one undo step.
+
+For automation, use `tunemoves edit score.json --commands edits.json --output variation.json`.
+Commands are `{"type":"duplicate_track","track_id":"...","name":"Alternate"}`
+and `{"type":"move_track","track_id":"...","index":0}`. CLI indices count
+from zero. Supply a new `new_track_id` UUID when another command needs to
+refer to the copy in the same command file.
+
 ### Split clips and crossfade an overlap
 
 Use **Edit > Clip splits and crossfades**. To split, select the clip and
