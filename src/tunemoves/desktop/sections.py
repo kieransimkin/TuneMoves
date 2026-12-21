@@ -1,11 +1,13 @@
 """Native inspector for named arrangement sections; drawing uses the shared timeline."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QPushButton,
+    QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
     QSpinBox, QVBoxLayout,
 )
 
+from tunemoves.core.section_clear import plan_section_clear
 from tunemoves.core.sections import MAX_TICK, sections
 
 
@@ -42,10 +44,16 @@ class SectionDialog(QDialog):
         self.copy.clicked.connect(self.duplicate)
         self.move = QPushButton("Move contents…")
         self.move.clicked.connect(self.move_contents)
+        self.clear_media = QPushButton("Clear contents…")
+        self.clear_media.clicked.connect(self.clear_contents)
         close = QPushButton("Done")
         close.clicked.connect(self.accept)
-        for button in (self.new, self.save, self.remove, self.copy, self.move, close):
+        for button in (self.new, self.save, self.remove, close):
             buttons.addWidget(button)
+        media = QHBoxLayout()
+        outer.addLayout(media)
+        for button in (self.copy, self.move, self.clear_media):
+            media.addWidget(button)
         self.status = QLabel("Sections follow the score tempo. Adding a section does not move any notes or audio.")
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
@@ -80,6 +88,7 @@ class SectionDialog(QDialog):
         self.remove.setEnabled(item is not None)
         self.copy.setEnabled(item is not None)
         self.move.setEnabled(item is not None)
+        self.clear_media.setEnabled(item is not None)
 
     def commit(self):
         project = self.current()
@@ -128,6 +137,41 @@ class SectionDialog(QDialog):
                 self.status.setText("Moved the section, notes and clips. Other content is unchanged. Undo is available.")
             else:
                 self.status.setText("Copied notes and audio clips. Source and timing maps are unchanged. Undo is available.")
+
+    def clear_contents(self):
+        if self.identity is None:
+            return
+        project = self.current()
+        try:
+            plan = plan_section_clear(project, self.identity)
+        except ValueError as error:
+            self.status.setText(str(error))
+            return
+        summary = plan.to_dict()
+        review = QMessageBox(self)
+        review.setWindowTitle("Clear section contents")
+        review.setTextFormat(Qt.TextFormat.PlainText)
+        review.setText(f"Clear {summary['notes']} MIDI notes and {summary['clips']} audio clips "
+                       f"from {plan.section.name}?")
+        review.setInformativeText("Source WAVs, other MIDI messages, and automation are untouched. Undo is available.")
+        review.setDetailedText("\n".join(
+            f"{row['track_name'] or 'Untitled track'}: {row['notes']} notes, {row['clips']} clips, "
+            f"{row['crossfades']} crossfades"
+            for row in summary["tracks"]
+        ))
+        keep = review.addButton("Clear, keep marker", QMessageBox.ButtonRole.DestructiveRole)
+        remove = review.addButton("Clear and remove marker", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = review.addButton(QMessageBox.StandardButton.Cancel)
+        review.setDefaultButton(cancel)
+        review.setEscapeButton(cancel)
+        review.exec()
+        picked = review.clickedButton()
+        if picked not in (keep, remove):
+            return
+        command = {"type": "clear_section_contents", "section_id": plan.section.id, "remove_marker": picked is remove}
+        if self.apply(command, project.revision):
+            self.refresh(plan.section.id if picked is keep else None)
+            self.status.setText("Section contents cleared. No source files were changed. Undo is available.")
 
     def delete(self):
         if self.identity is not None and self.apply({"type": "remove_section", "section_id": self.identity},

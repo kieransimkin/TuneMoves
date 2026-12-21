@@ -212,6 +212,14 @@ def _parser() -> argparse.ArgumentParser:
     section_copy.add_argument("--name", required=True)
     section_copy.add_argument("--start-tick", type=int, required=True)
     section_move.add_argument("--start-tick", type=int, required=True)
+    section_clear = commands.add_parser("section-clear", help="Preview or clear complete notes and clips in a section")
+    section_clear.add_argument("project", type=Path)
+    section_clear.add_argument("--id", required=True, help="Existing section UUID")
+    section_clear.add_argument("--remove-marker", action="store_true")
+    section_clear.add_argument("--expected-revision", type=int, help="Optional revision returned by preview")
+    clear_mode = section_clear.add_mutually_exclusive_group(required=True)
+    clear_mode.add_argument("--preview", action="store_true", help="Report track and content counts without saving")
+    clear_mode.add_argument("--output", "-o", type=Path, help="Save to a new project without replacing the input")
     freeze = commands.add_parser("freeze-track", help="Render a reversible pre-fader instrument print")
     thaw = commands.add_parser("thaw-track", help="Restore an instrument without deleting its print")
     relocate = commands.add_parser("relink-frozen", help="Relink a byte-identical frozen WAV")
@@ -577,6 +585,21 @@ def main(argv: list[str] | None = None) -> int:
                 project = ProjectSession(project).apply(command, expected_revision=project.revision)
                 result["project"] = str(save_project(project, args.output))
             _output({**result, "sections": [item.to_dict() for item in sections(project)]})
+        elif args.command == "section-clear":
+            from .core.commands import ProjectSession
+            from .core.section_clear import plan_section_clear
+
+            project = load_project(args.project)
+            if args.expected_revision is not None and args.expected_revision != project.revision:
+                raise ValueError("Project revision changed; preview the current score again.")
+            plan = plan_section_clear(project, args.id, remove_marker=args.remove_marker)
+            result = plan.to_dict()
+            if not args.preview:
+                command = {"type": "clear_section_contents", "section_id": args.id, "remove_marker": args.remove_marker}
+                changed = ProjectSession(project).apply(command, project.revision)
+                result["project"] = str(save_project(changed, args.output))
+                result["result_revision"] = changed.revision
+            _output(result)
         elif args.command == "render-check":
             from .render.preflight import inspect_render
 

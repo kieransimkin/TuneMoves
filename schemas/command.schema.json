@@ -4,6 +4,10 @@
   "title": "TuneMoves musical session command",
   "$comment": "The host supplies expected_revision separately and also checks project_id. Commands are atomic; note references are track-scoped raw-event index pairs from that revision. Cross-field constraints and referenced tracks/notes are validated by ProjectSession. Unknown keys are rejected.",
   "oneOf": [
+    {"type": "object", "additionalProperties": false, "required": ["type", "section_id"], "properties": {
+      "type": {"const": "clear_section_contents"}, "section_id": {"$ref": "#/$defs/track_id"},
+      "remove_marker": {"type": "boolean"}
+    }},
     {"type": "object", "additionalProperties": false,
       "required": ["type", "section_id", "start_tick"], "properties": {
         "type": {"const": "move_section_contents"}, "section_id": {"$ref": "#/$defs/track_id"},

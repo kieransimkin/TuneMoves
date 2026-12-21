@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - preview and clear section contents
+
+- Preview the notes, clips and linked crossfades affected by clearing a section.
+  Then clear complete contents in one undoable edit, with optional marker
+  removal. Keep WAVs, registered assets, controller events and automation.
+  Reject boundary conflicts and protect frozen instrument prints.
+
 ## Unreleased - move section contents
 
 - Move an arrangement section and its complete notes and clips into a clear

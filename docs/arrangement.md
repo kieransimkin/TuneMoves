@@ -149,6 +149,41 @@ For an edit command file, use
 `{"type":"move_section_contents","section_id":"...","start_tick":7680}`.
 Get the section UUID from `tunemoves section-list score.json`.
 
+### Clear a section across tracks
+
+Choose **Edit > Arrangement sections**, select a named section, and click
+**Clear contents…**. Review the note and clip counts, with per-track details
+including crossfades. Choose **Clear, keep marker** or **Clear and remove
+marker**. Undo restores the contents, links and marker together. Cancel
+makes no project change. **Remove section** remains the separate
+marker-only action.
+
+Clear removes complete MIDI notes and audio clips on every track,
+including muted tracks. The start is inclusive and the end exclusive:
+a note started inside may release exactly at the end; a note beginning
+there stays put. A straddling note or clip, a crossfade linked outside the
+section, or an unsafe unpaired MIDI message blocks the entire edit.
+If affected notes belong to a frozen instrument, thaw it first. This tool
+does not split notes or clips.
+
+WAV files and their project asset registrations are kept, even when the
+last clip using a WAV is cleared. No timeline ripple occurs. MIDI program
+changes, controller events, and absolute automation stay where they are,
+so effect tails or other tracks can still be heard in the range.
+
+Get the section ID with `tunemoves section-list score.json`, then preview
+without writing anything and save to a new project when ready:
+
+```powershell
+tunemoves section-clear score.json --id SECTION_UUID --preview
+tunemoves section-clear score.json --id SECTION_UUID -o cleared.json
+```
+
+Use `--remove-marker` in both calls if you want the marker removed, and
+optionally pass the preview's revision as `--expected-revision` to reject
+a changed project. For a command file used with `tunemoves edit`, use
+`{"type":"clear_section_contents","section_id":"...","remove_marker":false}`.
+
 ### Duplicate and reorder tracks
 
 Open **Edit > Duplicate track**, choose any MIDI or audio track, and give

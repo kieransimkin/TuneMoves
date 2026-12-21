@@ -121,8 +121,10 @@ and does not qualify device drivers or native instruments by itself.
    preserves authored positions and references while providing an editable, muted
    copy. [Copy a section across tracks](arrangement.md#duplicate-a-section-across-tracks)
    or [move it with its contents](arrangement.md#move-a-section-across-tracks)
-   into a clear destination without rewriting WAVs. Ripple editing, controller
-   transfer and shared automation lanes remain open.
+   into a clear destination without rewriting WAVs. [Preview and clear section
+   contents](arrangement.md#clear-a-section-across-tracks) without deleting
+   sources. Ripple editing, controller transfer and shared automation lanes
+   remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved
    artifacts; implement missing protocol behavior upstream.
