@@ -35,8 +35,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   notes and pedals. Optional outgoing MIDI Clock sends 24 pulses per quarter,
   Start or a representable song-position/Continue, and scoped Stop for every
   pass. Clocked repeats deliberately re-cue the receiver between passes.
+  Incoming MIDI Clock drives channel-only playback through distinct input
+  and output ports, with transport, scoped cleanup and a missing-clock timeout.
   Windows desktop and CLI are verified with fixture ports; physical clock
-  lock, incoming sync and clock-locked audio remain separate.
+  lock and clock-locked audio remain separate.
 - Instruments: inspected and hashed SoundFont assignments, isolated FluidSynth
   workers, verified PCM caches, stereo mixdown, explicit tails and render receipts.
   No third-party engine or SoundFont bank is bundled. The Windows desktop

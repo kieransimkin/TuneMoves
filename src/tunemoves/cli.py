@@ -305,6 +305,18 @@ def _parser() -> argparse.ArgumentParser:
     play.add_argument("--passes", type=int, default=1, help="Total plays of this range, including the first")
     play.add_argument("--midi-clock", action="store_true", help="Send MIDI Clock; explicitly re-cue the receiving device before every pass")
     play.add_argument("--no-chase", action="store_true")
+    follow = commands.add_parser("follow-midi", help="Play score MIDI from an external MIDI Clock")
+    follow.add_argument("project", type=Path)
+    follow.add_argument("--input", required=True, help="Exact MIDI clock input name")
+    follow.add_argument("--output", required=True, help="Exact MIDI performance output name")
+    follow.add_argument("--start-tick", type=int)
+    follow.add_argument("--end-tick", type=int)
+    follow.add_argument("--start-bar", type=int)
+    follow.add_argument("--end-bar", type=int)
+    follow.add_argument("--section", help="Exact arrangement section name or ID")
+    follow.add_argument("--seconds", type=float, default=300, help="Maximum armed time in seconds")
+    follow.add_argument("--clock-timeout", type=float, default=1, help="Stop when running clock is missing")
+    follow.add_argument("--no-chase", action="store_true")
     record = commands.add_parser("record-midi", help="Record one selected MIDI input into a new project copy")
     record.add_argument("project", type=Path)
     record.add_argument("--input", required=True)
@@ -752,6 +764,18 @@ def main(argv: list[str] | None = None) -> int:
                      "passes_requested": args.passes, "planned_score_ns": plan.duration_ns * args.passes,
                      "planned_total_ns": planned_total_ns(plan, args.passes),
                      "shared_channels": [item + 1 for item in plan.shared_channels]})
+        elif args.command == "follow-midi":
+            from dataclasses import asdict
+            from .midi.follow import follow_live, plan_follow
+
+            plan = plan_follow(load_project(args.project), start_tick=args.start_tick, end_tick=args.end_tick,
+                               start_bar=args.start_bar, end_bar=args.end_bar, section=args.section,
+                               chase=not args.no_chase)
+            result = follow_live(args.input, args.output, plan, seconds=args.seconds,
+                                 clock_timeout=args.clock_timeout)
+            _output(asdict(result))
+            if result.phase in {"clock_lost", "input_overrun", "message_limit"}:
+                return 2
         elif args.command == "record-midi":
             from .core.arrangement import protect_audio_source
             from .core.commands import ProjectSession

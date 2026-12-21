@@ -163,7 +163,8 @@ recorder, sync both `desktop` and `midi-devices` extras and choose **Audio →
 Record MIDI take**. See [MIDI recording](docs/midi-recording.md). You can also [play or repeat a bar range or named section through a MIDI output](docs/midi-playback.md).
 For external sequencers, enable **Send MIDI Clock and transport**. Repeated
 ranges send Stop and a short cue before each restart; they are not seamless
-clocked loops.
+clocked loops. To play to an external clock instead, use
+[Follow MIDI Clock](docs/midi-follow.md) with separate input and output ports.
 You can also [record an audio take with headphone backing and review its placement](docs/audio-recording.md).
 [Review MIDI note proposals](docs/note-proposals.md) from local musical edits or
 model-generated JSON before applying them as one undoable edit.

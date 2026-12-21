@@ -52,7 +52,8 @@ during a re-cue.
 Later starts must land exactly on a sixteenth-note boundary within the
 receiver's 14-bit song-position range. Check that your device responds to
 Song Position Pointer and Continue; some gear only responds to Start.
-Incoming clock, seamless clocked loops and clock-locked audio are not supported.
+For incoming sync, see [Follow an incoming MIDI clock](midi-follow.md).
+Seamless clocked loops and clock-locked audio are not supported.
 For clock without score notes, choose a range with an explicit end, such as
 a named section or a first/end bar pair: a range with no channel events is
 valid with Clock enabled.

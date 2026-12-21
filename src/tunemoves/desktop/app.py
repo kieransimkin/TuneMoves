@@ -195,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             self.menu_action(render, "Play to MIDI &device…", "", self.play_midi)
+            self.menu_action(render, "Follow MIDI &Clock…", "", self.follow_midi)
             self.menu_action(render, "Record audio &take…", "", self.record_audio)
             self.menu_action(render, "Record &MIDI take…", "", self.record_midi)
 
@@ -889,6 +890,11 @@ def main(argv: list[str] | None = None) -> int:
             from tunemoves.desktop.midi_playback import MidiPlaybackDialog
 
             MidiPlaybackDialog(self, self.controller.project).exec()
+
+        def follow_midi(self):
+            from tunemoves.desktop.midi_follow import MidiFollowDialog
+
+            MidiFollowDialog(self, self.controller.project).exec()
 
         def record_audio(self):
             from tunemoves.desktop.audio_record import AudioRecordDialog

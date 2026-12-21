@@ -182,6 +182,37 @@ def _validate_plan(plan, passes):
             raise ValueError("Clocked playback exceeds the total MIDI message limit; shorten the range or use fewer passes.")
 
 
+def score_rows(project, start, end, *, chase, exclusive):
+    """Collect channel events in stable score order with the playback mute/solo rules."""
+    tracks = [(track, mixer_settings(track)) for track in project.tracks if CLIPS not in track.metadata]
+    solo = any(settings["solo"] for _, settings in tracks)
+    prefix, selected = [], []
+    sharing = Counter()
+    for track, settings in tracks:
+        if settings["mute"] or (solo and not settings["solo"]):
+            continue
+        used = set()
+        for event in track.events:
+            if event.tick > end or (exclusive and event.tick == end):
+                break
+            if event.is_meta or event.message.get("type") not in _ALLOWED:
+                continue
+            if event.tick < start and not chase:
+                continue
+            msg = event.to_message()
+            if event.tick < start:
+                prefix.append((event.tick, msg))
+            else:
+                selected.append((event.tick, msg))
+                used.add(msg.channel)
+            if len(selected) + len(prefix) > MAX_MESSAGES:
+                raise ValueError("Playback exceeds the MIDI message limit; select a shorter range.")
+        sharing.update(used)
+    prefix.sort(key=lambda entry: entry[0])
+    selected.sort(key=lambda entry: entry[0])
+    return prefix, selected, sharing
+
+
 def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, end_bar=None,
                   section=None, chase=True, passes=1, send_clock=False):
     """Use authored MIDI messages and track mute/solo; do not load instruments."""
@@ -199,34 +230,9 @@ def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, en
         raise ValueError("Choose a playback range with an end after its start.")
     duration = round((clock.seconds_fraction(end) - clock.seconds_fraction(start)) * 1_000_000_000)
     validate_passes(duration, passes)
-    tracks = [(track, mixer_settings(track)) for track in project.tracks if CLIPS not in track.metadata]
-    solo = any(settings["solo"] for _, settings in tracks)
-    prefix, selected = [], []
-    sharing = Counter()
-    for track, settings in tracks:
-        if settings["mute"] or (solo and not settings["solo"]):
-            continue
-        used = set()
-        for event in track.events:
-            if event.tick > end or (end_tick is not None and event.tick == end):
-                break
-            if event.is_meta or event.message.get("type") not in _ALLOWED:
-                continue
-            if event.tick < start and not chase:
-                continue
-            msg = event.to_message()
-            if event.tick < start:
-                prefix.append((event.tick, msg))
-            else:
-                selected.append((event.tick, msg))
-                used.add(msg.channel)
-            if len(selected) + len(prefix) > MAX_MESSAGES:
-                raise ValueError("Playback exceeds the MIDI message limit; select a shorter range.")
-        sharing.update(used)
+    prefix, selected, sharing = score_rows(project, start, end, chase=chase, exclusive=end_tick is not None)
     if not selected and not send_clock:
         raise ValueError("No MIDI performance events in this range after mute and solo.")
-    prefix.sort(key=lambda entry: entry[0])
-    selected.sort(key=lambda entry: entry[0])
     sync = None
     events = selected
     if send_clock:
@@ -240,42 +246,73 @@ def plan_playback(project, *, start_tick=None, end_tick=None, start_bar=None, en
     return plan
 
 
+class OwnedMidiOutput:
+    """Remember only this session’s possibly accepted note and pedal state."""
+
+    def __init__(self, port):
+        self.port = port
+        self.keys = Counter()
+        self.pedals = set()
+        self.sent = 0
+
+    def emit(self, msg):
+        key = (getattr(msg, "channel", None), getattr(msg, "note", None))
+        # Record possible state before a driver can fail after accepting a byte.
+        if _positive(msg):
+            self.keys[key] += 1
+        elif _release(msg) and not self.keys[key]:
+            return  # Never release a note the transport didn't start.
+        elif msg.type == "control_change" and msg.control in _PEDALS and msg.value >= 64:
+            self.pedals.add((msg.channel, msg.control))
+        self.port.send(msg)
+        if _release(msg):
+            self.keys[key] -= 1
+            if not self.keys[key]:
+                del self.keys[key]
+        if msg.type == "control_change":
+            if msg.control in _PEDALS and msg.value < 64:
+                self.pedals.discard((msg.channel, msg.control))
+            elif msg.control == 121:
+                self.pedals.difference_update((msg.channel, control) for control in _PEDALS)
+        self.sent += 1
+
+    def release(self, extra=(), original_error=None):
+        failures = []
+        cleanup = list(extra)
+        cleanup.extend(
+            mido.Message("control_change", channel=channel, control=control, value=0)
+            for channel, control in sorted(self.pedals)
+        )
+        cleanup.extend(mido.Message("note_off", channel=channel, note=pitch, velocity=0)
+                       for (channel, pitch), count in sorted(self.keys.items()) for _ in range(count))
+        for msg in cleanup:
+            try:
+                self.port.send(msg)
+            except Exception as error:
+                failures.append(error)
+        self.keys.clear()
+        self.pedals.clear()
+        if failures:
+            message = ("The MIDI output failed during transport cleanup; "
+                       "stop the receiving device and use its panic control if notes remain held.")
+            if original_error is not None:
+                original_error.add_note(message)
+            else:
+                raise RuntimeError(message) from failures[0]
+
 def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progress=None, on_pass=None, passes=1):
     """Send using absolute deadlines, releasing only this session's notes and pedals."""
     _validate_plan(plan, passes)
     stop = stop if stop is not None else Event()
     wait = wait if wait is not None else stop.wait
-    keys = Counter()
-    pedals = set()
-    sent = 0
+    output = OwnedMidiOutput(port)
+    emit = output.emit
     unclocked_epoch = None
     completed = 0
     running_pulses = 0
     cue_pulses = 0
     transport_started = False
     original_error = None
-
-    def emit(msg):
-        nonlocal sent
-        key = (getattr(msg, "channel", None), getattr(msg, "note", None))
-        # Record possible state before a driver can fail after accepting a byte.
-        if _positive(msg):
-            keys[key] += 1
-        elif _release(msg) and not keys[key]:
-            return  # Never release a note the transport didn't start.
-        elif msg.type == "control_change" and msg.control in _PEDALS and msg.value >= 64:
-            pedals.add((msg.channel, msg.control))
-        port.send(msg)
-        if _release(msg):
-            keys[key] -= 1
-            if not keys[key]:
-                del keys[key]
-        if msg.type == "control_change":
-            if msg.control in _PEDALS and msg.value < 64:
-                pedals.discard((msg.channel, msg.control))
-            elif msg.control == 121:
-                pedals.difference_update((msg.channel, control) for control in _PEDALS)
-        sent += 1
 
     def reached(deadline):
         while not stop.is_set():
@@ -309,29 +346,9 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
 
     def release_owned():
         nonlocal transport_started
-        failures = []
-        cleanup = [mido.Message("stop")] if transport_started else []
+        extra = (mido.Message("stop"),) if transport_started else ()
         transport_started = False
-        cleanup.extend(
-            mido.Message("control_change", channel=channel, control=control, value=0)
-            for channel, control in sorted(pedals)
-        )
-        cleanup.extend(mido.Message("note_off", channel=channel, note=pitch, velocity=0)
-                       for (channel, pitch), count in sorted(keys.items()) for _ in range(count))
-        for msg in cleanup:
-            try:
-                port.send(msg)
-            except Exception as error:
-                failures.append(error)
-        keys.clear()
-        pedals.clear()
-        if failures:
-            message = ("The MIDI output failed during transport cleanup; "
-                       "stop the receiving device and use its panic control if notes remain held.")
-            if original_error is not None:
-                original_error.add_note(message)
-            else:
-                raise RuntimeError(message) from failures[0]
+        output.release(extra, original_error)
 
     try:
         for index in range(passes):
@@ -359,7 +376,7 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
             if on_pass:
                 on_pass(PassPosition(index, pass_start))
             if on_progress:
-                on_progress(offset, sent)
+                on_progress(offset, output.sent)
             for item in plan.events:
                 if not reached(pass_start + item.offset_ns) or stop.is_set():
                     break
@@ -367,7 +384,7 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
                 if item.message.type == "clock":
                     running_pulses += 1
                 if on_progress:
-                    on_progress(offset + item.offset_ns, sent)
+                    on_progress(offset + item.offset_ns, output.sent)
             if not reached(pass_start + plan.duration_ns) or stop.is_set():
                 break
             release_owned()
@@ -377,7 +394,7 @@ def play_plan(plan, port, *, stop=None, clock=monotonic_ns, wait=None, on_progre
         raise
     finally:
         release_owned()
-    return PlaybackResult(sent, stop.is_set(), completed, running_pulses, cue_pulses)
+    return PlaybackResult(output.sent, stop.is_set(), completed, running_pulses, cue_pulses)
 
 
 def play_live(name, plan, *, stop=None, on_progress=None, on_pass=None, passes=1):

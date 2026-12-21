@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Incoming MIDI Clock
+
+- Incoming clock is separate from outgoing clock and audio sync. Round MIDI
+  events forward to incoming pulses, honor absolute song positions, and do
+  not relay clock, retrigger held notes, or let a busy input queue grow.
+
 ## 2026-12-21 - Clocked MIDI repeats
 
 - A repeat with MIDI Clock stops and releases only the session's state, then

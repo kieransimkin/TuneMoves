@@ -157,8 +157,9 @@ comping chooses one covering take per section and creates an independent
 sample-locked track in a single undoable edit.
 It also sends outgoing MIDI Clock for bounded repeats, with Stop and a new
 clock cue at each boundary, exact song positions and the score's tempo map.
-Incoming sync, seamless clocked loops, clock-locked audio/device
-synchronization and sustained
+Incoming MIDI Clock can drive MIDI score playback through distinct input and
+output ports, with Start/Stop, Song Position Pointer/Continue and a loss timeout.
+Seamless clocked loops, clock-locked audio/device synchronization and sustained
 hardware qualification of the overdub path are still open. Independent adapter work
 may overlap after stable contracts exist. Dependencies and acceptance gates,
 rather than phase numbers alone, determine release order.

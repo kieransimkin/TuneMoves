@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - incoming MIDI Clock
+
+- Follow external MIDI Clock in the Windows desktop and CLI, using separate
+  clock input and performance output ports and a bounded session. Support
+  Start, Stop, Song Position Pointer and Continue without echoing clock.
+  Release owned notes and pedals on stop, clock loss or input overflow.
+
 ## Unreleased - clocked MIDI repeats
 
 - Add optional MIDI Clock to repeated ticks, bars and arrangement sections.
