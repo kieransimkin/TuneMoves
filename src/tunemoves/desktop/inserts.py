@@ -9,16 +9,20 @@ from PySide6.QtWidgets import (
 from tunemoves.core.inserts import KINDS, MAX_INSERTS, Insert
 
 LABELS = {"gain": "Utility gain", "lowpass": "Low-pass filter",
-          "highpass": "High-pass filter", "delay": "Stereo delay"}
+          "highpass": "High-pass filter", "delay": "Stereo delay",
+          "compressor": "Stereo compressor", "limiter": "Sample-peak limiter"}
 FIELDS = {"db": "Gain (dB)", "hz": "Cutoff (Hz)", "ms": "Time (ms)",
-          "feedback": "Feedback (-0.90 to 0.90)", "wet": "Wet proportion (0 to 1)"}
+          "feedback": "Feedback (-0.90 to 0.90)", "wet": "Wet proportion (0 to 1)",
+          "threshold_db": "Threshold (dBFS)", "ratio": "Ratio (x:1)", "attack_ms": "Attack (ms)",
+          "release_ms": "Release (ms)", "knee_db": "Knee (dB)", "makeup_db": "Makeup (dB)",
+          "ceiling_db": "Sample-peak ceiling (dBFS)"}
 
 
 class InsertDialog(QDialog):
     def __init__(self, parent, name, items):
         super().__init__(parent)
         self.setWindowTitle(f"Stereo inserts: {name}")
-        self.resize(550, 450)
+        self.resize(625, 560)
         self.items = [item.to_dict() for item in items]
         self.result_items = None
         self.controls = {}

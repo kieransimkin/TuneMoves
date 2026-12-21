@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - stereo mixer dynamics
+
+- Add a linked compressor and a sample-peak limiter to offline track and bus
+  racks. Preserve section history and report per-stage peak gain reduction.
+
 ## Unreleased - recorded-take comping
 
 - Audition dry recorded slices by section and assemble a sample-locked comp

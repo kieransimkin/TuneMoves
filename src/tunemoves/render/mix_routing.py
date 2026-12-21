@@ -48,7 +48,8 @@ def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
 
 
 def mix_stereo(project, receipts, placements, strips, buses, destination, rate, frames,
-               master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16", resampler="linear"):
+               master_gain_db, cancel, *, window=None, stems=None, encoding="pcm16", resampler="linear",
+               dynamics=None):
     """Sum track strips into group buses or directly into the master."""
     clock = project.tempo_map
     by_track = defaultdict(list)
@@ -138,4 +139,11 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
             if offset < len(master):
                 writer.write(master[offset:] if offset else master, gain=scale)
         audio.verify()
+        if dynamics is not None:
+            for label, chains in (("tracks", track_fx), ("buses", bus_fx)):
+                stats = {key: row for key, chain in chains.items() if (row := chain.dynamics())}
+                if stats:
+                    dynamics[label] = stats
+            if dynamics:
+                dynamics["scope"] = "rendered signal and any preceding effect history"
         return writer.finish()

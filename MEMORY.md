@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Mixer dynamics
+
+- Link the two stereo channels to one peak-driven gain envelope. Process
+  prior history for section export. Report rack-stage reduction before makeup;
+  the limiter controls samples at its insert, not true peaks at delivery.
+
 ## 2026-12-21 - Recorded-take comping
 
 - Resolve picks against the current section and take boundaries. Snapshot

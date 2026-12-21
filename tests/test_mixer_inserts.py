@@ -166,6 +166,14 @@ def test_native_rack_order_and_undo(sound, tmp_path, monkeypatch):
             dialog.commit.click()
             dialog.move(-1)
             assert dialog.list.item(0).text().startswith("Stereo delay")
+            dialog.new()
+            dialog.kind.setCurrentIndex(dialog.kind.findData("compressor"))
+            dialog.controls["threshold_db"].setValue(-24)
+            dialog.commit.click()
+            dialog.new()
+            dialog.kind.setCurrentIndex(dialog.kind.findData("limiter"))
+            dialog.controls["ceiling_db"].setValue(-2)
+            dialog.commit.click()
             dialog.finish()
         except Exception as error:
             errors.append(error)
@@ -180,8 +188,9 @@ def test_native_rack_order_and_undo(sound, tmp_path, monkeypatch):
             if errors:
                 raise errors[0]
             items = StereoStrip.from_track(window.controller.project.tracks[0]).inserts
-            assert [item.kind for item in items] == ["delay", "lowpass"]
+            assert [item.kind for item in items] == ["delay", "lowpass", "compressor", "limiter"]
             assert dict(items[0].values)["ms"] == 125
+            assert dict(items[2].values)["threshold_db"] == -24 and dict(items[3].values)["ceiling_db"] == -2
             assert window.controller.session.can_undo and path.read_bytes() == before
         finally:
             window.controller.open(path)

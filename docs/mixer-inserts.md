@@ -12,6 +12,21 @@ or export stereo WAV to hear it; the rack is not live monitoring.
 | Utility gain | -48 to +18 dB |
 | Low-pass / high-pass | First-order filter, cutoff in Hz; must be below half the output sample rate |
 | Stereo delay | 1-2,000 ms, -0.90 to +0.90 feedback, and a 0-1 wet proportion |
+| Stereo compressor | Threshold, ratio, attack, release, soft knee and makeup gain |
+| Sample-peak limiter | Ceiling and release, with instantaneous peak control |
+
+The compressor and limiter derive a common gain from the louder stereo
+channel, so they do not pull the stereo image around. The compressor's
+attack can let the first transient through. The limiter has no look-ahead
+and controls **sample peaks**, not intersample true peaks. The ceiling
+applies at that rack stage; downstream faders, inserts and summing can raise
+the level again. Leave headroom rather than treating it as a guarantee about
+the delivery master.
+
+A render receipt lists peak gain reduction per active dynamics stage, before
+makeup gain, using zero-based rack indexes. For a section render the figures
+include any preceding signal processed to establish effect state. Audio in the
+exported section matches the same slice of a full render.
 
 A track is processed before its track gain, balance and group assignment.
 A group bus sums its tracks, processes its inserts, then applies its bus gain.

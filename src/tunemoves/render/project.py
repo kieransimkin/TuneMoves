@@ -557,6 +557,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
             master = Path(folder) / "master.wav"
             spatial = None
             signal = None
+            dynamics = {}
             channels = 2
             if spatial_format is None:
                 if routed:
@@ -564,7 +565,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
 
                     signal = mix_stereo(project, receipts, clips, strips, buses, master, sample_rate,
                                         frames, master_gain_db, lambda: _cancel(cancelled), window=window,
-                                        stems=_stems, encoding=encoding, resampler=resampler)
+                                        stems=_stems, encoding=encoding, resampler=resampler, dynamics=dynamics)
                 else:
                     signal = _mixdown(receipts, master, sample_rate, frames, master_gain_db, cancelled,
                                       clips, window=window, stems=_stems, encoding=encoding, resampler=resampler)
@@ -589,6 +590,7 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                         {"buses": [bus.to_dict() for bus in buses.values()],
                          "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
                          "automation_interpolation": "linear amplitude in output samples",
+                         **({"dynamics": dynamics} if dynamics else {}),
                          **({"send_taps": "after track inserts; pre or post track fader and balance"}
                             if any(strip.sends for strip in strips.values()) else {}),
                          **({"insert_order": "track pre-fader, then bus pre-fader; dry instrument caches"}

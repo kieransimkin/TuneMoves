@@ -56,7 +56,9 @@ print so an offline export can recover from a missing instrument. The offline st
 group buses, track balance and tick-anchored track/bus gain automation;
 this does not close the live/device or spatial routing gates.
 [Native stereo inserts](mixer-inserts.md) add ordered track and group-bus
-processing without baking effects into instrument freezes.
+processing without baking effects into instrument freezes. Linked compression
+and sample-peak limiting retain state during section exports and report gain
+reduction in receipts.
 [Auxiliary sends](mixer-sends.md) add pre/post taps with automatable levels
 and shared stereo return racks. [Mix stem export](mix-stems.md) prints
 direct tracks and shared bus/return contributions from the same render clock

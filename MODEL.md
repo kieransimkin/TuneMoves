@@ -61,6 +61,10 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.
+- Stereo mixer dynamics: linked peak compressor and sample-peak limiter on
+  track and bus racks during offline rendering. Section renders preserve
+  envelope history; receipts report maximum pre-makeup reduction per stage.
+  This is not true-peak limiting or a real-time plug-in host.
 - Render readiness: desktop and CLI check audible sources, frozen prints, instrument
   files and known stereo render limits without executing the instruments.
 - High-resolution WAV: offline stereo exports to 24-bit PCM or 32-bit float

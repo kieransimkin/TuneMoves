@@ -73,6 +73,22 @@ def test_routed_stems_sum_to_master_and_preserve_section_state(sends_fixture, tm
         assert float_samples(sliced, member) == whole[2 * start:2 * end]
 
 
+def test_bus_limiter_stem_is_the_processed_sum(sends_fixture, tmp_path):
+    session, left, right, _, bus = sends_fixture
+    bus_edit(session, bus, inserts=[{"kind": "gain", "db": 18},
+                                   {"kind": "limiter", "ceiling_db": -18, "release_ms": 100}])
+    set_strip(session, left, strip={"bus_id": bus})
+    set_strip(session, right, strip={"bus_id": bus})
+    result = export_mix_stems(session.project, tmp_path / "limited-stems", tail_seconds=0,
+                              cache_dir=tmp_path / "cache")
+    member, = json.loads(result.manifest.read_bytes())["stems"]
+    assert (member["kind"], member["id"]) == ("bus", bus)
+    samples = float_samples(result, member)
+    assert max(map(abs, samples)) == pytest.approx(10 ** (-18 / 20))
+    assert [round(value * 32768) for value in samples] == [
+        x for (x,) in struct.iter_unpack("<h", read(result.path))]
+
+
 def test_cli_preserves_float_headroom_without_overwriting(sends_fixture, tmp_path):
     session, _, right, _, _ = sends_fixture
     project = session.apply({"type": "set_mixer", "track_id": right, "mute": True},

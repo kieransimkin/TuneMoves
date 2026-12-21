@@ -13,6 +13,10 @@ KINDS = {
     "lowpass": {"hz": (20, 18000, 2500)},
     "highpass": {"hz": (20, 18000, 100)},
     "delay": {"ms": (1, 2000, 250), "feedback": (-0.9, 0.9, 0.3), "wet": (0, 1, 0.3)},
+    "compressor": {"threshold_db": (-60, 0, -18), "ratio": (1, 20, 4),
+                   "attack_ms": (0, 150, 10), "release_ms": (5, 2000, 100),
+                   "knee_db": (0, 18, 6), "makeup_db": (0, 24, 0)},
+    "limiter": {"ceiling_db": (-24, 0, -1), "release_ms": (5, 2000, 100)},
 }
 
 
@@ -28,7 +32,7 @@ class Insert:
             raise ValueError("Each insert needs a settings object.")
         kind = data.get("kind")
         if not isinstance(kind, str) or kind not in KINDS:
-            raise ValueError("Choose gain, lowpass, highpass or delay.")
+            raise ValueError(f"Choose a supported insert: {', '.join(KINDS)}.")
         enabled = data.get("enabled", True)
         if type(enabled) is not bool or set(data) - {"kind", "enabled"} != set(KINDS[kind]):
             raise ValueError(f"Invalid settings for {kind} insert.")

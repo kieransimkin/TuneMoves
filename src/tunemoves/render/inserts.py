@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from array import array
-from math import isfinite, pi, tan
+from math import exp, isfinite, log10, pi, tan
 
 
 class _Gain:
@@ -57,13 +57,69 @@ class _Delay:
         self.index = index
 
 
+class _Dynamics:
+    def __init__(self, kind, rack_index, values, rate):
+        self.kind, self.rack_index = kind, rack_index
+        self.release = exp(-1000 / (rate * values["release_ms"]))
+        self.gain = self.minimum = 1.0
+        if kind == "compressor":
+            attack = values["attack_ms"]
+            self.attack = exp(-1000 / (rate * attack)) if attack else 0.0
+            self.threshold = values["threshold_db"]
+            self.slope = 1.0 - 1.0 / values["ratio"]
+            self.knee = values["knee_db"]
+            self.makeup = 10 ** (values["makeup_db"] / 20)
+        else:
+            self.ceiling = min(32767, 32768 * 10 ** (values["ceiling_db"] / 20))
+
+    def compressor_gain(self, peak):
+        if not peak or not self.slope:
+            return 1.0
+        over = 20 * log10(peak / 32768) - self.threshold
+        half = self.knee / 2
+        if over <= -half:
+            return 1.0
+        if over < half:
+            over = (over + half) ** 2 / (2 * self.knee)
+        return 10 ** (-over * self.slope / 20)
+
+    def apply(self, data):
+        gain, minimum, release = self.gain, self.minimum, self.release
+        if self.kind == "compressor":
+            attack, makeup, target_for = self.attack, self.makeup, self.compressor_gain
+            for i in range(0, len(data), 2):
+                left, right = data[i], data[i + 1]
+                target = target_for(max(abs(left), abs(right)))
+                coefficient = attack if target < gain else release
+                gain = target + coefficient * (gain - target)
+                minimum = min(minimum, gain)
+                scale = gain * makeup
+                data[i], data[i + 1] = left * scale, right * scale
+        else:
+            ceiling = self.ceiling
+            for i in range(0, len(data), 2):
+                left, right = data[i], data[i + 1]
+                peak = max(abs(left), abs(right))
+                target = ceiling / peak if peak > ceiling else 1.0
+                # Recover toward unity between peaks; never exceed the current
+                # instantaneous cap. Both channels always get the same gain.
+                gain = min(target, 1 - release * (1 - gain))
+                minimum = min(minimum, gain)
+                data[i], data[i + 1] = left * gain, right * gain
+        self.gain, self.minimum = gain, minimum
+
+    def stats(self):
+        return {"kind": self.kind, "rack_index": self.rack_index,
+                "max_gain_reduction_db": round(-20 * log10(max(self.minimum, 1e-30)), 4)}
+
+
 class InsertChain:
     """Construct once per render, reuse through every PCM block."""
 
     def __init__(self, items, rate):
         self.stages = []
         self.stateful = False
-        for item in items:
+        for rack_index, item in enumerate(items):
             if not item.enabled:
                 continue
             values = dict(item.values)
@@ -74,9 +130,15 @@ class InsertChain:
                 if values["wet"]:
                     self.stages.append(_Delay(rate=rate, **values))
                     self.stateful = True
+            elif item.kind in {"compressor", "limiter"}:
+                self.stages.append(_Dynamics(item.kind, rack_index, values, rate))
+                self.stateful = True
             else:
                 self.stages.append(_Filter(item.kind, values["hz"], rate))
                 self.stateful = True
+
+    def dynamics(self):
+        return [stage.stats() for stage in self.stages if isinstance(stage, _Dynamics)]
 
     def apply(self, data):
         for stage in self.stages:
