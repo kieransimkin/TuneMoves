@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - section punch recording
+
+- Record through a named section with pre-roll and a short tail, then insert
+  only its reviewed sample window without altering the original take.
+
 ## Unreleased - live headphone monitoring
 
 - Hear the live input alongside stereo backing on one selected output while

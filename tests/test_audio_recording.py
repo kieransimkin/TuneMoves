@@ -100,7 +100,7 @@ def test_recorded_take_renders_at_exact_offset_and_is_one_undo_step(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["normal", "disconnect", "alignment", "backed", "output-failed", "cancel-prep",
-                                   "calibrated", "monitor", "monitor-denied"])
+                                   "calibrated", "monitor", "monitor-denied", "punch"])
 def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch, mode):
     pytest.importorskip("PySide6.QtMultimedia")
     pytest.importorskip("PySide6.QtWebEngineWidgets")
@@ -116,15 +116,17 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
     app = QApplication.instance() or QApplication(["audio-record-test"])
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     output = tmp_path / "take.wav"
-    waveform = struct.pack("<hh", 1100, -1200) * 125
+    dry_frames = 9000 if mode == "punch" else 125
+    waveform = struct.pack("<hh", 1100, -1200) * dry_frames
     source_ports = []
     cue_ports = []
     played = []
     calibrated_mode = mode == "calibrated"
     monitored = mode in {"monitor", "monitor-denied"}
-    backed_mode = monitored or mode in {"backed", "output-failed", "cancel-prep", "calibrated"}
-    input_rate = 8000 if calibrated_mode or monitored else 48000
-    edited_frame = 3820 if calibrated_mode or monitored else 22920 if backed_mode else 23520
+    punched = mode == "punch"
+    backed_mode = monitored or punched or mode in {"backed", "output-failed", "cancel-prep", "calibrated"}
+    input_rate = 8000 if calibrated_mode or monitored or punched else 48000
+    edited_frame = 4000 if punched else 3820 if calibrated_mode or monitored else 22920 if backed_mode else 23520
 
     class FakeInput:
         def description(self):
@@ -201,6 +203,9 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             assert output.description() == "Fixture headphones"
             if calibrated_mode and not cue_ports:
                 assert (cue.rate, cue.start_frame, cue.frames) == (8000, 0, 13200)
+            elif punched:
+                assert (cue.rate, cue.start_frame, cue.frames) == (8000, 0, 12000)
+                assert cue.pcm[-4:] == bytes(4)
             else:
                 assert (cue.rate, cue.start_frame, cue.frames) == (8000, 4000, 4000)
             assert len(cue.pcm) == cue.frames * 4
@@ -301,6 +306,9 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
             dialog.with_backing.setChecked(True)
             assert not dialog.record.isEnabled()
             dialog.output_device.setCurrentIndex(1)
+            if punched:
+                dialog.punch.setChecked(True)
+                assert not dialog.seconds.isEnabled()
             assert not dialog.with_monitor.isChecked()
             if monitored:
                 dialog.with_monitor.setChecked(True)
@@ -359,7 +367,7 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
         wait_for(lambda: dialog.phase == "saved")
         with wave.open(str(output), "rb") as wav:
             assert tuple(array("h", wav.readframes(1))) == (1100, -1200)
-            assert wav.getnframes() == 125
+            assert wav.getnframes() == dry_frames
         assert len(dialog.parent().controller.project.tracks) == len(project.tracks)
         if mode == "alignment" or backed_mode:
             if backed_mode:
@@ -372,6 +380,12 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
                 assert "sample 3,516" in dialog.placement.text()
             dialog.offset.setValue(-10.0)
             assert f"sample {edited_frame:,}" in dialog.placement.text()
+            if punched:
+                assert dialog.punch_only.isChecked()
+                assert "4,180–8,180" in dialog.placement.text()
+                dialog.punch_only.setChecked(False)
+                assert dialog.planned_command()["clip"]["source_end"] == 9000
+                dialog.punch_only.setChecked(True)
             dialog.backing_only.click()
             wait_for(lambda: len(previews) == 1)
             dialog.with_take.click()
@@ -403,7 +417,10 @@ def test_windows_dialog_records_reviews_saves_and_inserts(tmp_path, monkeypatch,
                 assert window.controller.project.tracks == project.tracks and not output.exists()
                 return 0
             clip, = track_clips(window.controller.project.tracks[-1])
-            assert clip.source_end == 125
+            if punched:
+                assert (clip.source_start, clip.source_end) == (4180, 8180)
+            else:
+                assert clip.source_end == 125
             if mode == "alignment" or backed_mode:
                 assert clip.sample_anchor.sample == edited_frame
             else:

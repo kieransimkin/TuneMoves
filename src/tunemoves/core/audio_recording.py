@@ -4,6 +4,7 @@ from __future__ import annotations
 from array import array
 from dataclasses import replace
 from fractions import Fraction
+from math import ceil
 from pathlib import Path
 import shutil
 import sys
@@ -117,7 +118,7 @@ class PcmDraft:
             self.owner.cleanup()
 
 
-def aligned_clip(project, asset, tick, label, offset_us, *, anchor_seconds=None):
+def aligned_clip(project, asset, tick, label, offset_us, *, anchor_seconds=None, window=None):
     """Round placement once on the source sample clock; trim only what precedes project zero."""
     tick = require_int(tick, "recording start tick", 0, 2**53 - 1)
     offset_us = require_int(offset_us, "recording offset in microseconds", -MAX_ADJUST_US, MAX_ADJUST_US)
@@ -128,25 +129,35 @@ def aligned_clip(project, asset, tick, label, offset_us, *, anchor_seconds=None)
     seconds = origin + Fraction(offset_us, 1_000_000)
     frame = round(seconds * asset.sample_rate)
     source_start = max(0, -frame)
-    if source_start >= asset.frames:
-        raise ValueError("The offset would put the entire take before project zero.")
-    anchor = SampleAnchor(max(0, frame), asset.sample_rate)
-    clip = AudioClip(str(uuid4()), asset.id, clock.to_tick(anchor.seconds), source_start, asset.frames,
+    source_end = asset.frames
+    if window is not None:
+        first, last = window
+        if not isinstance(first, Fraction) or not isinstance(last, Fraction) or not 0 <= first < last:
+            raise ValueError("Punch placement needs an increasing time window.")
+        # Keep exactly the source frames whose onsets fall inside [first, last).
+        source_start = max(source_start, ceil(first * asset.sample_rate) - frame)
+        source_end = min(source_end, ceil(last * asset.sample_rate) - frame)
+    if source_start >= source_end:
+        raise ValueError("No recorded samples fall inside the punch window." if window is not None else
+                         "The offset would put the entire take before project zero.")
+    anchor = SampleAnchor(frame + source_start, asset.sample_rate)
+    clip = AudioClip(str(uuid4()), asset.id, clock.to_tick(anchor.seconds), source_start, source_end,
                      label=label, sample_anchor=anchor)
     if clip.end_seconds(clock, asset) > 604800:
         raise ValueError("The audio clip must end within seven days of project time.")
     return clip
 
 
-def recording_command(asset: AudioAsset, start_tick: int, name: str, *, project=None, offset_us=0, anchor_seconds=None):
+def recording_command(asset: AudioAsset, start_tick: int, name: str, *, project=None, offset_us=0,
+                      anchor_seconds=None, window=None):
     tick = require_int(start_tick, "recording start tick", 0, 2**53 - 1)
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
         raise ValueError("Choose a recording name of 1–128 characters.")
     if project is None:
-        if offset_us or anchor_seconds is not None:
+        if offset_us or anchor_seconds is not None or window is not None:
             raise ValueError("An offset requires sample-locked placement against a project.")
         clip = AudioClip(str(uuid4()), asset.id, tick, 0, asset.frames, label=name.strip())
     else:
-        clip = aligned_clip(project, asset, tick, name.strip(), offset_us, anchor_seconds=anchor_seconds)
+        clip = aligned_clip(project, asset, tick, name.strip(), offset_us, anchor_seconds=anchor_seconds, window=window)
     return {"type": "import_recorded_audio", "track_id": str(uuid4()), "name": name.strip(),
             "asset": asset.to_dict(), "clip": clip.to_dict()}

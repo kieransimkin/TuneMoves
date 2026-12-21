@@ -53,7 +53,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
   slice to a selected output. Placement starts from a host-clock estimate;
   an optional direct-loopback test measures a per-dialog timing correction.
   Optional headphone-only foldback mixes live input with the backing without
-  altering the saved take. Real-device clock lock and qualification remain open.
+  altering the saved take. A section punch captures pre-roll and tail but
+  non-destructively trims the inserted clip to the reviewed section window.
+  Real-device clock lock and qualification remain open.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.

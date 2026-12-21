@@ -58,6 +58,22 @@ estimate alone does not measure either device's buffering or drift. Keep the bac
 live input to the output unless you separately enable monitoring. It does
 not try to remove backing picked up by the mic.
 
+### Punch into an arrangement section
+
+With the backing enabled, choose a named section and select **Punch into
+selected section**. Choose up to four seconds of pre-roll. Playback starts
+before the section where possible and includes a short half-second tail.
+The whole cue must fit within 30 seconds, and the stereo render must cover
+the section.
+
+The WAV keeps the entire captured input, including the pre-roll and tail.
+**Insert only the punch window** limits the new clip to recorded samples
+inside the section, after applying the timing offset. The review shows the
+source trim and flags partial takes. Nothing outside the window plays from
+that clip, and TuneMoves never deletes those samples from the WAV. Deselect
+the trim to insert the longer capture instead. Punch inserts a new take; it
+does not replace or mute material already in the section.
+
 ### Hear your input while recording
 
 With stereo backing enabled, select headphones and turn on **Monitor live

@@ -1,5 +1,11 @@
 # Dated decisions
 
+## 2026-12-21 - Section punch recording
+
+- Use exact authored section times, lead-in limited by project zero, and a
+  bounded tail. Preserve the full dry capture; compute the half-open source
+  trim after timing correction, without replacing existing clips.
+
 ## 2026-12-21 - Headphone monitoring
 
 - Opt in and confirm headphones before opening devices. Mix foldback with

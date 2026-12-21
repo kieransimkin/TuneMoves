@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+from math import ceil
 from pathlib import Path
 from threading import Event
 from time import monotonic, monotonic_ns
@@ -23,7 +24,10 @@ from tunemoves.desktop.backing_output import QtBackingOutput
 from tunemoves.desktop.beat_audition import QtBeatPlayback
 from tunemoves.desktop.headphone_output import QtHeadphoneOutput
 from tunemoves.platform.process import ProcessCancelled
-from tunemoves.render.overdub import BackingCue, MAX_CUE_SECONDS, audition_overdub, prepare_backing_cue, usable_backing
+from tunemoves.render.overdub import (
+    BackingCue, MAX_CUE_SECONDS, MAX_PUNCH_LEAD_SECONDS, audition_overdub,
+    prepare_backing_cue, prepare_punch_cue, usable_backing,
+)
 
 
 def choose_format(device: QAudioDevice, project_rate):
@@ -54,6 +58,7 @@ class AudioRecordDialog(QDialog):
         self.draft = self.source = self.reader = self.future = None
         self.cue_future = self.cue_cancel = self.cue_output = None
         self.capture_origin = None
+        self.punch_window = None
         self.outputs = []
         self.measure_future = self.measure_cancel = self.measure_data = None
         self.calibrated_offset = self.calibrated_format = None
@@ -85,8 +90,15 @@ class AudioRecordDialog(QDialog):
         self.start_tick.setRange(0, 2**31 - 1)
         self.anchor = QComboBox()
         self.anchor.addItem("Manual project tick", None)
-        for item in sections(project):
+        self.section_choices = sections(project)
+        for item in self.section_choices:
             self.anchor.addItem(f"{item.name} (tick {item.start_tick})", item.start_tick)
+        self.punch = QCheckBox("Punch into selected section")
+        self.punch.setToolTip("Record through the cue, then insert only the part inside the section.")
+        self.punch_lead = QSpinBox(minimum=0, maximum=MAX_PUNCH_LEAD_SECONDS, value=2)
+        self.punch_lead.setSuffix(" s")
+        self.punch_only = QCheckBox("Insert only the punch window")
+        self.punch_only.setVisible(False)
         self.lock_to_samples = QCheckBox("Keep take fixed in time when tempo changes")
         self.offset = QDoubleSpinBox()
         self.offset.setRange(-2000, 2000)
@@ -143,6 +155,9 @@ class AudioRecordDialog(QDialog):
         form.addRow("Destination", self.row(self.target, self.choose))
         form.addRow("Track name", self.name)
         form.addRow("Placement reference", self.anchor)
+        form.addRow(self.punch)
+        form.addRow("Punch pre-roll", self.punch_lead)
+        form.addRow(self.punch_only)
         form.addRow("Manual project tick", self.start_tick)
         form.addRow(self.lock_to_samples)
         form.addRow("Timing offset (negative is earlier)", self.offset)
@@ -180,6 +195,8 @@ class AudioRecordDialog(QDialog):
         self.name.textChanged.connect(self.update_actions)
         self.start_tick.valueChanged.connect(self.placement_changed)
         self.anchor.currentIndexChanged.connect(self.placement_changed)
+        self.punch.toggled.connect(self.update_actions)
+        self.punch_only.toggled.connect(self.placement_changed)
         self.lock_to_samples.toggled.connect(self.placement_changed)
         self.offset.valueChanged.connect(self.placement_changed)
         self.save_button.clicked.connect(self.save_take)
@@ -214,13 +231,20 @@ class AudioRecordDialog(QDialog):
         for widget in (self.device, self.refresh_button, self.seconds):
             widget.setEnabled(ready)
         backed = self.with_backing.isChecked()
+        punch = backed and self.punch.isChecked()
+        self.punch.setEnabled(ready and backed and bool(self.section_choices))
+        self.punch_lead.setEnabled(ready and punch)
+        self.punch_only.setVisible(self.punch_window is not None)
+        self.punch_only.setEnabled(self.phase == "saved" and self.punch_window is not None)
+        self.seconds.setEnabled(ready and not punch)
         self.with_backing.setEnabled(ready and bool(self.outputs) and self.backing is not None
                                      and self.backing.wav_encoding == "pcm16")
         self.output_device.setEnabled(ready and backed)
         self.seconds.setMaximum(MAX_CUE_SECONDS if backed else MAX_SECONDS)
         self.choose.setEnabled(self.phase in {"idle", "review"})
         self.record.setEnabled(ready and self.device.currentData() is not None and bool(self.target.text())
-                               and (not backed or self.output_device.currentData() is not None))
+                               and (not backed or self.output_device.currentData() is not None)
+                               and (not punch or self.anchor.currentIndex() > 0))
         monitor = backed and self.with_monitor.isChecked()
         self.with_monitor.setEnabled(ready and backed)
         self.monitor_level.setEnabled(monitor and self.phase in {"idle", "recording"})
@@ -352,7 +376,8 @@ class AudioRecordDialog(QDialog):
         locked = self.lock_to_samples.isChecked() or self.capture_origin is not None
         adjustment = round(Fraction(str(self.offset.value())) * 1000) if locked else 0
         return recording_command(self.draft.asset, tick, self.name.text(), project=self.project if locked else None,
-                                 offset_us=adjustment, anchor_seconds=self.capture_origin)
+                                 offset_us=adjustment, anchor_seconds=self.capture_origin,
+                                 window=self.punch_window if self.punch_only.isChecked() else None)
 
     def preview_placement(self):
         editable = self.phase in ("idle", "review", "saved")
@@ -376,6 +401,14 @@ class AudioRecordDialog(QDialog):
                     f"at {clip.sample_anchor.sample_rate:,} Hz (fixed in time).")
             if clip.source_start:
                 text += f" Skips {clip.source_start:,} source samples before project zero; WAV is unchanged."
+        if self.punch_window is not None and self.punch_only.isChecked():
+            text += f" Punch uses source frames {clip.source_start:,}–{clip.source_end:,} (end excluded)."
+            first, last = self.punch_window
+            clock = self.project.tempo_map
+            asset = self.draft.asset
+            tolerance = Fraction(1, asset.sample_rate)
+            if clip.start_seconds(clock) > first + tolerance or clip.end_seconds(clock, asset) < last - tolerance:
+                text += " This take covers only part of the punch window."
         if self.capture_origin is not None:
             text += " Based on playback start; use the timing offset to correct device latency."
         self.placement.setText(text)
@@ -437,6 +470,8 @@ class AudioRecordDialog(QDialog):
         ) != QMessageBox.StandardButton.Yes:
             return
         self.capture_origin = None
+        self.punch_window = None
+        self.punch_only.setChecked(False)
         if self.with_backing.isChecked():
             self.phase = "preparing"
             self.note.setText("Preparing verified backing. No audio devices have opened.")
@@ -446,9 +481,15 @@ class AudioRecordDialog(QDialog):
                 if cancel.is_set():
                     raise ProcessCancelled("Backing preparation cancelled.")
 
-            self.cue_future = self.executor.submit(
-                prepare_backing_cue, self.project, self.backing, self.selected_tick(), self.seconds.value(), check=check
-            )
+            if self.punch.isChecked():
+                section = self.section_choices[self.anchor.currentIndex() - 1]
+                self.cue_future = self.executor.submit(
+                    prepare_punch_cue, self.project, self.backing, section, self.punch_lead.value(), check=check
+                )
+            else:
+                self.cue_future = self.executor.submit(
+                    prepare_backing_cue, self.project, self.backing, self.selected_tick(), self.seconds.value(), check=check
+                )
             self.update_actions()
         else:
             self.open_capture()
@@ -482,8 +523,10 @@ class AudioRecordDialog(QDialog):
             ):
                 self.clear_calibration()
             protect_audio_source(self.project, self.target.text())
+            self.punch_window = cue.punch if cue is not None else None
+            limit = ceil(Fraction(cue.frames, cue.rate)) + 1 if self.punch_window is not None else self.seconds.value()
             self.draft = PcmDraft(self.target.text(), rate=fmt.sampleRate(),
-                                  channels=fmt.channelCount(), seconds=self.seconds.value())
+                                  channels=fmt.channelCount(), seconds=limit)
             self.peak.setValue(0)
             input_requested = self.start_input(device, fmt, stamp=cue is not None)
             if cue is not None:
@@ -491,6 +534,7 @@ class AudioRecordDialog(QDialog):
                 self.cue_output.start()
                 self.capture_origin = cue.seconds - Fraction(playback_requested - input_requested, 1_000_000_000)
                 self.lock_to_samples.setChecked(True)
+                self.punch_only.setChecked(self.punch_window is not None)
             self.phase = "recording"
             if cue is not None and self.with_monitor.isChecked():
                 self.monitor_timer.start()
@@ -558,6 +602,8 @@ class AudioRecordDialog(QDialog):
     def fail_capture(self, error):
         self.phase = "idle"
         self.capture_origin = None
+        self.punch_window = None
+        self.punch_only.setChecked(False)
         self.release_input()
         draft, self.draft = self.draft, None
         if draft is not None:
