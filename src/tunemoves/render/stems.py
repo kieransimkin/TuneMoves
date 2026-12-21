@@ -20,6 +20,11 @@ MANIFEST = "mix-stems.json"
 MASTER = "master.wav"
 
 
+def stem_filename(number, kind, label):
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", label).strip("-")[:36].lower()
+    return f"{number:03}-{kind}-{slug or 'unnamed'}.wav"
+
+
 @dataclass(frozen=True)
 class StemExport:
     directory: Path
@@ -80,8 +85,7 @@ class _Capture:
             raise ValueError("Not enough free disk space for the requested mix stems and master.")
         for number, (kind, identity, label) in enumerate(routes, start=1):
             _cancel(self.cancelled)
-            slug = re.sub(r"[^a-zA-Z0-9]+", "-", label).strip("-")[:36].lower()
-            name = f"{number:03}-{kind}-{slug or 'unnamed'}.wav"
+            name = stem_filename(number, kind, label)
             stream = self.stack.enter_context((self.folder / name).open("xb"))
             stream.write(self.header)
             self.items[kind, identity] = _Stem(

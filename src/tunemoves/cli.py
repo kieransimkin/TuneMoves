@@ -171,6 +171,8 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--cache-dir", type=Path)
     check.add_argument("--fluidsynth", type=Path)
     check.add_argument("--vst-python", type=Path)
+    verify_stems = commands.add_parser("verify-stems", help="Check a full or section mix-stem handoff folder")
+    verify_stems.add_argument("directory", type=Path)
     stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
     stems.add_argument("project", type=Path)
     stems.add_argument("directory", type=Path, help="New folder in an existing directory")
@@ -681,6 +683,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             _output(result.to_dict())
             return 0 if result.ready else 2
+        elif args.command == "verify-stems":
+            from .render.stem_verify import verify_mix_stems
+
+            result = verify_mix_stems(args.directory)
+            _output(result.to_dict())
+            return 0 if result.within_one_lsb else 2
         elif args.command == "export-stems":
             from .integrations.vibeflow import run_render
             from .render.stems import export_mix_stems

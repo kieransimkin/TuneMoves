@@ -36,3 +36,31 @@ clip rates differ. The CLI retains linear unless given --resampler bandlimited.
 
 This is a post-mixer stereo handoff, not dry multitrack export, a project
 bundle or spatial/ADM interchange. No settings in the score are changed.
+
+
+## Verify a handoff folder
+
+Choose **Audio → Verify mix stem folder…** or run:
+
+```
+tunemoves verify-stems path/to/exported-folder
+```
+
+The check is read-only, runs in the background in the desktop, and does
+not need the score, instruments, network or a DAW. Select the unmodified
+TuneMoves export folder: it must contain its manifest, reference WAV and
+only the listed stem WAVs. A missing file, unexpected entry, linked file,
+wrong format or nonmatching SHA-256 causes verification to fail. A full
+mix starts at sample zero; a section reports its original half-open sample
+range. Each WAV must match the exact rate, stereo channels and length
+described by that manifest.
+
+The checker also sums the float stems at their original balance, including
+the master-rack delta when present, then clips and rounds to PCM16 the
+same way as the reference export. It reports the largest difference in
+PCM16 steps and the number of differing channel samples, independently of
+file integrity. Float precision may produce one-step differences. CLI
+returns 0 for verified files and reconstruction within one step; it
+returns 2 for a verification error or a larger measured difference. A
+bundle can match its hashes yet fail the reconstruction check. Matching
+hashes establish consistency with this manifest, not who created it.

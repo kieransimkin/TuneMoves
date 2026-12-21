@@ -180,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
             self.hires_action = self.menu_action(render, "Export high-resolution WAV...", "", self.export_hires)
             self.section_export_action = self.menu_action(render, "Export &section WAV...", "", self.export_section)
             self.stems_action = self.menu_action(render, "Export mix s&tems...", "", self.export_stems)
+            self.verify_stems_action = self.menu_action(render, "Verify mix stem folder...", "", self.verify_stems)
             self.cancel_action = self.menu_action(render, "&Cancel audio job", "", self.cancel_render)
             self.cancel_action.setEnabled(False)
             render.addSeparator()
@@ -838,6 +839,22 @@ def main(argv: list[str] | None = None) -> int:
                     path = path.with_name(path.name + ".wav")
                 self.start_render(path, overwrite=False, audition=False, announce=True, section_id=item.id)
 
+        def verify_stems(self):
+            from tunemoves.render.stem_verify import verify_mix_stems
+
+            if self.job is not None:
+                return
+            name = QFileDialog.getExistingDirectory(self, "Choose an exported TuneMoves mix stem folder")
+            if not name:
+                return
+            self.cancelled.clear()
+            self.job_identity = self.active_identity()
+            self.job_kind = "verify-stems"
+            self.job = self.pool.submit(verify_mix_stems, Path(name), cancelled=self.cancelled.is_set)
+            self.update_job_actions()
+            self.status("Verifying mix stems and reference PCM. No files will be changed.")
+            self.timer.start()
+
         def export_stems(self):
             from tunemoves.core.sections import sections
             from tunemoves.integrations.vibeflow import run_render
@@ -948,7 +965,8 @@ def main(argv: list[str] | None = None) -> int:
             busy = self.job is not None
             for action in (self.render_action, self.export_action, self.spatial_preview_action,
                            self.spatial_export_action, self.generate_action, self.freeze_action,
-                           self.transcribe_action, self.section_export_action, self.stems_action, self.pack_action,
+                           self.transcribe_action, self.section_export_action, self.stems_action,
+                           self.verify_stems_action, self.pack_action,
                            self.restore_action, self.render_check_action, self.hires_action, self.import_audio_action,
                            self.beat_grid_action, self.beat_analysis_action, self.loudness_action):
                 action.setEnabled(not busy)
@@ -1376,6 +1394,17 @@ def main(argv: list[str] | None = None) -> int:
                     return
                 self.status("Render readiness check finished.")
                 self.show_render_check(result)
+                return
+            if kind == "verify-stems":
+                span = f"section {result.section['name']!r}" if result.section else "full mix"
+                end = result.start_sample + result.frames
+                suffix = (f"Sum matched within 1 PCM16 step (maximum {result.max_pcm_error_lsb})."
+                          if result.within_one_lsb
+                          else f"Stem sum differs by up to {result.max_pcm_error_lsb} PCM16 steps.")
+                delta = " Includes master rack delta." if result.master_delta else ""
+                self.status(f"Verified file integrity: {result.stem_count} stems, {span}, "
+                            f"{result.sample_rate:,} Hz, samples [{result.start_sample:,}, {end:,}).{delta} {suffix}",
+                            ok=result.within_one_lsb)
                 return
             if kind == "mix-stems":
                 warning = f" Reference clipped {result.clipped_samples:,} samples." if result.clipped_samples else ""

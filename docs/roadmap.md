@@ -65,7 +65,8 @@ so the reference stays reconstructable at its original balance.
 [Auxiliary sends](mixer-sends.md) add pre/post taps with automatable levels
 and shared stereo return racks. [Mix stem export](mix-stems.md) prints
 direct tracks and shared bus/return contributions from the same render clock
-as the reference master, for an offline DAW handoff.
+as the reference master, for an offline DAW handoff. Full and section stem
+folders can be checked for manifest integrity and measured PCM reconstruction.
 
 ## Portable project bundles
 
