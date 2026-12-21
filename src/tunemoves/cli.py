@@ -171,8 +171,11 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--cache-dir", type=Path)
     check.add_argument("--fluidsynth", type=Path)
     check.add_argument("--vst-python", type=Path)
-    verify_stems = commands.add_parser("verify-stems", help="Check a full or section mix-stem handoff folder")
-    verify_stems.add_argument("directory", type=Path)
+    verify_stems = commands.add_parser("verify-stems", help="Check a full or section mix-stem folder or ZIP")
+    verify_stems.add_argument("source", type=Path)
+    pack_stems = commands.add_parser("pack-stems", help="Package a verified mix-stem folder as an ordinary ZIP")
+    pack_stems.add_argument("directory", type=Path)
+    pack_stems.add_argument("destination", type=Path, help="New .zip outside the source export folder")
     stems = commands.add_parser("export-stems", help="Print aligned direct tracks and buses with a reference master")
     stems.add_argument("project", type=Path)
     stems.add_argument("directory", type=Path, help="New folder in an existing directory")
@@ -684,11 +687,20 @@ def main(argv: list[str] | None = None) -> int:
             _output(result.to_dict())
             return 0 if result.ready else 2
         elif args.command == "verify-stems":
+            from .render.stem_archive import verify_stem_archive
             from .render.stem_verify import verify_mix_stems
 
-            result = verify_mix_stems(args.directory)
+            if args.source.suffix.lower() == ".zip" and not args.source.is_dir():
+                archive = verify_stem_archive(args.source)
+                _output(archive.to_dict())
+                return 0 if archive.verification.within_one_lsb else 2
+            result = verify_mix_stems(args.source)
             _output(result.to_dict())
             return 0 if result.within_one_lsb else 2
+        elif args.command == "pack-stems":
+            from .render.stem_archive import pack_stem_archive
+
+            _output(pack_stem_archive(args.directory, args.destination).to_dict())
         elif args.command == "export-stems":
             from .integrations.vibeflow import run_render
             from .render.stems import export_mix_stems

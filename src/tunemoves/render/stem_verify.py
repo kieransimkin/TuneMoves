@@ -36,6 +36,8 @@ class StemVerification:
     clipped_samples: int
     differing_pcm_samples: int
     max_pcm_error_lsb: int
+    manifest_sha256: str
+    members: tuple[str, ...]
 
     @property
     def within_one_lsb(self):
@@ -107,8 +109,10 @@ def _parse(stream, size):
     if size > MAX_PROJECT_BYTES:
         raise ValueError("The stem manifest exceeds the allowed size.")
     try:
-        data = json.loads(stream.read(MAX_PROJECT_BYTES + 1), object_pairs_hook=_unique, parse_constant=_invalid,
-                          parse_float=_float)
+        raw = stream.read(MAX_PROJECT_BYTES + 1)
+        if len(raw) != size:
+            raise ValueError("The export manifest changed length while reading.")
+        data = json.loads(raw, object_pairs_hook=_unique, parse_constant=_invalid, parse_float=_float)
     except RecursionError as exc:
         raise ValueError("The stem manifest is nested too deeply.") from exc
     if (not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1
@@ -162,7 +166,7 @@ def _parse(stream, size):
         _sha(record)
     if delta != ("master_delta" in data):
         raise ValueError("The master-delta declaration disagrees with the routes.")
-    return data, rate, frames, start, section, delta
+    return data, rate, frames, start, section, delta, sha256(raw).hexdigest()
 
 
 def _listing(folder, expected):
@@ -208,18 +212,28 @@ def verify_mix_stems(directory, *, cancelled=None):
         raise ValueError("Choose an ordinary mix-stem export folder.")
     info = folder.lstat()
     folder_id = info.st_dev, info.st_ino
+    def listed(expected):
+        _listing(folder, expected)
+        final = folder.lstat()
+        if not ordinary_directory(folder) or (final.st_dev, final.st_ino) != folder_id:
+            raise ValueError("The export folder changed during verification.")
+
+    return _verify_streams(folder, lambda name: _member(folder, folder_id, name), listed, cancelled)
+
+
+def _verify_streams(source, member, listed, cancelled):
     _cancel(cancelled)
-    with _member(folder, folder_id, MANIFEST) as (stream, size):
-        data, rate, frames, start, section, delta = _parse(stream, size)
+    with member(MANIFEST) as (stream, size):
+        data, rate, frames, start, section, delta, manifest_hash = _parse(stream, size)
         records = [data["master"], *data["stems"]]
         expected = {MANIFEST, *(r["file"] for r in records)}
-        _listing(folder, expected)
+        listed(expected)
         differing = max_error = 0
         with ExitStack() as stack:
             waves = []
             for index, record in enumerate(records):
                 _cancel(cancelled)
-                stream, size = stack.enter_context(_member(folder, folder_id, record["file"]))
+                stream, size = stack.enter_context(member(record["file"]))
                 waves.append(_Wav(stream, size, record, "float32" if index else "pcm16", rate, frames))
             master, *stems = waves
             for offset in range(0, frames, BLOCK_FRAMES):
@@ -240,9 +254,7 @@ def verify_mix_stems(directory, *, cancelled=None):
                     max_error = max(max_error, error)
             for wav in waves:
                 wav.finish()
-        _listing(folder, expected)
-        final = folder.lstat()
-        if not ordinary_directory(folder) or (final.st_dev, final.st_ino) != folder_id:
-            raise ValueError("The export folder changed during verification.")
-    return StemVerification(str(folder), data["project_id"], data["project_revision"], rate, frames, start,
-                            section, len(data["stems"]), delta, data["master"]["clipped_samples"], differing, max_error)
+        listed(expected)
+    return StemVerification(str(source), data["project_id"], data["project_revision"], rate, frames, start,
+                            section, len(data["stems"]), delta, data["master"]["clipped_samples"], differing,
+                            max_error, manifest_hash, tuple(sorted(expected)))

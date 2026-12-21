@@ -64,3 +64,23 @@ returns 0 for verified files and reconstruction within one step; it
 returns 2 for a verification error or a larger measured difference. A
 bundle can match its hashes yet fail the reconstruction check. Matching
 hashes establish consistency with this manifest, not who created it.
+
+
+## Pack a portable stem handoff
+
+Use **Audio → Pack mix stem ZIP…**, or
+`tunemoves pack-stems exported-folder /path/to/review.zip`. Choose a new
+ZIP filename outside the source folder. TuneMoves checks the original
+folder, copies the exact manifest, reference and listed stems into a
+standard uncompressed ZIP, then checks that staged ZIP before publishing
+it. It only packs when the reconstructed PCM16 mix is within one step of
+the reference. Cancel or a failed check does not leave a partial output.
+No source files are changed, and no package is uploaded.
+
+Use **Audio → Verify mix stem ZIP…** or `tunemoves verify-stems review.zip`
+to check the archive directly without extracting it. The members are flat
+plain files: standard ZIP tools can extract them for DAW import. The export
+supports ZIP64 and a 64 GiB payload limit; TuneMoves verification expects
+the original uncompressed package, without added names, directories,
+links or encryption. Results identify the exact manifest digest and measured
+reconstruction difference; they do not establish authorship or authenticity.

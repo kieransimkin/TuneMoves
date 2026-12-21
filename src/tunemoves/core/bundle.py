@@ -277,7 +277,7 @@ def _references(project, target, verify_in=None, *, cancelled=None):
     return names, tuple(external)
 
 
-def _preflight_zip(stream):
+def _preflight_zip(stream, *, max_entries=MAX_ENTRIES):
     """Bound the central directory before ZipFile constructs its member list."""
     stream.seek(0, 2)
     size = stream.tell()
@@ -303,7 +303,7 @@ def _preflight_zip(stream):
             if signature != b"PK\x06\x06" or extra != 44 or disk or directory_disk or own != count:
                 raise ValueError("Invalid TuneMoves ZIP64 directory.")
             directory_end = zip64_at
-    if not 2 <= count <= MAX_ENTRIES or central_size > 4 * 1024**2 or offset + central_size != directory_end:
+    if not 2 <= count <= max_entries or central_size > 4 * 1024**2 or offset + central_size != directory_end:
         raise ValueError("Invalid or excessive project bundle directory.")
 
 
