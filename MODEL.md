@@ -66,6 +66,9 @@ Snapshot: 19 December 2026. Development source version: 0.2.0a1.
 - Audio edits: the desktop and CLI split clips at authored ticks, and link
   same-track overlaps with linear or equal-power crossfades. The offline
   mixer evaluates each transition at the current output sample rate.
+- Offline mix automation: track and bus gain/balance, send gain and master
+  gain curves. The desktop table places points by tick or named section start.
+  One project clock drives stereo playback, sections and stem contributions.
 - Stereo mixer dynamics: linked peak compressor and sample-peak limiter on
   track, bus and master racks during offline rendering. Section renders
   preserve envelope history; receipts report reduction per stage. When master

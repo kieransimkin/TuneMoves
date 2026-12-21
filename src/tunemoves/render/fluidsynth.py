@@ -68,7 +68,12 @@ class FluidSynthRenderer:
     def render(self, request: RenderRequest) -> RenderResult:
         from tunemoves.core.freeze import FROZEN
 
-        from tunemoves.core.mix_routing import StereoStrip
+        from tunemoves.core.mix_routing import StereoStrip, master_gain_points, mix_buses
+
+        if (master_gain_points(request.project)
+                or any(StereoStrip.from_track(track).balance_keyframes for track in request.project.tracks)
+                or any(bus.balance or bus.balance_keyframes for bus in mix_buses(request.project).values())):
+            raise ValueError("Mix automation requires assigned-track stereo rendering.")
 
         if any(item.enabled for track in request.project.tracks for item in StereoStrip.from_track(track).inserts):
             raise ValueError("Enabled inserts require assigned-track stereo rendering.")

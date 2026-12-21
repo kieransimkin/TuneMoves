@@ -438,6 +438,10 @@ def _execute(project: Project, command: dict) -> None:
         from .mix_routing import apply_bus
 
         apply_bus(project, command)
+    elif kind == "set_mix_automation":
+        from .mix_routing import apply_automation
+
+        apply_automation(project, command)
     elif kind == "set_master_inserts":
         from .inserts import MASTER_INSERTS, insert_chain
 
@@ -456,6 +460,8 @@ def _execute(project: Project, command: dict) -> None:
         if isinstance(settings, dict):
             existing = StereoStrip.from_track(track)
             settings = dict(settings)
+            if existing.balance_keyframes and "balance_keyframes" not in settings:
+                settings["balance_keyframes"] = existing.to_dict()["balance_keyframes"]
             for field in ("inserts", "sends"):
                 items = getattr(existing, field)
                 if items and field not in settings:

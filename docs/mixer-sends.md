@@ -11,7 +11,8 @@
    the stereo WAV.
 
 Both taps are after the track's inserts. **Pre** bypasses the main track's
-fader and balance; **Post** follows both, including track gain automation.
+fader and balance; **Post** follows both, including their automation curves.
+See [Mix automation](mix-automation.md) for editing all send and bus curves.
 You can also automate each send's level with tick-anchored dB offsets.
 Mute and solo act on the track before either tap. Muting a bus silences only
 that bus; a muted main bus does not cut a track's send to a different,

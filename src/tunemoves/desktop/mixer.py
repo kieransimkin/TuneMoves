@@ -115,7 +115,7 @@ class StereoMixerDialog(QDialog):
         self.name.setEnabled(kind == "bus")
         self.output.setEnabled(kind == "track")
         self.solo.setEnabled(kind == "track")
-        self.balance.setEnabled(kind == "track")
+        self.balance.setEnabled(kind in ("track", "bus"))
         self.name.clear()
         self.gain.setValue(0)
         self.balance.setValue(0)
@@ -141,6 +141,8 @@ class StereoMixerDialog(QDialog):
             self.name.setText(bus.name)
             self.initial_gain = bus.gain_db
             self.gain.setValue(bus.gain_db)
+            self.initial_balance = bus.balance
+            self.balance.setValue(bus.balance)
             self.mute.setChecked(bus.mute)
             points = bus.keyframes
         self.automation.setPlainText("\n".join(f"{point.tick} {point.gain_db!r}" for point in points))
@@ -191,4 +193,4 @@ class StereoMixerDialog(QDialog):
                                    "keyframes": points}})
         else:
             self.submit({"type": "set_mix_bus", "bus_id": identifier,
-                         "changes": {**values, "name": self.name.text(), "keyframes": points}})
+                         "changes": {**values, "name": self.name.text(), "balance": balance, "keyframes": points}})

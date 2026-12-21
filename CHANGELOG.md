@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - offline mix automation
+
+- Author track and bus gain and balance, send gain, and master gain curves
+  in one desktop editor. Keep the same project clock for stereo previews,
+  stems and section delivery.
+
 ## Unreleased - native VST3 first-note reliability
 
 - Warm up the offline instrument worker before sending score MIDI. Discard

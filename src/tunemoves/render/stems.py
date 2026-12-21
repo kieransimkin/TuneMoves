@@ -140,6 +140,8 @@ def export_mix_stems(project, directory, *, sample_rate=48_000, tail_seconds=2.0
             "start_sample": result.section_range["start_sample"] if result.section_range else 0,
             "section": result.section_range, "stem_encoding": "ieee_float32", "resampling": result.resampling,
             "master_gain_db": master_gain_db,
+            **({"master_gain_keyframes": result.stereo_routing["master_gain_keyframes"]}
+               if result.stereo_routing and "master_gain_keyframes" in result.stereo_routing else {}),
             "stem_tap": ("track and bus contributions after master input trim, before the master rack"
                          if delta else "master input after master gain, before PCM clipping"),
             **({"master_delta": "Add to the pre-rack stems at original balance to reconstruct this master before clipping. "

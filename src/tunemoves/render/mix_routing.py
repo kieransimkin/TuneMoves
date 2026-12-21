@@ -6,17 +6,20 @@ from contextlib import ExitStack
 import sys
 import wave
 
+from tunemoves.core.mix_routing import master_gain_points
+
 from .arrangement import AudioMixer
 from .fluidsynth import RenderError
 from .inserts import InsertChain
 from .stereo_wav import StereoWriter
 
 
-class GainCurve:
-    def __init__(self, points, clock, rate, gain_db=0):
-        samples = {0: 10 ** (gain_db / 20)}
+class SampleCurve:
+    def __init__(self, points, clock, rate, initial, value):
+        samples = {0: initial}
         for point in points:
-            samples[clock.to_samples(point.tick, rate)] = 10 ** ((gain_db + point.gain_db) / 20)
+            # A later tick wins when two ticks round to one output sample.
+            samples[clock.to_samples(point.tick, rate)] = value(point)
         self.times = tuple(samples)
         self.values = tuple(samples.values())
 
@@ -37,8 +40,27 @@ class GainCurve:
             i += 1
 
 
-def _add(total, data, envelope, left=1.0, right=1.0, *, stem=None):
+class GainCurve(SampleCurve):
+    def __init__(self, points, clock, rate, gain_db=0):
+        super().__init__(points, clock, rate, 10 ** (gain_db / 20),
+                         lambda point: 10 ** ((gain_db + point.gain_db) / 20))
+
+
+def _balance(value):
+    return 1 - max(0, value), 1 + min(0, value)
+
+
+def _balance_curve(strip, clock, rate):
+    if strip.balance_keyframes:
+        return SampleCurve(strip.balance_keyframes, clock, rate, strip.balance, lambda p: p.balance)
+    return None
+
+
+def _add(total, data, envelope, balance=0, *, automated=None, stem=None):
+    left, right = _balance(balance)
     for i, gain in enumerate(envelope):
+        if automated is not None:
+            left, right = _balance(next(automated))
         j = i * 2
         a, b = data[j] * (gain * left), data[j + 1] * (gain * right)
         total[j] += a
@@ -74,12 +96,16 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                            else clip_items[track_id][0].gain_db)
         for track_id in source_tracks
     }
+    track_balance = {tid: _balance_curve(strips[tid], clock, rate) for tid in source_tracks}
+    bus_balance = {bid: _balance_curve(buses[bid], clock, rate) for bid in bus_ids}
     track_fx = {tid: InsertChain(strips[tid].inserts, rate) for tid in source_tracks}
     bus_fx = {bid: InsertChain(buses[bid].inserts, rate) for bid in bus_curves}
     master_fx = InsertChain(master_chain, rate)
     master_enabled = any(item.enabled for item in master_chain)
     needs_preroll = any(chain.stateful for chain in (*track_fx.values(), *bus_fx.values(), master_fx))
     scale = 10 ** (master_gain_db / 20)
+    master_points = master_gain_points(project)
+    master_curve = GainCurve(master_points, clock, rate, master_gain_db) if master_points else None
     with ExitStack() as stack:
         audio = AudioMixer(placements, rate, stack, 0, cancel, resampler=resampler)
         readers = {tid: stack.enter_context(wave.open(str(r.path), "rb"))
@@ -96,6 +122,15 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
             count = min(8192, end - start)
             offset = 2 * max(0, first - start)
             capture = stems is not None and offset < 2 * count
+            master_levels = tuple(master_curve.block(start, count)) if master_curve else None
+
+            def write_stem(kind, key, signal):
+                if master_levels is None:
+                    stems.write(kind, key, signal[offset:], gain=scale)
+                else:
+                    stems.write(kind, key, (signal[i] * master_levels[i // 2]
+                                            for i in range(offset, len(signal))))
+
             master = array("d", [0]) * (2 * count)
             group = {bid: array("d", [0]) * (2 * count) for bid in bus_curves}
             for tid in source_tracks:
@@ -115,33 +150,42 @@ def mix_stereo(project, receipts, placements, strips, buses, destination, rate, 
                         data = array("d", data)
                     chain.apply(data)
                 strip = strips[tid]
-                balance = strip.balance
-                left, right = 1 - max(0, balance), 1 + min(0, balance)
+                balance = track_balance[tid]
                 target = master if strip.bus_id is None else group.get(strip.bus_id)
                 if target is not None:
                     stem = array("d", [0]) * (2 * count) if capture and strip.bus_id is None else None
-                    _add(target, data, strip_curves[tid].block(start, count), left, right, stem=stem)
+                    _add(target, data, strip_curves[tid].block(start, count), strip.balance,
+                         automated=balance.block(start, count) if balance else None, stem=stem)
                     if stem is not None:
-                        stems.write("track", tid, stem[offset:], gain=scale)
+                        write_stem("track", tid, stem)
                 post = None
                 for send, curve in active_sends[tid]:
                     if send.tap == "post" and post is None:
                         post = array("d", [0.0]) * (2 * count)
-                        _add(post, data, strip_curves[tid].block(start, count), left, right)
+                        _add(post, data, strip_curves[tid].block(start, count), strip.balance,
+                             automated=balance.block(start, count) if balance else None)
                     signal = post if send.tap == "post" else data
                     _add(group[send.bus_id], signal, curve.block(start, count))
             for bid, data in group.items():
                 bus_fx[bid].apply(data)
                 stem = array("d", [0]) * (2 * count) if capture else None
-                _add(master, data, bus_curves[bid].block(start, count), stem=stem)
+                balance = bus_balance[bid]
+                _add(master, data, bus_curves[bid].block(start, count), buses[bid].balance,
+                     automated=balance.block(start, count) if balance else None, stem=stem)
                 if stem is not None:
-                    stems.write("bus", bid, stem[offset:], gain=scale)
+                    write_stem("bus", bid, stem)
             # The export trim feeds the rack so a final limiter is not undone
             # by a later gain stage. The stems remain pre-rack contributions.
             output_gain = scale
+            if master_levels is not None:
+                for index, level in enumerate(master_levels):
+                    master[2 * index] *= level
+                    master[2 * index + 1] *= level
+                output_gain = 1.0
             if master_enabled:
-                for index in range(len(master)):
-                    master[index] *= scale
+                if master_levels is None:
+                    for index in range(len(master)):
+                        master[index] *= scale
                 before = master[offset:] if capture else None
                 master_fx.apply(master)
                 if before is not None:

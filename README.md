@@ -177,7 +177,8 @@ to move the score, clip media and frozen prints together.
 [Measure WAV loudness and estimated true peak](docs/wav-loudness.md) before delivery.
 [Export 24-bit PCM or 32-bit float stereo WAVs](docs/high-resolution-wav.md) with
 [band-limited conversion](docs/audio-resampling.md) when source rates differ.
-[Export sample-aligned mix stems and a reference master](docs/mix-stems.md).
+[Automate track/bus gain and balance, send levels and master gain](docs/mix-automation.md)
+before exporting [sample-aligned mix stems and a reference master](docs/mix-stems.md).
 [Recover recent unsaved edits](docs/recovery.md) after an unexpected desktop exit.
 [Name arrangement sections](docs/sections.md), loop them against a current
 project render, or export an exact stereo WAV range.

@@ -182,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             self.cancel_action.setEnabled(False)
             render.addSeparator()
             self.menu_action(render, "&Stereo mixer…", "", self.open_stereo_mixer)
+            self.menu_action(render, "Mix &automation…", "", self.open_mix_automation)
             self.menu_action(render, "Track / bus &inserts...", "", self.edit_inserts)
             self.menu_action(render, "Master &inserts...", "", self.edit_master_inserts)
             self.menu_action(render, "Track &sends...", "", self.edit_sends)
@@ -614,6 +615,18 @@ def main(argv: list[str] | None = None) -> int:
                 return self.edit(command, revision)
 
             StereoMixerDialog(self, lambda: self.controller.project, apply).exec()
+
+        def open_mix_automation(self):
+            from tunemoves.desktop.mix_automation import MixAutomationDialog
+
+            generation = self.controller.generation
+
+            def apply(command, revision):
+                if generation != self.controller.generation:
+                    raise ValueError("The project changed. Close and reopen the automation editor.")
+                return self.edit(command, revision)
+
+            MixAutomationDialog(self, lambda: self.controller.project, apply).exec()
 
         def edit_sends(self):
             from tunemoves.core.mix_routing import StereoStrip, mix_buses

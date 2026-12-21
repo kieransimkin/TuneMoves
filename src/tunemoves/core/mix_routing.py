@@ -1,7 +1,7 @@
 """Validated stereo mix routing, stored in backward-compatible project metadata."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from uuid import uuid4
 
 from .inserts import Insert, insert_chain, master_inserts, validate_insert_budget
@@ -11,6 +11,7 @@ from .timing import require_int
 
 BUSES = "mix_buses"
 STRIP = "stereo_strip"
+MASTER_GAIN = "master_gain_keyframes"
 MAX_BUSES = 32
 MAX_POINTS = 4096
 MAX_SENDS = 8
@@ -51,6 +52,29 @@ def _points(items):
     if any(a.tick >= b.tick for a, b in zip(result, result[1:])):
         raise ValueError("Gain points must have strictly increasing ticks.")
     return tuple(result)
+
+
+@dataclass(frozen=True)
+class BalancePoint:
+    tick: int
+    balance: float
+
+
+def _balance_points(items):
+    if not isinstance(items, list) or len(items) > MAX_POINTS:
+        raise ValueError(f"Use at most {MAX_POINTS} balance points.")
+    points = []
+    for item in items:
+        _keys(item, {"tick", "balance"}, {"tick", "balance"})
+        points.append(BalancePoint(require_int(item["tick"], "balance tick", 0, 2**53 - 1),
+                                   number(item["balance"], "stereo balance", -1, 1)))
+    if any(a.tick >= b.tick for a, b in zip(points, points[1:])):
+        raise ValueError("Balance points must have strictly increasing ticks.")
+    return tuple(points)
+
+
+def master_gain_points(project):
+    return _points(project.metadata.get(MASTER_GAIN, []))
 
 
 @dataclass(frozen=True)
@@ -96,16 +120,17 @@ class StereoStrip:
     keyframes: tuple[GainPoint, ...] = ()
     inserts: tuple[Insert, ...] = ()
     sends: tuple[AuxSend, ...] = ()
+    balance_keyframes: tuple[BalancePoint, ...] = ()
 
     @classmethod
     def from_dict(cls, data):
-        _keys(data, {"bus_id", "balance", "keyframes", "inserts", "sends"})
+        _keys(data, {"bus_id", "balance", "keyframes", "inserts", "sends", "balance_keyframes"})
         bus = data.get("bus_id")
         if bus is not None:
             _validate_id(bus, "output bus ID")
         return cls(bus, number(data.get("balance", 0), "stereo balance", -1, 1),
                    _points(data.get("keyframes", [])), insert_chain(data.get("inserts", [])),
-                   _sends(data.get("sends", []), bus))
+                   _sends(data.get("sends", []), bus), _balance_points(data.get("balance_keyframes", [])))
 
     @classmethod
     def from_track(cls, track):
@@ -115,11 +140,13 @@ class StereoStrip:
         return {"bus_id": self.bus_id, "balance": self.balance,
                 "keyframes": [asdict(p) for p in self.keyframes],
                 **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {}),
-                **({"sends": [item.to_dict() for item in self.sends]} if self.sends else {})}
+                **({"sends": [item.to_dict() for item in self.sends]} if self.sends else {}),
+                **({"balance_keyframes": [asdict(p) for p in self.balance_keyframes]}
+                   if self.balance_keyframes else {})}
 
     @property
     def active(self):
-        return (self.bus_id is not None or self.balance != 0 or bool(self.keyframes)
+        return (self.bus_id is not None or self.balance != 0 or bool(self.keyframes or self.balance_keyframes)
                 or any(item.enabled for item in self.inserts) or any(item.enabled for item in self.sends))
 
 
@@ -131,20 +158,28 @@ class MixBus:
     mute: bool = False
     keyframes: tuple[GainPoint, ...] = ()
     inserts: tuple[Insert, ...] = ()
+    balance: float = 0
+    balance_keyframes: tuple[BalancePoint, ...] = ()
 
     @classmethod
     def from_dict(cls, data):
-        _keys(data, {"id", "name", "gain_db", "mute", "keyframes", "inserts"}, {"id", "name"})
+        _keys(data, {"id", "name", "gain_db", "mute", "keyframes", "inserts",
+                     "balance", "balance_keyframes"}, {"id", "name"})
         _validate_id(data["id"], "mix bus ID")
         return cls(data["id"], _name(data["name"]),
                    number(data.get("gain_db", 0), "bus gain dB", -96, 12),
                    _bool(data.get("mute", False)), _points(data.get("keyframes", [])),
-                   insert_chain(data.get("inserts", [])))
+                   insert_chain(data.get("inserts", [])),
+                   number(data.get("balance", 0), "stereo balance", -1, 1),
+                   _balance_points(data.get("balance_keyframes", [])))
 
     def to_dict(self):
         return {"id": self.id, "name": self.name, "gain_db": self.gain_db,
                 "mute": self.mute, "keyframes": [asdict(p) for p in self.keyframes],
-                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {})}
+                **({"inserts": [item.to_dict() for item in self.inserts]} if self.inserts else {}),
+                **({"balance": self.balance} if self.balance else {}),
+                **({"balance_keyframes": [asdict(p) for p in self.balance_keyframes]}
+                   if self.balance_keyframes else {})}
 
 
 def mix_buses(project):
@@ -161,6 +196,7 @@ def mix_buses(project):
 
 
 def validate_routing(project):
+    master_gain_points(project)
     buses = mix_buses(project)
     chains = [master_inserts(project), *(bus.inserts for bus in buses.values())]
     send_count = 0
@@ -175,6 +211,54 @@ def validate_routing(project):
     if send_count > MAX_PROJECT_SENDS:
         raise ValueError("Use at most 256 auxiliary sends in a project.")
     validate_insert_budget(chains)
+
+
+def apply_automation(project, command):
+    scope, parameter = command.get("target"), command.get("parameter")
+    fields = {"track": {"track_id"}, "bus": {"bus_id"}, "send": {"track_id", "bus_id"}, "master": set()}
+    if not isinstance(scope, str) or scope not in fields:
+        raise ValueError("Choose a track, bus, send or master automation target.")
+    required = {"type", "target", "parameter", "points"} | fields[scope]
+    _keys(command, required, required)
+    if parameter not in ("gain", "balance") or (scope in ("send", "master") and parameter != "gain"):
+        raise ValueError("This target does not support that automation parameter.")
+    for field in fields[scope]:
+        _validate_id(command[field], field)
+    raw = command["points"]
+    if not isinstance(raw, list) or len(raw) > MAX_POINTS:
+        raise ValueError(f"Use at most {MAX_POINTS} automation points.")
+    data = []
+    key = "gain_db" if parameter == "gain" else "balance"
+    for item in raw:
+        _keys(item, {"tick", "value"}, {"tick", "value"})
+        data.append({"tick": item["tick"], key: item["value"]})
+    points = _points(data) if parameter == "gain" else _balance_points(data)
+    field = "keyframes" if parameter == "gain" else "balance_keyframes"
+    if scope == "master":
+        if points:
+            project.metadata[MASTER_GAIN] = [asdict(point) for point in points]
+        else:
+            project.metadata.pop(MASTER_GAIN, None)
+    elif scope == "bus":
+        apply_bus(project, {"type": "set_mix_bus", "bus_id": command["bus_id"],
+                            "changes": {field: [asdict(point) for point in points]}})
+    else:
+        track = next((item for item in project.tracks if item.id == command["track_id"]), None)
+        if track is None:
+            raise ValueError("Unknown automation track.")
+        strip = StereoStrip.from_track(track)
+        if scope == "send":
+            if not any(send.bus_id == command["bus_id"] for send in strip.sends):
+                raise ValueError("This track has no send to the selected bus.")
+            strip = replace(strip, sends=tuple(
+                replace(send, keyframes=points) if send.bus_id == command["bus_id"] else send
+                for send in strip.sends))
+        else:
+            strip = replace(strip, **{field: points})
+        if strip.active or strip.inserts or strip.sends:
+            track.metadata[STRIP] = strip.to_dict()
+        else:
+            track.metadata.pop(STRIP, None)
 
 
 def apply_bus(project, command):
@@ -203,7 +287,7 @@ def apply_bus(project, command):
             del buses[bus_id]
         else:
             changes = command["changes"]
-            _keys(changes, {"name", "gain_db", "mute", "keyframes", "inserts"})
+            _keys(changes, {"name", "gain_db", "mute", "keyframes", "inserts", "balance", "balance_keyframes"})
             if not changes:
                 raise ValueError("Supply at least one bus change.")
             buses[bus_id] = MixBus.from_dict({**buses[bus_id].to_dict(), **changes})

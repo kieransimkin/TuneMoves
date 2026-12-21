@@ -53,7 +53,8 @@ export exact stereo WAV ranges without resetting the mix clock.
 [Band-limited offline resampling](audio-resampling.md) supports clips captured
 at another rate. Realtime automation and native-device gates remain open. [Instrument freeze/thaw](track-freeze.md) keeps a verified pre-fader
 print so an offline export can recover from a missing instrument. The offline stereo mixer now has one-level
-group buses, track balance and tick-anchored track/bus gain automation;
+group buses and [mix automation](mix-automation.md) for track and bus gain/balance,
+aux send gain and pre-rack master gain;
 this does not close the live/device or spatial routing gates.
 [Native stereo inserts](mixer-inserts.md) add ordered track and group-bus
 processing without baking effects into instrument freezes. Linked compression

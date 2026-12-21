@@ -1,5 +1,14 @@
 # Dated decisions
 
+## 2026-12-21 - Offline mix automation
+
+- Edit one typed curve per command so changes never overwrite racks, routes,
+  unrelated curves or a send's pre/post tap. Store points in musical ticks.
+- Convert once to the render sample clock. Interpolate amplitude for gain
+  and signed balance for channel attenuation. Later ticks win a sample tie.
+- Apply master fader automation before its rack and stamp it into every
+  contribution stem. Keep the signed rack difference separate for reconstruction.
+
 ## 2026-12-21 - WAV delivery measurements
 
 - Measure local WAV input using FFmpeg's loudness filter and discard its output.

@@ -484,6 +484,9 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     window, section_range = _section_window(project, section_id, sample_rate)
     from tunemoves.core.inserts import master_inserts, validate_insert_rate
 
+    from tunemoves.core.mix_routing import master_gain_points
+
+    master_points = master_gain_points(project)
     buses = mix_buses(project)
     strips = {track.id: StereoStrip.from_track(track) for track in project.tracks}
     master_chain = master_inserts(project)
@@ -491,10 +494,10 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
     master_active = any(item.enabled for item in master_chain)
     if master_active and spatial_format is not None:
         raise ValueError("Active master inserts require ordinary stereo WAV. Bypass them before spatial output.")
-    routed = any(strip.active for strip in strips.values()) or master_active
+    routed = any(strip.active for strip in strips.values()) or master_active or bool(master_points)
     if routed and spatial_format is not None:
         raise ValueError("Stereo mixer routing, balance, gain automation and inserts require ordinary stereo WAV (including sends). "
-                         "Clear the stereo strips before using the spatial renderer.")
+                         "Clear the stereo routing and curves before using the spatial renderer.")
     selected, selected_audio, selected_frozen, skipped = [], [], [], []
     for track, mix, kind, skip in _track_scope(project, strips, buses):
         if skip is not None:
@@ -599,6 +602,11 @@ def render_project(project: Project, destination: str | Path, *, cache_dir: str 
                         {"buses": [bus.to_dict() for bus in buses.values()],
                          "strips": {tid: strip.to_dict() for tid, strip in strips.items() if strip.active},
                          "automation_interpolation": "linear amplitude in output samples",
+                         **({"balance_interpolation": "linear balance in output samples"}
+                            if any(strip.balance_keyframes for strip in strips.values())
+                            or any(bus.balance_keyframes for bus in buses.values()) else {}),
+                         **({"master_gain_keyframes": [{"tick": p.tick, "gain_db": p.gain_db}
+                                                       for p in master_points]} if master_points else {}),
                          **({"dynamics": dynamics} if dynamics else {}),
                          **({"master_inserts": [item.to_dict() for item in master_chain],
                              "master_insert_order": "master input trim, then inserts, then WAV encoding"}
