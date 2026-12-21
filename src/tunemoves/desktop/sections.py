@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QVBoxLayout,
 )
 
-from tunemoves.core.insert_bars import MAX_BARS, plan_insert_bars
+from tunemoves.core.insert_bars import MAX_BARS, plan_insert_bars, plan_remove_bars
 from tunemoves.core.meter import MeterMap
 from tunemoves.core.section_clear import plan_section_clear
 from tunemoves.core.sections import MAX_TICK, sections
@@ -57,13 +57,15 @@ class SectionDialog(QDialog):
         self.clear_media.clicked.connect(self.clear_contents)
         self.gap = QPushButton("Insert empty bars...")
         self.gap.clicked.connect(self.insert_gap)
+        self.remove_gap = QPushButton("Remove empty bars...")
+        self.remove_gap.clicked.connect(self.close_gap)
         close = QPushButton("Done")
         close.clicked.connect(self.accept)
         for button in (self.new, self.save, self.remove, close):
             buttons.addWidget(button)
         media = QHBoxLayout()
         outer.addLayout(media)
-        for button in (self.copy, self.move, self.clear_media, self.gap):
+        for button in (self.copy, self.move, self.clear_media, self.gap, self.remove_gap):
             media.addWidget(button)
         self.status = QLabel("Sections follow the score tempo. Adding a section does not move any notes or audio.")
         self.status.setWordWrap(True)
@@ -191,27 +193,37 @@ class SectionDialog(QDialog):
             self.status.setText("Section contents cleared. No source files were changed. Undo is available.")
 
     def insert_gap(self):
+        self.edit_gap(removing=False)
+
+    def close_gap(self):
+        self.edit_gap(removing=True)
+
+    def edit_gap(self, *, removing):
         project = self.current()
+        title = "Remove empty bars" if removing else "Insert empty bars"
         default = MeterMap(project.meter_changes, project.ticks_per_beat).position(self.start.value()).bar
-        bar, ok = QInputDialog.getInt(self, "Insert empty bars", "Before bar (first bar is 1):",
-                                     min(default, MAX_TICK), 1, MAX_TICK)
+        bar, ok = QInputDialog.getInt(
+            self, title, "First empty bar to remove:" if removing else "Before bar (first bar is 1):",
+            min(default, MAX_TICK), 1, MAX_TICK)
         if not ok:
             return
-        count, ok = QInputDialog.getInt(self, "Insert empty bars", "Number of bars:", 1, 1, MAX_BARS)
+        count, ok = QInputDialog.getInt(self, title, "Number of bars:", 1, 1, MAX_BARS)
         if not ok:
             return
         try:
-            plan = plan_insert_bars(project, bar, count)
+            plan = (plan_remove_bars if removing else plan_insert_bars)(project, bar, count)
         except ValueError as error:
             self.status.setText(str(error))
             return
         summary = plan.to_dict()
         review = QMessageBox(self)
-        review.setWindowTitle("Review inserted bars")
+        review.setWindowTitle(title)
         review.setTextFormat(Qt.TextFormat.PlainText)
-        review.setText(f"Insert {count} empty bar(s) before bar {bar}, at tick {plan.first}?")
+        review.setText(f"Remove {count} empty bar(s) from bar {bar}?" if removing
+                       else f"Insert {count} empty bar(s) before bar {bar}, at tick {plan.first}?")
+        motion = "moves earlier to close" if removing else "shifts to make room for"
         review.setInformativeText(
-            f"All later material shifts to make room for ticks [{plan.first}, {plan.last}). "
+            f"All later material {motion} ticks [{plan.first}, {plan.last}). "
             f"{summary['sections']} section marker(s) will move. Source media will not change."
         )
         review.setDetailedText("\n".join(
@@ -222,10 +234,12 @@ class SectionDialog(QDialog):
         review.setDefaultButton(QMessageBox.StandardButton.Cancel)
         if review.exec() != QMessageBox.StandardButton.Ok:
             return
-        command = {"type": "insert_bars", "before_bar": bar, "bars": count}
+        command = {"type": "remove_empty_bars" if removing else "insert_bars",
+                   "first_bar" if removing else "before_bar": bar, "bars": count}
         if self.apply(command, plan.revision):
             self.refresh(self.identity)
-            self.status.setText("Empty bars inserted. No source files changed. Undo is available.")
+            action = "removed" if removing else "inserted"
+            self.status.setText(f"Empty bars {action}. No source files changed. Undo is available.")
 
     def delete(self):
         if self.identity is not None and self.apply({"type": "remove_section", "section_id": self.identity},

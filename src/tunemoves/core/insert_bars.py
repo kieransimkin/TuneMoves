@@ -1,4 +1,4 @@
-"""Insert whole bars before existing content without splitting performances."""
+"""Ripple whole empty bars without splitting performances."""
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -25,10 +25,11 @@ class GapPlan:
     tempos: tuple
     sections: tuple
     tracks: tuple
+    removing: bool = False
 
     def to_dict(self):
         return {
-            "revision": self.revision, "before_bar": self.bar, "bars": self.bars,
+            "revision": self.revision, "first_bar" if self.removing else "before_bar": self.bar, "bars": self.bars,
             "start_tick": self.first, "end_tick": self.last, "duration_samples": self.samples,
             "sections": sum(original != new for original, new in self.sections),
             "tracks": [
@@ -38,7 +39,7 @@ class GapPlan:
         }
 
 
-def _midi_shifts(track, first, delta):
+def _midi_shifts(track, first, delta, stop):
     from .commands import _pairs
 
     matched, stays = set(), set()
@@ -62,6 +63,8 @@ def _midi_shifts(track, first, delta):
             continue
         if event.tick == 0 and kind in {"track_name", "instrument_name", "set_tempo", "time_signature"}:
             continue
+        if event.tick < stop:
+            raise ValueError(f"The selected bars contain MIDI events on {track.name!r}.")
         shifts[index] = require_int(event.tick + delta, "shifted MIDI tick", 0, MAX_TICK)
     return shifts, {
         (track.events[index].message.get("channel", 0), track.events[index].message.get("note", 0))
@@ -69,9 +72,11 @@ def _midi_shifts(track, first, delta):
     }
 
 
-def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_delta, rate):
+def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_delta, rate, stop):
     boundary = clock.seconds_fraction(first)
     sample = clock.to_samples(first, rate)
+    source_boundary = clock.seconds_fraction(stop)
+    target_boundary = new_clock.to_samples(first + max(0, delta), rate)
     moved = {}
     for clip in track_clips(track):
         asset = assets[clip.asset_id]
@@ -81,6 +86,8 @@ def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_
             if clip.end_seconds(clock, asset) > boundary or clip.end_sample(clock, asset, rate) > sample:
                 raise ValueError(f"An audio clip crosses the insertion on {track.name!r}.")
             continue
+        if start < source_boundary:
+            raise ValueError(f"The selected bars contain an audio clip on {track.name!r}.")
         if sample_delta.denominator != 1:
             raise ValueError("This gap does not align to the project's audio sample clock.")
         if clip.sample_anchor is None:
@@ -95,7 +102,7 @@ def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_
         require_int(new.start_tick, "shifted clip tick", 0, MAX_TICK)
         if (new.start_seconds(new_clock) != start + seconds
                 or new.start_sample_at(new_clock, rate) != starts + int(sample_delta)
-                or new.start_sample_at(new_clock, rate) < new_clock.to_samples(first + delta, rate)
+                or new.start_sample_at(new_clock, rate) < target_boundary
                 or new.end_seconds(new_clock, asset) > MAX_SECONDS):
             raise ValueError(f"The gap would misalign audio on {track.name!r}.")
         moved[clip.id] = new
@@ -106,11 +113,19 @@ def _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_
 
 
 def plan_insert_bars(project, before_bar, bars):
+    return _plan(project, before_bar, bars, removing=False)
+
+
+def plan_remove_bars(project, first_bar, bars):
+    return _plan(project, first_bar, bars, removing=True)
+
+
+def _plan(project, before_bar, bars, *, removing):
     """Read-only preflight. No source or playback operations are performed."""
     require_int(before_bar, "insert before bar", 1, MAX_TICK)
     require_int(bars, "number of bars", 1, MAX_BARS)
     if len(project.meter_changes) != 1:
-        raise ValueError("Insert empty bars currently requires a single time signature.")
+        raise ValueError("Whole-bar ripple currently requires a single time signature.")
     meter = project.meter_changes[0]
     bar_ticks = Fraction(4 * project.ticks_per_beat * meter.numerator, meter.denominator)
     if bar_ticks.denominator != 1:
@@ -119,42 +134,60 @@ def plan_insert_bars(project, before_bar, bars):
     last = first + delta
     require_int(last, "end of inserted bars", 1, MAX_TICK)
 
+    stop = last if removing else first
+    if removing:
+        delta = -delta
     original_sections = sections(project)
-    if first > max(project.duration_ticks, max((row.end_tick for row in original_sections), default=0)):
-        raise ValueError("The insertion starts beyond the arrangement.")
+    if stop > max(project.duration_ticks, max((row.end_tick for row in original_sections), default=0)):
+        raise ValueError("The selected boundary extends beyond the arrangement.")
     if master_gain_points(project) or any(bus.keyframes or bus.balance_keyframes for bus in mix_buses(project).values()):
         raise ValueError("Master or bus automation is not yet supported by ripple editing.")
 
     clock = project.tempo_map
     # Hold the tempo immediately before the cut; insertion at tick zero uses
     # the original opening tempo. A tempo change exactly at the cut moves.
-    tempos = tuple(row if row.tick < first or row.tick == 0 else replace(row, tick=row.tick + delta)
-                   for row in clock.changes)
+    if removing:
+        if any(first <= row.tick < stop and row.tick != 0 for row in clock.changes):
+            raise ValueError("The selected bars contain an authored tempo change.")
+        tempos = tuple(row if row.tick < first else replace(row, tick=row.tick + delta)
+                       for row in clock.changes if row.tick < first or row.tick >= stop)
+        if not tempos or tempos[0].tick != 0:
+            tempos = (clock.changes[0], *tempos)
+    else:
+        tempos = tuple(row if row.tick < first or row.tick == 0 else replace(row, tick=row.tick + delta)
+                       for row in clock.changes)
     new_clock = TempoMap(tempos, project.ticks_per_beat)
     if tempos[-1].tick > MAX_TICK or new_clock.seconds_fraction(tempos[-1].tick) > MAX_SECONDS:
         raise ValueError("Ripple would extend the tempo map beyond the supported timeline.")
-    seconds = new_clock.seconds_fraction(last) - clock.seconds_fraction(first)
+    seconds = (clock.seconds_fraction(first) - clock.seconds_fraction(stop) if removing
+               else new_clock.seconds_fraction(last) - clock.seconds_fraction(first))
     rate = project.sample_rate
     sample_delta = seconds * rate
     tracks = []
     assets = audio_assets(project)
-    boundary_releases, boundary_note_writes = {}, {}
+    boundary_releases, boundary_note_writes, boundary_state_writes = {}, {}, {}
     for track in project.tracks:
         if FROZEN in track.metadata:
-            raise ValueError(f"Thaw {track.name!r} before inserting empty bars.")
+            raise ValueError(f"Thaw {track.name!r} before whole-bar ripple.")
         strip = StereoStrip.from_track(track)
         if (strip.keyframes or strip.balance_keyframes or any(send.keyframes for send in strip.sends)
                 or len(SpatialSettings.from_track(track).keyframes) > 1):
             raise ValueError(f"Mix or spatial automation prevents ripple on {track.name!r}.")
-        ticks, releases = _midi_shifts(track, first, delta)
+        ticks, releases = _midi_shifts(track, first, delta, stop)
         for key in releases:
             boundary_releases.setdefault(key, set()).add(track.id)
         for index in ticks:
             event = track.events[index]
-            if event.tick == first and event.message["type"] in {"note_on", "note_off"}:
-                key = event.message.get("channel", 0), event.message.get("note", 0)
+            if event.tick != stop or event.is_meta:
+                continue
+            kind = event.message["type"]
+            channel = event.message.get("channel", 0)
+            if kind in {"note_on", "note_off"}:
+                key = channel, event.message.get("note", 0)
                 boundary_note_writes.setdefault(key, set()).add(track.id)
-        clips = _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_delta, rate)
+            elif removing and kind in {"control_change", "pitchwheel", "program_change", "polytouch", "aftertouch"}:
+                boundary_state_writes.setdefault(channel, set()).add(track.id)
+        clips = _clip_shifts(track, assets, clock, new_clock, first, delta, seconds, sample_delta, rate, stop)
         if ticks and new_clock.seconds_fraction(max(ticks.values())) > MAX_SECONDS:
             raise ValueError("Ripple would extend the arrangement beyond seven days.")
         tracks.append((track.id, track.name, ticks, clips))
@@ -164,10 +197,17 @@ def plan_insert_bars(project, before_bar, bars):
         if releases and len(writers | releases) > 1:
             raise ValueError("Shared-channel MIDI notes at this boundary prevent a safe ripple.")
 
+    for (channel, _), releases in boundary_releases.items():
+        writers = boundary_state_writes.get(channel, set())
+        if writers and len(writers | releases) > 1:
+            raise ValueError("Shared-channel MIDI state at this boundary prevents a safe ripple.")
+
     markers = []
     for row in original_sections:
         if row.start_tick < first < row.end_tick:
-            raise ValueError(f"The insertion would split section {row.name!r}.")
+            raise ValueError(f"The edit would split section {row.name!r}.")
+        if first <= row.start_tick < stop:
+            raise ValueError(f"The selected bars contain section {row.name!r}.")
         shifted = row if row.start_tick < first else replace(
             row, start_tick=row.start_tick + delta, end_tick=row.end_tick + delta)
         if shifted.end_tick > MAX_TICK or new_clock.seconds_fraction(shifted.end_tick) > MAX_SECONDS:
@@ -175,16 +215,19 @@ def plan_insert_bars(project, before_bar, bars):
         markers.append((row, shifted))
     if not any(ticks or clips for _, _, ticks, clips in tracks) and not any(a != b for a, b in markers):
         raise ValueError("Nothing follows this boundary. Choose a bar before existing material.")
-    return GapPlan(project.revision, before_bar, bars, first, last,
-                   new_clock.to_samples(last, rate) - clock.to_samples(first, rate), tempos,
-                   tuple(markers), tuple(tracks))
+    samples = ((clock.to_samples(last, rate) if removing else new_clock.to_samples(last, rate))
+               - clock.to_samples(first, rate))
+    return GapPlan(project.revision, before_bar, bars, first, last, samples, tempos,
+                   tuple(markers), tuple(tracks), removing)
 
 
 def insert_bars(project, command):
     from .commands import _shape
 
-    _shape(command, {"type", "before_bar", "bars"})
-    plan = plan_insert_bars(project, command["before_bar"], command["bars"])
+    removing = command["type"] == "remove_empty_bars"
+    start = "first_bar" if removing else "before_bar"
+    _shape(command, {"type", start, "bars"})
+    plan = _plan(project, command[start], command["bars"], removing=removing)
     project.tempo_changes = list(plan.tempos)
     for track, (_, _, ticks, clips) in zip(project.tracks, plan.tracks, strict=True):
         for index, tick in ticks.items():

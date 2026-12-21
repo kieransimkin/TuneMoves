@@ -423,7 +423,7 @@ def _execute(project: Project, command: dict) -> None:
                 )) != original:
                     raise CommandError("A frozen print can only relink to identical audio.")
             track.metadata[FROZEN] = record.to_dict()
-    elif kind == "insert_bars":
+    elif kind in {"insert_bars", "remove_empty_bars"}:
         from .insert_bars import insert_bars
 
         insert_bars(project, command)

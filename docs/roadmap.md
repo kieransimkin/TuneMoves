@@ -131,7 +131,7 @@ and does not qualify device drivers or native instruments by itself.
    removal of the selected point. [Batch edit a range of automation
    points](mix-automation.md#batch-edit-a-range) with preview and one undo,
    or use the same plan from the CLI. Whole-bar insertion without implicit splits is now supported.
-   General ripple removal, automation retiming, arbitrary controller
+   Verified empty bars can also be removed. Deleting filled spans, automation retiming, arbitrary controller
    state reconstruction and direct timeline point gestures remain open.
 5. Close the Phase 1 platform gates with representative project/export receipts.
 6. Adopt one supported FlowProviders operation with recovered jobs and retrieved

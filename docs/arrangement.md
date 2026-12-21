@@ -417,3 +417,24 @@ it is not an append, split, time-stretch or silence-generating render.
 CLI: `tunemoves insert-bars score.json --before-bar 5 --bars 2 --preview`.
 Use `--output expanded.json --expected-revision N` instead of `--preview` to
 write a separate score using the reported revision.
+
+
+### Remove empty bars
+
+Choose **Edit → Arrangement sections → Remove empty bars…**, the first
+empty bar and the count. The selected interval includes its start but
+not its end. A left-hand note release, clip end or section end exactly at
+the start is kept; material at the far boundary moves left. The preview
+refuses content within the removed bars (including markers, authored tempo
+changes and MIDI performance events) and any overlap or crossing. An
+opening gap keeps the initial tempo unless a tempo change at the far
+boundary becomes the new initial tempo. Later tempo changes move with the
+material.
+
+This uses the same single-meter, supported MIDI, automation and exact PCM
+alignment rules as insertion. It never deletes authored media, stretches
+clips or changes source files. A previously sounding effect tail can
+change when a gap is closed. One Undo restores the gap.
+
+CLI: `tunemoves remove-empty-bars score.json --first-bar 5 --bars 2 --preview`.
+Use `--output closed.json --expected-revision N` to save a separate score.
