@@ -295,8 +295,10 @@ selects the first local training architecture. An experimental CPU input
 frontend prepares lossless text IDs, mono PCM, linear spectra and explicit
 lengths through the pinned, live-checked Gobshite batch pipeline. A [pinned synthetic qualification worker](docs/research/2027-01-01-vits-synthetic-smoke.md)
 can drive the upstream VITS model in a separately provisioned local runtime.
-Orchestration tests passed; actual upstream model execution, regional
-conditioning and speech synthesis training remain unqualified.
+Orchestration tests passed; a dedicated VITS CPU CI workflow now builds the
+pinned upstream model and validates its synthetic training receipt. Actual
+workflow success, CUDA execution, regional conditioning and speech training
+remain separate qualification gates.
 
 ## Research and implementation plan
 
