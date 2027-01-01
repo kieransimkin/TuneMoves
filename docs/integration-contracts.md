@@ -63,6 +63,15 @@ require it. If Stemlab needs a hosted backend, that backend still goes through
 FlowProviders. Do not force every analysis model into the application's Python
 3.12+ environment merely to avoid a local process boundary.
 
+## Gobshite: reviewed speech corpus
+
+Gobshite owns collection, review, qualification and export. TuneMoves owns
+synthesis training, with StemLab providing reusable audio analysis. The
+[initial research clip ingestion API](gobshite-corpus.md) requires the original
+live registry revalidation callback and retains native PCM and scoped staged
+annotations. Historical wire identifiers remain stable. No training authority
+or production synthesis capability is implied by the ingestion API.
+
 ## Existing timeline UI
 
 Use [react-timeline-sequence](https://github.com/kieransimkin/react-timeline-sequence)

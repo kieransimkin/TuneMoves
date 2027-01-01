@@ -108,3 +108,11 @@ The three research reports are archival and checksum-verified. Changes in curren
 interfaces are recorded in dated addenda. See docs/validation.md for the checks
 actually run, and docs/validation-0.2.md for this increment. CI definitions and
 future acceptance gates are not evidence of completion.
+
+## Speech corpus consumer (1 January 2027)
+
+- Experimental Gobshite research clip loader: pinned manifest, required trusted
+  live registry revalidation callback, lossless PCM and staged annotation view.
+  Twelve isolated synthetic tests passed; actual registry integration and
+  installed artifact qualification remain outstanding. No training authorization
+  or synthesis engine is implemented by this increment.

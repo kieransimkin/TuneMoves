@@ -53,6 +53,10 @@ scaffold does not include AI weights, plugin binaries, SoundFonts, credentials
 or generated music from third-party services. Nothing contacts a hosted model
 when the package is imported, diagnostics run or the desktop opens.
 
+The experimental [Gobshite speech corpus ingestion API](docs/gobshite-corpus.md)
+loads one reviewed, native research clip after a trusted live registry check.
+Speech synthesis training and end-to-end corpus qualification remain outstanding.
+
 ## Quick start
 
 Use **Python 3.12 or newer**, [uv](https://docs.astral.sh/uv/), and Git. Docker is

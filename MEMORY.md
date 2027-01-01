@@ -254,3 +254,12 @@ The new formats and authoring limitations are documented in docs/spatial-audio.m
   licensing decisions explicit as implementations are added.
 - Prioritize a reliable MIDI/project foundation and the first real instrument
   workflow before broad model integrations. This snapshot is not a completed DAW.
+
+## 2027-01-01 — Gobshite speech research handoff
+
+The maintainer confirmed the actual synthesis consumer is TuneMoves, not
+SonicMoves. Gobshite retains collection, review, qualification and export;
+StemLab provides audio analysis; synthesis training belongs in TuneMoves.
+Preserve historical export wire identifiers for interoperability. Add the
+private research-clip consumer first; training and live end-to-end
+qualification are separate milestones.
