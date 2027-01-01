@@ -116,3 +116,11 @@ future acceptance gates are not evidence of completion.
   Twelve isolated synthetic tests passed; actual registry integration and
   installed artifact qualification remain outstanding. No training authorization
   or synthesis engine is implemented by this increment.
+
+- Experimental reference-only research dataset planner: validates every entry
+  of one pinned export and requires a trusted live registry check; groups
+  recorded speaker/source/session/capture/group identities transitively before
+  deterministic component-level splitting. Reports insufficient components
+  instead of forcing a holdout. Fifteen new isolated synthetic tests and twelve
+  loader regressions passed. No materialized dataset, actual registry
+  qualification, training authorization or model training.
