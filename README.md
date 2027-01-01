@@ -293,8 +293,10 @@ Model or provider calls never originate in React.
 The [regional VITS decision](docs/research/2027-01-01-regional-speech-vits.md)
 selects the first local training architecture. An experimental CPU input
 frontend prepares lossless text IDs, mono PCM, linear spectra and explicit
-lengths through the pinned, live-checked Gobshite batch pipeline. No actual
-VITS model, regional conditioning or synthesis training is implemented yet.
+lengths through the pinned, live-checked Gobshite batch pipeline. A [pinned synthetic qualification worker](docs/research/2027-01-01-vits-synthetic-smoke.md)
+can drive the upstream VITS model in a separately provisioned local runtime.
+Orchestration tests passed; actual upstream model execution, regional
+conditioning and speech synthesis training remain unqualified.
 
 ## Research and implementation plan
 
