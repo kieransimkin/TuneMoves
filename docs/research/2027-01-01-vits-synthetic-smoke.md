@@ -143,3 +143,68 @@ model weights were used.
   interfaces, duration predictor choice, upstream loss structure, build
   requirements and legacy compatibility boundary. No moving branch used
   as the runtime identity.
+
+
+## Hosted CPU qualification path (1 January 2027)
+
+The dedicated [VITS CPU workflow](../../.github/workflows/vits-cpu.yml)
+runs the actual upstream generator, full multi-period discriminator and
+compiled monotonic alignment extension on Ubuntu 24.04 / Python 3.12.
+It is triggered for relevant pull-request and main-branch changes, and
+supports manual dispatch. It uses the repository's pinned Actions and
+read-only contents permissions, no provider credentials, no corpus data
+and no weights download. The only model input is the existing analytic
+synthetic fixture. The job deadline is 25 minutes; the actual worker is
+limited to ten minutes, with a 30-second termination grace period.
+
+A separate uv-managed runtime resolves direct CPU dependencies from
+scripts/vits-cpu-requirements.in and retains the full resolved requirements
+with package hashes and installed inventory. The CPU Torch wheel is an
+explicit Linux x86-64 CPython 3.12 URL from the official distribution
+index (https://download.pytorch.org/whl/cpu/torch/; filename verified
+1 January 2027). The exact direct dependencies are pinned; the complete
+transitive resolution is recorded per run, not yet a committed universal
+lock. Preserve a successful resolved inventory before repeating a
+qualification under the same environment. The actual upstream revision,
+source blobs and native extension identity remain checked by the worker.
+
+After the actual worker exits successfully, the independent packaged
+vits_qualification verifier checks the exact receipt fields and expected
+profile, source identity, parameter and checkpoint size bounds, both
+optimizer update counts, complete finite ordered losses and gradients,
+loss component consistency, inference geometry, and checkpoint reload.
+CPU receipts must not claim CUDA allocations. CUDA receipts must include
+the expected explicit device and bounded allocated/reserved/budget
+measurements. Duplicate JSON keys and oversized receipts are rejected.
+This is a consistency check, not cryptographic proof that a JSON file
+came from the model. Trust the actual workflow status, logs and exact
+TuneMoves revision when accepting evidence; never use unit-test fixtures
+as measured model results.
+
+Only successful verified runs publish the artifact
+vits-cpu-synthetic-qualification (14-day retention), containing the
+receipt, resolved requirements, installed package inventory, compiler
+version and TuneMoves revision. No checkpoints, WAVs or participant data
+are uploaded. On Dragon, the same verifier can validate a locally
+generated CUDA receipt:
+
+```sh
+uv run --project "$MODEL_ENV" --locked python -m tunemoves.integrations.vits_qualification \
+  "$PRIVATE_RECEIPTS/vits-cuda-smoke.json" --device cuda:0
+```
+
+### Local validation of this increment
+
+116 isolated pytest cases passed in 6.41 seconds (19 new receipt checks
+and 97 existing regressions), Python 3.13.5 / Torch 2.10.0+cpu,
+OMP/MKL threads=1. compileall and verifier CLI --help passed. Exact
+tested Git blobs: verifier `1681f0f2f76ac610f3d9bfed0d44152f8b7e5044`,
+tests `cff2556491595e4b6adad058d0f16cdf59607ae1`, unchanged worker
+`ee27701c842fdd3bf0d56b4cc51e06f38e3f0dde`. YAML parsed, every run
+block passed bash -n and all requirement declarations parsed; workflow
+blob `edf22bb6846011f6f123c88afb2ed46c2111df4a`, requirements blob
+`928e04fb8bce50d1f3e2b8478b1b675cf9e7277c`. Direct GitHub DNS still
+fails in the local scratch environment. Actual dependency installation,
+upstream MAS compilation, hosted workflow completion and model CPU/CUDA
+execution are not established by these local checks. No actual model
+metrics, participant data or synthesis training authorization.
