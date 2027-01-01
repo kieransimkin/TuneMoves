@@ -329,3 +329,11 @@ qualification are separate milestones.
   analytic-fixture updates per network, finite gradient and alignment checks,
   bounded inference and temporary checkpoint reload. CPU first, then explicit
   CUDA:0; never treat fixture orchestration tests as real VITS qualification.
+
+## 2027-01-01 - Actual VITS CPU qualification CI
+
+- Use the dedicated synthetic CPU workflow to obtain actual upstream model
+  evidence when local checkout DNS fails. Resolve and retain the exact
+  dependency inventory per run; validate receipt consistency and inspect
+  trusted workflow status/logs. Never promote from a fixture receipt or
+  claim actual CPU/CUDA qualification solely from CI configuration.

@@ -163,3 +163,10 @@ future acceptance gates are not evidence of completion.
   with tiny Torch stand-ins plus 89 prior regressions passed. Actual upstream
   VITS/MAS build and CPU/CUDA execution were blocked by checkout DNS and remain
   unqualified. No actual model weights, real training or accent evaluation.
+
+- Dedicated VITS CPU qualification workflow: isolated uv runtime, pinned
+  CPU wheel and upstream source, native alignment build, bounded actual
+  worker and validated receipt-only artifact. Nineteen new synthetic
+  receipt tests plus 97 regressions passed locally; workflow YAML and
+  Bash syntax checked. Real CI model execution and CUDA qualification
+  require successful run evidence and remain unverified at this change.

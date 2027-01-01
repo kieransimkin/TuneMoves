@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — actual VITS CPU qualification CI
+
+- Add isolated real upstream CPU smoke workflow with native alignment build,
+  explicit runtime inventory, bounded job and validated receipt artifact.
+  Receipt verifier tests pass locally; actual workflow success remains a
+  separate evidence gate.
+
 ## Unreleased — pinned VITS synthetic qualification worker
 
 - Add a synthetic-only worker for the pinned original VITS implementation,

@@ -1,0 +1,88 @@
+name: Actual VITS CPU synthetic qualification
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/vits-cpu.yml'
+      - 'scripts/vits-cpu-requirements.in'
+      - 'src/tunemoves/integrations/vits_*.py'
+      - 'src/tunemoves/integrations/gobshite_*.py'
+      - 'src/tunemoves/render/resample.py'
+      - 'tests/test_vits_*.py'
+      - 'src/tunemoves/platform/temporary.py'
+  push:
+    branches: [main, master]
+    paths:
+      - '.github/workflows/vits-cpu.yml'
+      - 'scripts/vits-cpu-requirements.in'
+      - 'src/tunemoves/integrations/vits_*.py'
+      - 'src/tunemoves/integrations/gobshite_*.py'
+      - 'src/tunemoves/render/resample.py'
+      - 'tests/test_vits_*.py'
+      - 'src/tunemoves/platform/temporary.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vits-cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Provision isolated CPU runtime and resolve exact dependency inventory
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/vits-evidence" "$RUNNER_TEMP/vits-scratch"
+          python -m pip install uv==0.13.15
+          uv venv --python "$(command -v python)" "$RUNNER_TEMP/vits-model"
+          model_python="$RUNNER_TEMP/vits-model/bin/python"
+          uv pip compile scripts/vits-cpu-requirements.in --python "$model_python" --generate-hashes --emit-index-url -o "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
+          uv pip sync --python "$model_python" --require-hashes "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
+          uv pip freeze --python "$model_python" > "$RUNNER_TEMP/vits-evidence/installed-packages.txt"
+          "$model_python" -c 'import torch; assert torch.version.cuda is None; print(torch.__version__)'
+          gcc --version > "$RUNNER_TEMP/vits-evidence/compiler.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/vits-evidence/tunemoves-revision.txt"
+      - name: Fetch immutable upstream source and build actual native alignment
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/vits-upstream"
+          git init "$upstream"
+          git -C "$upstream" remote add origin https://github.com/jaywalnut310/vits.git
+          git -C "$upstream" fetch --depth 1 origin 2e561ba58618d021b5b8323d3765880f7e0ecfdb
+          git -C "$upstream" checkout --detach FETCH_HEAD
+          test "$(git -C "$upstream" rev-parse HEAD)" = 2e561ba58618d021b5b8323d3765880f7e0ecfdb
+          cd "$upstream/monotonic_align"
+          mkdir -p monotonic_align
+          "$RUNNER_TEMP/vits-model/bin/python" setup.py build_ext --inplace
+      - name: Execute actual upstream VITS training and checkpoint smoke on CPU
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/src"
+          timeout --kill-after=30s 10m "$RUNNER_TEMP/vits-model/bin/python" -m tunemoves.integrations.vits_smoke \
+            --upstream "$RUNNER_TEMP/vits-upstream" --device cpu --scratch-root "$RUNNER_TEMP/vits-scratch" \
+            > "$RUNNER_TEMP/vits-evidence/smoke.pending.json"
+          "$RUNNER_TEMP/vits-model/bin/python" -m tunemoves.integrations.vits_qualification "$RUNNER_TEMP/vits-evidence/smoke.pending.json" --device cpu
+          mv "$RUNNER_TEMP/vits-evidence/smoke.pending.json" "$RUNNER_TEMP/vits-evidence/smoke.json"
+          cat "$RUNNER_TEMP/vits-evidence/smoke.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: vits-cpu-synthetic-qualification
+          path: ${{ runner.temp }}/vits-evidence/
+          if-no-files-found: error
+          retention-days: 14
