@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — speech corpus consumer
+
+- Add experimental Gobshite native research clip ingestion with pinned manifest,
+  required live registry callback and scoped annotation conformance. No training
+  authorization; actual registry integration remains to be qualified.
+
+
 ## Unreleased - transfer closed MIDI controller gestures with sections
 
 - Opt in to copy or move supported MIDI CC, pitch bend and channel pressure
