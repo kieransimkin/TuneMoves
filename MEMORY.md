@@ -319,3 +319,13 @@ qualification are separate milestones.
 - Preserve connected-component holdouts; do not allow an upstream random
   split. Real model, CUDA memory/finite-loss and actual registry gates remain
   open. Keep citations and decisions in dated research addenda.
+
+## 2027-01-01 - Pinned VITS synthetic qualification
+
+- Original MIT VITS revision 2e561ba58618d021b5b8323d3765880f7e0ecfdb is the
+  first synthetic backend target. Verify exact source and native MAS identity;
+  use a separately locked model runtime and modern mel/STFT adapter.
+- The first bounded smoke uses deterministic duration prediction, two fixed
+  analytic-fixture updates per network, finite gradient and alignment checks,
+  bounded inference and temporary checkpoint reload. CPU first, then explicit
+  CUDA:0; never treat fixture orchestration tests as real VITS qualification.

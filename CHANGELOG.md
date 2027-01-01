@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — pinned VITS synthetic qualification worker
+
+- Add a synthetic-only worker for the pinned original VITS implementation,
+  source checks, bounded optimizer/inference/checkpoint smoke and runtime/memory
+  receipt. Local orchestration tests use Torch stand-ins; upstream VITS CPU
+  and CUDA qualification remain unexecuted.
+
 ## Unreleased — experimental VITS speech input frontend
 
 - Select VITS as the first regional speech synthesis research architecture;

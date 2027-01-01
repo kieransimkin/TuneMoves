@@ -1,7 +1,9 @@
 # Regional speech synthesis architecture decision — 1 January 2027
 
-Status: research selection and experimental CPU input frontend implemented;
-model implementation, training and accelerator qualification remain open.
+Status: research selection and experimental CPU input frontend implemented.
+See the subsequent [pinned synthetic worker addendum](2027-01-01-vits-synthetic-smoke.md)
+for the upstream integration adapter; actual upstream model execution, real
+training and accelerator qualification remain open.
 This dated addendum does not modify the archival December 2026 research reports.
 
 ## Decision
