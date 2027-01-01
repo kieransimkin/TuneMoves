@@ -1,5 +1,6 @@
 """Explicit private derivative cache, never a source of rights or text."""
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import platform
@@ -14,6 +15,7 @@ from ..platform.temporary import TemporaryDirectory, ordinary_directory
 from ..render.resample import BANDLIMITED_PROFILE
 
 SCHEMA = 1
+APPLICATION_ID = 0x544D5350
 MAX_RETENTION = 7 * 86400
 MAX_BYTES = 512 * 1024**2
 MAX_ITEMS = 2048
@@ -63,7 +65,9 @@ def _database(directory):
         db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
+        application = db.execute("PRAGMA application_id").fetchone()[0]
         if version == 0:
+            _require(application == 0)
             _require(not db.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone())
             db.execute("""CREATE TABLE items (
                 kind TEXT NOT NULL, key TEXT NOT NULL, source TEXT NOT NULL,
@@ -71,8 +75,9 @@ def _database(directory):
                 sha256 TEXT NOT NULL, payload BLOB NOT NULL,
                 PRIMARY KEY(kind,key))""")
             db.execute("PRAGMA user_version=1")
+            db.execute(f"PRAGMA application_id={APPLICATION_ID}")
         else:
-            _require(version == SCHEMA)
+            _require(version == SCHEMA and application == APPLICATION_ID)
         yield db
         db.commit()
     except BaseException:
@@ -150,6 +155,32 @@ def _open_cache(directory, retention):
     _require(integer(retention, 1, MAX_RETENTION))
     with _database(directory) as db:
         yield _Cache(db, retention)
+
+
+def read_cached_batch_manifest(directory, *, manifest_sha256):
+    """Retrieve pinned reference metadata only; never returns cached PCM.
+
+    Expired manifests are unavailable. This is not live rights revalidation;
+    prepare_research_batch must still run before any audio access.
+    """
+    _require(pin(manifest_sha256))
+    with _database(directory) as db:
+        now = _now()
+        row = db.execute("""SELECT source,sha256,length(payload) FROM items
+            WHERE kind='manifest' AND key=? AND created<=? AND expires>?""",
+                         (manifest_sha256, now, now)).fetchone()
+        if row is None:
+            return None
+        _require(pin(row[0]) and row[1] == manifest_sha256 and 0 < row[2] <= 1024**2)
+        payload, = db.execute("SELECT payload FROM items WHERE kind='manifest' AND key=?",
+                              (manifest_sha256,)).fetchone()
+        _require(_sha(payload) == manifest_sha256)
+        doc = json.loads(payload)
+        _require(doc.get("schema") == "tunemoves.research-prepared-batch.v1"
+                 and doc.get("source_manifest_sha256") == row[0]
+                 and doc.get("live_revalidation_required") is True
+                 and doc.get("training_authorized") is False)
+        return payload
 
 
 def purge_research_cache(directory, *, source_manifest_sha256=None, expired_only=False):
