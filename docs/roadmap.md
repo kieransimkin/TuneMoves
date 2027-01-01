@@ -213,3 +213,14 @@ profile, applicable terms and its own acceptance evidence.
 Research entries without released weights or supported APIs remain investigations.
 Patent publications are technical evidence, not source code, a licence grant or
 proof of a commercial platform's current internals.
+
+
+## Regional speech synthesis research (1 January 2027)
+
+See the [VITS architecture decision](research/2027-01-01-regional-speech-vits.md).
+The Gobshite corpus consumer, deterministic splits, preprocessing/cache and
+experimental CPU input frontend are implemented. Next qualify a pinned actual
+VITS generator/discriminator on synthetic inputs with bounded CPU/CUDA steps,
+checkpoint reload and measured memory. Then qualify regional conditioning,
+training authorization, live data lineage and speaker-disjoint evaluation.
+These gates are not closed by tensor geometry tests.
