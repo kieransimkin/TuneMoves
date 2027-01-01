@@ -43,6 +43,11 @@ to navigate across the `research/` and `planning/` directories. No original sour
 link has been rewritten. [source-manifest.json](source-manifest.json) records each
 file's size and SHA-256 checksum.
 
+## Regional speech synthesis research
+
+- [VITS architecture decision and input frontend (1 January 2027)](research/2027-01-01-regional-speech-vits.md) — selected experimental baseline, implementation evidence, cited comparisons and outstanding training/accelerator gates.
+- [Gobshite corpus consumer](gobshite-corpus.md) — private ingestion, split planning, preparation and cache contracts.
+
 ## Reading status correctly
 
 - **Repository foundation:** the implemented scope listed in the root README and
