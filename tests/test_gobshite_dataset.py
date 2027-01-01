@@ -31,7 +31,7 @@ def add(root, template, n, *, speaker=None, group=None, source=None, session=Non
     grant = dict(speaker=v["speaker"], source_pcm_sha256=r["source"]["pcm_sha256"],
                  group_sha256=r["group_sha256"],
                  capture_receipt_sha256=r["context"]["origin"]["capture_receipt_sha256"],
-                 research_basis={"fixture": True})
+                 research_basis={"fixture": True}, expires_utc="2099-01-01T00:00:00+00:00")
     r["grant_id"] = digest(grant)
     entry["grant"] = grant
     if parent:
