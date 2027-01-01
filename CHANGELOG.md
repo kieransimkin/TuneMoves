@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — reference-only speech dataset planning
+
+- Plan deterministic connected-component research splits for one pinned Gobshite
+  export after live registry revalidation. Preserve native frame counts and
+  annotation evidence status, reject duplicate PCM and inconsistent grant
+  bindings, and leave insufficient independent components unassigned. No audio
+  duplication or training authorization.
+
 ## Unreleased — speech corpus consumer
 
 - Add experimental Gobshite native research clip ingestion with pinned manifest,
