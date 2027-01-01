@@ -89,6 +89,7 @@ def _now():
 def _prune(db, now, retention):
     db.execute("DELETE FROM items WHERE expires<=? OR created>? OR created<=?",
                (now, now, now-retention))
+    db.execute("UPDATE items SET expires=min(expires,created+?)", (retention,))
 
 
 def _pcm_key(clip, rate, channels):
@@ -129,6 +130,8 @@ class _Cache:
                                    (kind, key)).fetchone()
         if existing:
             _require(existing == (source, sha, len(payload)))
+            saved, = self.db.execute("SELECT payload FROM items WHERE kind=? AND key=?", (kind, key)).fetchone()
+            _require(_sha(saved) == sha)
             return
         self.db.execute("INSERT INTO items VALUES(?,?,?,?,?,?,?)",
                         (kind, key, source, now, now+self.retention, sha, payload))
