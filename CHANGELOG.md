@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — experimental VITS speech input frontend
+
+- Select VITS as the first regional speech synthesis research architecture;
+  add lossless UTF-8 text IDs and bounded CPU waveform/spectral collation
+  through the live-checked batch path. No model weights, training or GPU
+  qualification. Document citations and proposed acceptance gates.
+
 ## Unreleased — private research preprocessing cache
 
 - Reuse converted PCM across overlapping live-checked batches with explicit
