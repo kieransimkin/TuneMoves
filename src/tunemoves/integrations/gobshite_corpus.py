@@ -1,7 +1,7 @@
 """Read a selected Gobshite research clip without authorizing model training."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import io
 import json
@@ -31,9 +31,9 @@ class ResearchClip:
     sample_rate: int
     channels: int
     frames: int
-    pcm: bytes
-    entry_json: bytes
-    staged_annotations_json: bytes | None
+    pcm: bytes = field(repr=False)
+    entry_json: bytes = field(repr=False)
+    staged_annotations_json: bytes | None = field(repr=False)
     training_authorized: bool = False
 
 
