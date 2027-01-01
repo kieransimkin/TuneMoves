@@ -1,0 +1,8 @@
+# Direct CPU qualification dependencies. The workflow resolves and retains
+# the full hash-locked transitive inventory per run; this is not a universal lock.
+torch==2.10.0+cpu
+numpy==2.3.5
+scipy==1.17.0
+librosa==0.11.0
+Cython==3.2.4
+setuptools==82.0.1
