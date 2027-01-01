@@ -228,3 +228,7 @@ These gates are not closed by tensor geometry tests.
 The [pinned VITS synthetic qualification worker](research/2027-01-01-vits-synthetic-smoke.md)
 is implemented and passes isolated orchestration tests. Run the documented
 real upstream smoke on CPU and then Dragon CUDA before closing the model gate.
+
+Dedicated CPU CI now provisions the pinned upstream backend and retains a
+validated synthetic receipt. Inspect the actual workflow outcome and record
+measured results before closing the CPU gate; then qualify Dragon CUDA.
