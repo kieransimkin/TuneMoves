@@ -6,7 +6,7 @@ import json
 from .gobshite_annotations import digest, integer, pin
 from .gobshite_corpus import MAX_MANIFEST, _json, _live_check, _manifest, _read, _read_clip, _require, _root, _sha
 from .gobshite_dataset import SPLITS, plan_research_dataset
-from .gobshite_cache import _open_cache, _pcm_key, _private_directory
+from .gobshite_cache import _grant_expiry, _open_cache, _pcm_key, _private_directory
 from .gobshite_preparation import MAX_FILTER_PRODUCTS, MAX_OUTPUT_FRAMES, _prepare_clip, frame_at
 from ..render.resample import kernel_bank
 
@@ -79,6 +79,7 @@ def prepare_research_batch(directory, *, plan, plan_sha256, split, clip_ids,
         report("Opening private preprocessing cache")
     context = nullcontext() if cache_directory is None else _open_cache(cache_directory, retention_seconds)
     with context as cache:
+        expiries = {} if cache is None else {r["clip_id"]: _grant_expiry(source[r["clip_id"]]) for r in rows}
         examples, references, pending = [], [], []
         retained = 0
         output_frames = 0
@@ -91,7 +92,7 @@ def prepare_research_batch(directory, *, plan, plan_sha256, split, clip_ids,
             example = _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report,
                                     cached_pcm=cached)
             if cache is not None and cached is None:
-                pending.append((key, example.pcm))
+                pending.append((key, example.pcm, expiries[row["clip_id"]]))
             retained += (len(example.pcm) + len(example.receipt_json)
                          + len(example.final_transcript.encode("utf-8"))
                          + len(example.native_annotations_json or b"")
@@ -120,8 +121,9 @@ def prepare_research_batch(directory, *, plan, plan_sha256, split, clip_ids,
         _require(_read(root / "manifest.json", MAX_MANIFEST) == raw)
         if cache is not None:
             report("Committing private derivative cache")
-            for key, pcm in pending:
-                cache.put("pcm", key, expected["manifest_sha256"], pcm)
-            cache.put("manifest", _sha(manifest), expected["manifest_sha256"], manifest)
+            for key, pcm, expiry in pending:
+                cache.put("pcm", key, expected["manifest_sha256"], pcm, grant_expiry=expiry)
+            cache.put("manifest", _sha(manifest), expected["manifest_sha256"], manifest,
+                      grant_expiry=min(expiries.values()))
     report("Research batch prepared; training not authorized")
     return PreparedBatch(split, _sha(manifest), manifest, tuple(examples))
