@@ -124,3 +124,11 @@ future acceptance gates are not evidence of completion.
   instead of forcing a holdout. Fifteen new isolated synthetic tests and twelve
   loader regressions passed. No materialized dataset, actual registry
   qualification, training authorization or model training.
+
+- Experimental per-example speech preparation: recomputes pinned split plan,
+  checks live registry before and after loading/conversion, reuses native
+  band-limited filtering with explicit output rate and channels, preserves
+  original annotations and derives a separate rounded clock. Collapsed timing
+  is withheld, not fabricated. Thirteen new isolated synthetic tests and 27
+  regressions passed; actual registry, installed wheel and model qualification
+  remain open. No persistent dataset or training authorization.
