@@ -156,3 +156,76 @@ failures. Full checkout again failed to resolve github.com. The normal
 scripts/check.py workflow, installed wheel qualification and actual live
 Gobshite registry integration were not executed; the live callback was simulated
 with synthetic manifests and PCM. No participant recordings or training.
+
+
+## Bounded model-input preparation (1 January 2027)
+
+```python
+from tunemoves.integrations.gobshite_annotations import digest
+from tunemoves.integrations.gobshite_preparation import prepare_research_example
+
+# Retain the expected plan digest independently when reviewing the plan.
+example = prepare_research_example(
+    export_directory, plan=plan, plan_sha256=expected_plan_sha256,
+    clip_id=selected_clip_sha256, revalidate=revalidate,
+    sample_rate=24000, channels=1, progress=report_phase,
+)
+```
+
+This API prepares one example in memory. The output rate is explicitly chosen
+by the caller, not inferred from a model; supported rates are 8–48 kHz.
+It recomputes the exact pinned split plan against the manifest and rejects
+unassigned/insufficient components or modified splits. It requires current
+full-manifest registry revalidation during replanning, again during native
+clip loading, and once more after conversion. A failure at any check aborts
+the example; these are snapshots, not an ongoing lease. Three complete
+revalidations per example are deliberately conservative and can be expensive;
+this is not an optimized minibatch loader.
+
+The native PCM is unchanged when rate and channels match. Stereo may be
+averaged into mono, with nearest-even PCM16 quantization and saturation.
+Different rates use the existing TuneMoves Blackman-windowed sinc filter,
+with clip-edge constant extension and no neighbouring recording access.
+There is no gain normalization, silence removal, time stretching, pitch
+alteration or added information from upsampling. Output duration is rounded
+to the nearest frame with ties up; processing is bounded to 2,880,000 output
+frames and 100 million filter products per example. Unsupported or excessive
+work is rejected rather than silently switching to lower-quality filtering.
+Phase and actual converted-frame progress are reported through the callback.
+Floating-point results are reproducible within the tested runtime; bitwise
+cross-platform equivalence has not been qualified.
+
+The original native annotation view remains separate from the derived
+output-clock view. Every clip-relative integer word, phone and categorical
+acoustic boundary is mapped using exact rational arithmetic, nearest-frame
+rounding with ties up. If any interval collapses, the complete derived view
+is withheld and the receipt says collapsed-boundary; no duration is invented.
+Both views refer exclusively to the staged transcript. The final text is
+returned separately, with no claim that its phonetic alignment is verified.
+Legacy entries have no annotation view.
+
+The immutable prepared-example receipt binds plan, manifest, clip, final
+review and component digests, original split and native WAV/PCM identity,
+output format and PCM digest, filter/downmix/rounding policy and native and
+derived annotation digests. Private PCM, transcripts and annotations are
+excluded from repr. This function writes no files, performs no network
+requests, and does not create a persistent training dataset or authorize
+training. The caller must protect and discard in-memory research content;
+explicit training authorization, efficient batch access and revocation
+management remain future work.
+
+### Validation
+
+Forty isolated pytest cases passed (13 new preparation cases and 27 prior
+regressions) in 0.51 seconds on Python 3.13.5; compileall passed. Exact tested
+Git blobs: preparation module `ca423966de781af0a8488037de3b3daccdfd1522`,
+tests `c4d949db78b4230f5bc142db1d54fef0eedebb7e`, shared resampler
+`dd21ce3ad7896a937a2a2ac558b7758630c481bf`, plus the five existing
+module/test blobs identified in the preceding section. Synthetic checks
+cover identity conversion, resampled PCM and receipt repeatability,
+stereo downmix, synthetic passband/alias suppression, exact frame rounding,
+collapsed timing, altered plans, bounds and simulated revocation at all
+three validation stages. Direct checkout failed to resolve github.com.
+Full scripts/check.py, actual registry integration, installed wheel
+qualification and real model preparation remain unexecuted. No actual
+participant recordings or synthesis training were used.
