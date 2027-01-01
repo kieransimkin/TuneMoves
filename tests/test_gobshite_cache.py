@@ -169,3 +169,19 @@ def test_foreign_database_rejected(exported, private):
         cached(root, plan, keys, private)
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT * FROM important").fetchall() == []
+
+
+def test_retention_never_outlasts_bound_grant(exported, private, monkeypatch):
+    from datetime import datetime
+    root, plan, keys = setup(exported)
+    expiry = int(datetime.fromisoformat("2099-01-01T00:00:00+00:00").timestamp())
+    now = [expiry-10]
+    monkeypatch.setattr(cache, "_now", lambda: now[0])
+    result = cached(root, plan, keys, private, retention_seconds=600)
+    assert all(r[4] == expiry for r in rows(private))
+    now[0] = expiry
+    assert cache.read_cached_batch_manifest(private, manifest_sha256=result.manifest_sha256) is None
+    assert cache.purge_research_cache(private, expired_only=True) == len(keys)+1
+    with pytest.raises(ValueError):
+        cached(root, plan, keys, private, retention_seconds=600)
+    assert not rows(private)
