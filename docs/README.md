@@ -45,6 +45,8 @@ file's size and SHA-256 checksum.
 
 ## Regional speech synthesis research
 
+- [Pinned VITS synthetic qualification worker (1 January 2027)](research/2027-01-01-vits-synthetic-smoke.md) — bounded training/checkpoint smoke command, isolated orchestration evidence and unexecuted upstream CPU/CUDA gates.
+
 - [VITS architecture decision and input frontend (1 January 2027)](research/2027-01-01-regional-speech-vits.md) — selected experimental baseline, implementation evidence, cited comparisons and outstanding training/accelerator gates.
 - [Gobshite corpus consumer](gobshite-corpus.md) — private ingestion, split planning, preparation and cache contracts.
 
