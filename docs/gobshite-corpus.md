@@ -391,3 +391,17 @@ revocation rollback and explicit purge. Full checkout again failed to
 resolve github.com; normal scripts/check.py, installed artifact,
 Windows ACL behavior and real Gobshite registry integration are
 unexecuted. No participant recordings or training were used.
+
+
+## Experimental VITS model-input frontend
+
+The [regional speech architecture decision](research/2027-01-01-regional-speech-vits.md)
+selects VITS as the first local model family. The implemented input frontend
+uses the live-checked batch path to prepare up to two 22.05 kHz mono examples,
+lossless UTF-8 byte IDs, linear magnitude spectra and explicit lengths.
+The byte vocabulary is an experimental pooled baseline, not compatible with
+stock phoneme embeddings. No verified phonetic targets are inferred. The
+frontend revalidates the prepared source after extracting CPU tensors. The
+model backend, regional conditioning, actual training and GPU qualification
+remain unimplemented. See the decision record for actual synthetic test
+results, references, profile and proposed gates.

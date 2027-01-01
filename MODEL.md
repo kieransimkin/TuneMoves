@@ -147,3 +147,11 @@ future acceptance gates are not evidence of completion.
   tests plus 57 regressions passed. Explicit maintenance/purge is required;
   installed artifact, Windows ACL and actual registry qualification remain
   outstanding. No model training or continuing rights authorization.
+
+- Experimental VITS input frontend: fixed reversible UTF-8 byte IDs, 22.05 kHz
+  mono PCM, CPU linear spectra and explicit lengths, at most two examples
+  from one pinned split, with a final live check after tensor extraction.
+  Sixteen new isolated synthetic tests plus 73 regressions passed with real
+  CPU PyTorch 2.10.0. No VITS generator/discriminator, checkpoint, model fit,
+  GPU qualification or actual regional conditioning. Architecture selection
+  and proposed gates are in docs/research/2027-01-01-regional-speech-vits.md.

@@ -288,6 +288,14 @@ tempo conversion and guarded project commands. Native-clock transport and future
 generic interactions belong in that shared package before consumers enable them.
 Model or provider calls never originate in React.
 
+## Speech synthesis research
+
+The [regional VITS decision](docs/research/2027-01-01-regional-speech-vits.md)
+selects the first local training architecture. An experimental CPU input
+frontend prepares lossless text IDs, mono PCM, linear spectra and explicit
+lengths through the pinned, live-checked Gobshite batch pipeline. No actual
+VITS model, regional conditioning or synthesis training is implemented yet.
+
 ## Research and implementation plan
 
 Start with the [documentation index](docs/README.md).

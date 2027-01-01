@@ -305,3 +305,17 @@ qualification are separate milestones.
   expiry and revocation purge. Logical quota and SQLite secure_delete do not
   imply physical storage bounds or secure erasure. Bump recipe identity when
   conversion changes; do not claim training authority from cached results.
+
+## 2027-01-01 - Regional speech architecture
+
+- Select VITS as first local experimental baseline; retain Qwen3-TTS 0.6B
+  as comparison, and FastSpeech 2 plus HiFi-GAN for independently aligned
+  duration experiments. Consult and pin upstream code before training.
+- First text-byte control uses exact final transcript; no standard-English
+  phonemization or old phonetic timings attached to corrected text. This is
+  not stock checkpoint embedding compatibility. Compare accent-aware text
+  frontends separately and qualify shared regional conditioning without
+  binding region identity to an individual speaker.
+- Preserve connected-component holdouts; do not allow an upstream random
+  split. Real model, CUDA memory/finite-loss and actual registry gates remain
+  open. Keep citations and decisions in dated research addenda.
