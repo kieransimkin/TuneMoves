@@ -13,9 +13,9 @@ from test_gobshite_dataset import live
 
 
 @pytest.fixture
-def private(tmp_path):
-    directory = tmp_path / "private-cache"
-    directory.mkdir(mode=0o700)
+def private(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("private-cache").resolve()
+    directory.chmod(0o700)
     return directory
 
 
