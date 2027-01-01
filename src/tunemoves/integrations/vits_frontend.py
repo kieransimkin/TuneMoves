@@ -138,8 +138,9 @@ def prepare_vits_inputs(directory, *, plan, plan_sha256, split, clip_ids,
     inputs = _collate(batch, report)
     report("Revalidating corpus after VITS input extraction")
     root = _root(directory)
-    raw, _, entries = _manifest(root, plan["manifest_sha256"])
-    _live_check(root, plan["manifest_sha256"], len(entries), revalidate)
+    source_pin = json.loads(batch.manifest_json)["source_manifest_sha256"]
+    raw, _, entries = _manifest(root, source_pin)
+    _live_check(root, source_pin, len(entries), revalidate)
     _require(_read(root / "manifest.json", MAX_MANIFEST) == raw)
     report("VITS inputs prepared; training not authorized")
     return inputs
