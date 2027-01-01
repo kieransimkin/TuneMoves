@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — native-clock research example preparation
+
+- Prepare a bounded in-memory example from an exact pinned research split plan.
+  Reuse band-limited resampling, retain original and derived staged annotation
+  clocks and record native/output PCM and evidence digests. Recheck live rights
+  after conversion. No persistent dataset or training authorization.
+
 ## Unreleased — reference-only speech dataset planning
 
 - Plan deterministic connected-component research splits for one pinned Gobshite
