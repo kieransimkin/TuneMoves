@@ -1,5 +1,6 @@
 """Explicit private derivative cache, never a source of rights or text."""
 from contextlib import contextmanager
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,12 @@ def _prune(db, now, retention):
     db.execute("UPDATE items SET expires=min(expires,created+?)", (retention,))
 
 
+def _grant_expiry(entry):
+    expiry = datetime.fromisoformat(entry["grant"]["expires_utc"])
+    _require(expiry.utcoffset() is not None)
+    return int(expiry.timestamp())
+
+
 def _pcm_key(clip, rate, channels):
     # Changing arithmetic or filter implementation requires a profile bump.
     return digest(dict(schema="tunemoves.cached-pcm.v1", source=clip.manifest_sha256,
@@ -125,10 +132,11 @@ class _Cache:
         _require(_sha(pcm) == row[1])
         return pcm
 
-    def put(self, kind, key, source, payload):
+    def put(self, kind, key, source, payload, *, grant_expiry):
         _require(kind in ("pcm", "manifest") and pin(key) and pin(source)
                  and isinstance(payload, bytes) and 0 < len(payload) <= MAX_BYTES)
         now = _now()
+        _require(integer(grant_expiry, now+1))
         _prune(self.db, now, self.retention)
         sha = _sha(payload)
         existing = self.db.execute("SELECT source,sha256,length(payload) FROM items WHERE kind=? AND key=?",
@@ -137,9 +145,11 @@ class _Cache:
             _require(existing == (source, sha, len(payload)))
             saved, = self.db.execute("SELECT payload FROM items WHERE kind=? AND key=?", (kind, key)).fetchone()
             _require(_sha(saved) == sha)
+            self.db.execute("UPDATE items SET expires=min(expires,?) WHERE kind=? AND key=?",
+                            (grant_expiry, kind, key))
             return
         self.db.execute("INSERT INTO items VALUES(?,?,?,?,?,?,?)",
-                        (kind, key, source, now, now+self.retention, sha, payload))
+                        (kind, key, source, now, min(now+self.retention,grant_expiry), sha, payload))
         # Oldest expiry first; no refresh of an existing entry's retention.
         count, size = self.db.execute("SELECT count(*),coalesce(sum(length(payload)),0) FROM items").fetchone()
         while count > MAX_ITEMS or size > MAX_BYTES:
