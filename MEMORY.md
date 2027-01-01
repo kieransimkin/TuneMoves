@@ -285,3 +285,12 @@ qualification are separate milestones.
 - Recompute the exact pinned split plan and revalidate current rights during
   access and after conversion. A prepared example is private in-memory data,
   not a persistent dataset, rights lease or training authorization.
+
+## 2027-01-01 - Bounded research batches
+
+- Recompute one pinned plan per batch; permit explicit unique members of
+  one split only. Check each selected native WAV and PCM independently and
+  revalidate the complete source registry before and after preparation.
+- Return no partial batch; maintain exact single-example conversion and
+  receipts. Keep canonical reference manifest bytes separate from private
+  PCM/transcripts; persistent cache/materialization is a later increment.
