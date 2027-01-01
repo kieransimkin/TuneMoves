@@ -52,7 +52,7 @@ jobs:
           uv venv --python "$(command -v python)" "$RUNNER_TEMP/vits-model"
           model_python="$RUNNER_TEMP/vits-model/bin/python"
           uv pip compile scripts/vits-cpu-requirements.in --python "$model_python" --generate-hashes --emit-index-url -o "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
-          uv pip sync --python "$model_python" --require-hashes "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt""
+          uv pip sync --python "$model_python" --require-hashes "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
           uv pip freeze --python "$model_python" > "$RUNNER_TEMP/vits-evidence/installed-packages.txt"
           "$model_python" -c 'import torch; assert torch.version.cuda is None; print(torch.__version__)'
           gcc --version > "$RUNNER_TEMP/vits-evidence/compiler.txt"
