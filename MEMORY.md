@@ -263,3 +263,14 @@ StemLab provides audio analysis; synthesis training belongs in TuneMoves.
 Preserve historical export wire identifiers for interoperability. Add the
 private research-clip consumer first; training and live end-to-end
 qualification are separate milestones.
+
+## 2027-01-01 - Speech dataset split planning
+
+- Use TuneMoves for synthesis training; Gobshite retains corpus ownership and
+  live review/rights revalidation. Preserve historical wire schema names.
+- Plan a single export by connected source/speaker components, not random clips;
+  keep all transitive identity links together and leave fewer than three
+  components unassigned. Approximate split ratios refer to component counts.
+- Keep the plan reference-only and private. Do not copy audio, infer phonetic
+  verification, claim cross-export independence or authorize training from a
+  cached plan. Revalidate the original registry whenever loading a clip.

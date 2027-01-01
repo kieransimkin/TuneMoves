@@ -71,23 +71,15 @@ def _read(path: Path, limit: int) -> bytes:
     return raw
 
 
-def load_research_clip(
-    directory: str | Path, *, manifest_sha256: str, clip_id: str,
-    revalidate: Callable[..., dict], progress: Callable[[str], None] | None = None,
-) -> ResearchClip:
-    """Load one exact native clip, calling the trusted live Gobshite registry.
-
-    Bind revalidate to Corpus.revalidate on the original research registry with
-    the qualification report/pin (and reuse audit, when required) supplied.
-    A callback is a trusted application dependency, never manifest-provided.
-    The result is a snapshot, not continuing consent or permission to train.
-    """
-    _require(pin(manifest_sha256) and pin(clip_id) and callable(revalidate))
+def _root(directory):
     root = Path(directory)
     _require(root.is_absolute() and root.is_dir()
              and not root.is_symlink() and not root.is_junction())
-    report = progress if progress is not None else lambda _: None
-    report("Reading pinned research manifest")
+    return root
+
+
+def _manifest(root, manifest_sha256):
+    _require(pin(manifest_sha256))
     raw = _read(root / "manifest.json", MAX_MANIFEST)
     _require(_sha(raw) == manifest_sha256)
     doc = json.loads(raw, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
@@ -101,15 +93,15 @@ def load_research_clip(
     entries = doc.get("entries")
     _require(isinstance(entries, list) and 1 <= len(entries) <= 500)
     seen = set()
-    selected = None
     for entry in entries:
         _require(isinstance(entry, dict) and pin(entry.get("id"))
                  and entry["id"] not in seen)
         seen.add(entry["id"])
-        if entry["id"] == clip_id:
-            selected = entry
-    _require(selected is not None)
-    entry = selected
+    return raw, doc, entries
+
+
+def _entry(entry, doc):
+    clip_id = entry['id']
     record, review, audio = entry["record"], entry["review"], entry["audio"]
     _require(digest(record) == clip_id and digest(review) == entry["review_sha256"]
              and record.get("schema") == "gobshite.synthesis-corpus.v1"
@@ -135,12 +127,40 @@ def load_research_clip(
              and audio["pcm_sha256"] == record["pcm_sha256"])
     # Validate private metadata before touching the selected audio.
     view = annotation_view(entry)
-    report("Revalidating live corpus rights, qualification and manifest")
+    return rate, channels, frames, view
+
+
+def _live_check(root, manifest_sha256, count, revalidate):
+    _require(callable(revalidate))
     receipt = revalidate(root, expected_manifest_sha256=manifest_sha256)
     _require(isinstance(receipt, dict)
              and receipt.get("manifest_sha256") == manifest_sha256
-             and integer(receipt.get("clips"), len(entries), len(entries))
+             and integer(receipt.get("clips"), count, count)
              and receipt.get("training_authorized") is False)
+
+
+def load_research_clip(
+    directory: str | Path, *, manifest_sha256: str, clip_id: str,
+    revalidate: Callable[..., dict], progress: Callable[[str], None] | None = None,
+) -> ResearchClip:
+    """Load one exact native clip, calling the trusted live Gobshite registry.
+
+    Bind revalidate to Corpus.revalidate on the original research registry with
+    the qualification report/pin (and reuse audit, when required) supplied.
+    A callback is a trusted application dependency, never manifest-provided.
+    The result is a snapshot, not continuing consent or permission to train.
+    """
+    _require(pin(manifest_sha256) and pin(clip_id) and callable(revalidate))
+    root = _root(directory)
+    report = progress if progress is not None else lambda _: None
+    report("Reading pinned research manifest")
+    raw, doc, entries = _manifest(root, manifest_sha256)
+    entry = next((e for e in entries if e["id"] == clip_id), None)
+    _require(entry is not None)
+    rate, channels, frames, view = _entry(entry, doc)
+    audio = entry["audio"]
+    report("Revalidating live corpus rights, qualification and manifest")
+    _live_check(root, manifest_sha256, len(entries), revalidate)
     report("Reading selected native WAV and verifying PCM")
     wav = _read(root / audio["path"], MAX_WAV)
     _require(_sha(wav) == audio["wav_sha256"])

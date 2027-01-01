@@ -218,3 +218,15 @@ cancelled jobs do not announce a final file. VibeFlow may keep an archived
 copy of delivered audio; if unavailable, the ordinary job still works and the
 output is not queued for later replay. This integration does not yet send
 inference progress or project links.
+
+## Gobshite: private speech research corpus
+
+Gobshite owns collection, review, qualification and corpus exports; StemLab
+owns reusable audio analysis; TuneMoves owns synthesis model training. The
+historical export schema remains stable. TuneMoves may consume an exact native
+clip or plan reference-only splits for a single pinned export after a trusted
+live original-registry revalidation. Group linked source/speaker identities
+transitively, retain staged-versus-final transcript distinctions and never
+interpret a plan or import receipt as authorization to train. See
+[the speech corpus consumer contract](gobshite-corpus.md) for the current
+implemented API and outstanding qualification gates.
