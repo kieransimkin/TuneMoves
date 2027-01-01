@@ -139,6 +139,22 @@ def _live_check(root, manifest_sha256, count, revalidate):
              and receipt.get("training_authorized") is False)
 
 
+def _read_clip(root, manifest_sha256, entry, doc):
+    """Internal pinned snapshot read; caller owns surrounding live checks."""
+    rate, channels, frames, view = _entry(entry, doc)
+    audio = entry["audio"]
+    wav = _read(root / audio["path"], MAX_WAV)
+    _require(_sha(wav) == audio["wav_sha256"])
+    with wave.open(io.BytesIO(wav), "rb") as stream:
+        _require((stream.getframerate(), stream.getnchannels(), stream.getnframes(),
+                  stream.getsampwidth(), stream.getcomptype()) ==
+                 (rate, channels, frames, 2, "NONE"))
+        pcm = stream.readframes(frames)
+    _require(len(pcm) == frames * channels * 2 and _sha(pcm) == audio["pcm_sha256"])
+    return ResearchClip(entry["id"], manifest_sha256, rate, channels, frames, pcm,
+                        _json(entry), None if view is None else _json(view))
+
+
 def load_research_clip(
     directory: str | Path, *, manifest_sha256: str, clip_id: str,
     revalidate: Callable[..., dict], progress: Callable[[str], None] | None = None,
@@ -157,20 +173,11 @@ def load_research_clip(
     raw, doc, entries = _manifest(root, manifest_sha256)
     entry = next((e for e in entries if e["id"] == clip_id), None)
     _require(entry is not None)
-    rate, channels, frames, view = _entry(entry, doc)
-    audio = entry["audio"]
+    _entry(entry, doc)
     report("Revalidating live corpus rights, qualification and manifest")
     _live_check(root, manifest_sha256, len(entries), revalidate)
     report("Reading selected native WAV and verifying PCM")
-    wav = _read(root / audio["path"], MAX_WAV)
-    _require(_sha(wav) == audio["wav_sha256"])
-    with wave.open(io.BytesIO(wav), "rb") as stream:
-        _require((stream.getframerate(), stream.getnchannels(), stream.getnframes(),
-                  stream.getsampwidth(), stream.getcomptype()) ==
-                 (rate, channels, frames, 2, "NONE"))
-        pcm = stream.readframes(frames)
-    _require(len(pcm) == frames * channels * 2 and _sha(pcm) == audio["pcm_sha256"])
+    clip = _read_clip(root, manifest_sha256, entry, doc)
     _require(_read(root / "manifest.json", MAX_MANIFEST) == raw)
     report("Research clip verified; training not authorized")
-    return ResearchClip(clip_id, manifest_sha256, rate, channels, frames, pcm,
-                        _json(entry), None if view is None else _json(view))
+    return clip
