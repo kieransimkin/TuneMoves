@@ -2,9 +2,9 @@
 
 TuneMoves is the intended owner of speech synthesis model training; Gobshite
 owns collection, annotation, qualification, final human review and export.
-StemLab owns reusable audio analysis. This first consumer increment loads one
-research clip into memory; it does not create a dataset, train a model, import
-private data into a musical project or authorize reuse.
+StemLab owns reusable audio analysis. The consumer loads reviewed research clips into memory and can prepare a
+reference-only dataset split plan. It does not materialize a training dataset,
+train a model, import private data into a musical project or authorize reuse.
 
 The historical wire identifier `gobshite.sonicmoves-research-corpus.v1`
 remains unchanged for compatibility. The actual consumer product and
@@ -81,3 +81,78 @@ duplicate IDs and changes after revalidation. Full repository checkout
 failed to resolve github.com, so the normal scripts/check.py workflow,
 installed wheel qualification and actual Gobshite registry integration
 were not executed locally. No real recordings or training were used.
+
+
+## Deterministic research dataset planning (1 January 2027)
+
+```python
+from tunemoves.integrations.gobshite_dataset import plan_research_dataset
+
+plan = plan_research_dataset(
+    export_directory,
+    manifest_sha256=expected_manifest_sha256,
+    revalidate=revalidate,  # Same trusted original-registry callback as above.
+    seed=42,
+    progress=report_phase,
+)
+```
+
+The planner uses the same bounded manifest parser, entry/annotation validation
+and live receipt check as the native clip loader. It checks every entry and
+requires the reviewed speaker, source PCM, capture receipt and group identities
+to match the digest-bound research grant. Exact duplicate clip PCM is rejected.
+The original registry must revalidate the entire pinned manifest, current rights,
+qualification and audio before any plan is returned. A callback failure,
+inconsistent receipt or manifest mutation aborts the plan. A callback remains a
+trusted application dependency; this is not a replacement for Gobshite's live
+checks or a continuing rights lease.
+
+Split planning uses connected components of recorded identities: reviewed
+speaker alias, source recording session, capture receipt, collection group,
+source PCM digest, and discovery parent source PCM/session where present.
+Transitive links keep the entire component in one split. A seeded SHA-256
+ranking is deterministic for the same membership and seed, independent of
+manifest entry ordering. The allocation approximates 80/10/10 **by component
+count**: validation and test each receive max(1, floor(components/10)) when
+there are at least three components, and the rest go to train. With fewer than
+three, all entries remain unassigned. This does not claim balanced duration,
+dialect coverage, distinct physical speakers, near-duplicate detection, or
+independence across separate exports. An operator must inspect the split
+distribution before use. Never combine independently planned exports as if
+their splits were mutually independent.
+
+The `tunemoves.research-dataset-plan.v1` object contains the exact manifest and
+qualification digests, seed, allocation rule, split state, component count,
+per-split clip/component totals and exact native frame totals grouped by sample
+rate, plus clip, review, WAV and PCM digests, original audio format, component
+identity, split and annotation evidence status. It contains no raw speaker
+aliases, recording sessions, transcripts, audio or paths. The plan itself is
+private research metadata. The annotation state distinguishes legacy absence,
+staged text matching final text and staged text differing from final text;
+none implies independently verified phone boundaries.
+
+The plan is returned in memory, without making extra audio copies, publishing
+files or resampling. To inspect a referenced clip, call load_research_clip with
+the plan's manifest digest and the referenced clip ID and the trusted live
+callback again. Compare the resulting pinned identity and native format to
+the planned entry. Neither the plan nor a loaded clip authorizes training.
+Actual training needs a separately authorized, rights-revalidated dataset
+preparation and training workflow, stable holdout policy and revocation
+handling. Existing historical wire identifiers remain unchanged.
+
+### Validation
+
+27 isolated pytest cases passed in 0.48 s (15 new planning cases and 12 existing
+loader cases, Python 3.13.5); compileall passed. The five tested module/test Git
+blobs match the branch: planner `a8b342aad066e8cd678acdb0559e89ea28ffac59`,
+shared loader `94b0f8ff1a060820d21b48a86d1d54f9fb817ae1`, annotation helper
+`b49fb59e0ce11e9e2a1ed79060100c17a955d539`, planner tests
+`95c92831c522405bc72bda954bed8aff375adb7b` and loader tests
+`9d5c731b9fa8f59bc26a8aeef22b04da3948c62e`. Tests cover deterministic
+membership, transitive grouping, insufficient components, private reference
+output, annotation-state distinctions, native PCM reloading, exact duplicate
+PCM rejection, invalid entry bindings and simulated revocation/receipt/manifest
+failures. Full checkout again failed to resolve github.com. The normal
+scripts/check.py workflow, installed wheel qualification and actual live
+Gobshite registry integration were not executed; the live callback was simulated
+with synthetic manifests and PCM. No participant recordings or training.
