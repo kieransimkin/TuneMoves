@@ -5,8 +5,9 @@ on:
     paths:
       - '.github/workflows/vits-cpu.yml'
       - 'scripts/vits-cpu-requirements.in'
-      - 'scripts/verify_vits_smoke.py'
       - 'src/tunemoves/integrations/vits_*.py'
+      - 'src/tunemoves/integrations/gobshite_*.py'
+      - 'src/tunemoves/render/resample.py'
       - 'tests/test_vits_*.py'
       - 'src/tunemoves/platform/temporary.py'
   push:
@@ -14,8 +15,9 @@ on:
     paths:
       - '.github/workflows/vits-cpu.yml'
       - 'scripts/vits-cpu-requirements.in'
-      - 'scripts/verify_vits_smoke.py'
       - 'src/tunemoves/integrations/vits_*.py'
+      - 'src/tunemoves/integrations/gobshite_*.py'
+      - 'src/tunemoves/render/resample.py'
       - 'tests/test_vits_*.py'
       - 'src/tunemoves/platform/temporary.py'
   workflow_dispatch:
@@ -49,8 +51,8 @@ jobs:
           python -m pip install uv==0.13.15
           uv venv --python "$(command -v python)" "$RUNNER_TEMP/vits-model"
           model_python="$RUNNER_TEMP/vits-model/bin/python"
-          uv pip compile scripts/vits-cpu-requirements.in --python "$model_python" --index https://download.pytorch.org/whl/cpu --generate-hashes --emit-index-url -o "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
-          uv pip sync --python "$model_python" --index https://download.pytorch.org/whl/cpu --require-hashes "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt""
+          uv pip compile scripts/vits-cpu-requirements.in --python "$model_python" --generate-hashes --emit-index-url -o "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt"
+          uv pip sync --python "$model_python" --require-hashes "$RUNNER_TEMP/vits-evidence/resolved-requirements.txt""
           uv pip freeze --python "$model_python" > "$RUNNER_TEMP/vits-evidence/installed-packages.txt"
           "$model_python" -c 'import torch; assert torch.version.cuda is None; print(torch.__version__)'
           gcc --version > "$RUNNER_TEMP/vits-evidence/compiler.txt"
@@ -74,7 +76,7 @@ jobs:
           timeout --kill-after=30s 10m "$RUNNER_TEMP/vits-model/bin/python" -m tunemoves.integrations.vits_smoke \
             --upstream "$RUNNER_TEMP/vits-upstream" --device cpu --scratch-root "$RUNNER_TEMP/vits-scratch" \
             > "$RUNNER_TEMP/vits-evidence/smoke.pending.json"
-          "$RUNNER_TEMP/vits-model/bin/python" scripts/verify_vits_smoke.py "$RUNNER_TEMP/vits-evidence/smoke.pending.json" --device cpu
+          "$RUNNER_TEMP/vits-model/bin/python" -m tunemoves.integrations.vits_qualification "$RUNNER_TEMP/vits-evidence/smoke.pending.json" --device cpu
           mv "$RUNNER_TEMP/vits-evidence/smoke.pending.json" "$RUNNER_TEMP/vits-evidence/smoke.json"
           cat "$RUNNER_TEMP/vits-evidence/smoke.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
