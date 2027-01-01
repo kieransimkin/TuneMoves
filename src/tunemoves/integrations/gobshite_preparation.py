@@ -125,6 +125,39 @@ def _derived_annotations(native, source_rate, rate, frames):
                       acoustic_scores_calibrated=False, training_authorized=False)), "mapped-staged"
 
 
+def _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report):
+    """Shared conversion of a verified clip; callers own live rights checks."""
+    entry = json.loads(clip.entry_json)
+    _require((clip.sample_rate, clip.channels, clip.frames) ==
+             (row["sample_rate"], row["channels"], row["frames"])
+             and entry["review_sha256"] == row["review_sha256"]
+             and _sha(clip.pcm) == row["pcm_sha256"]
+             and entry["audio"]["wav_sha256"] == row["wav_sha256"])
+    report("Preparing bounded native-clock audio")
+    pcm, frames, resampler = _convert(clip, sample_rate, channels, report)
+    derived, annotation_state = _derived_annotations(clip.staged_annotations_json,
+                                                      clip.sample_rate, sample_rate, frames)
+    receipt = dict(schema=SCHEMA, plan_sha256=plan_sha256,
+                   manifest_sha256=clip.manifest_sha256, clip_id=clip.clip_id,
+                   review_sha256=row["review_sha256"], split=row["split"],
+                   component_sha256=row["component_sha256"],
+                   native=dict(sample_rate=clip.sample_rate, channels=clip.channels,
+                               frames=clip.frames, pcm_sha256=row["pcm_sha256"],
+                               wav_sha256=row["wav_sha256"]),
+                   output=dict(sample_rate=sample_rate, channels=channels, frames=frames,
+                               sample_width=2, pcm_sha256=_sha(pcm)),
+                   preprocessing=dict(resampler=resampler, downmix="mean" if channels < clip.channels else "none",
+                                      quantization="nearest-even-saturate-pcm16-v1",
+                                      boundary_mapping="nearest-ties-up-v1"),
+                   annotation_state=annotation_state, source_annotation_state=row["annotation_state"],
+                   native_annotations_sha256=None if clip.staged_annotations_json is None else _sha(clip.staged_annotations_json),
+                   derived_annotations_sha256=None if derived is None else _sha(derived),
+                   live_revalidation_required=True, training_authorized=False,
+                   commercial_use=False, public_redistribution=False)
+    return PreparedExample(sample_rate, channels, frames, pcm, _json(receipt),
+                           entry["review"]["transcript"], clip.staged_annotations_json, derived)
+
+
 def prepare_research_example(directory, *, plan, plan_sha256, clip_id, revalidate,
                              sample_rate, channels=1, progress=None):
     """Recompute a pinned plan, reload one clip live, and prepare PCM in memory.
@@ -145,38 +178,11 @@ def prepare_research_example(directory, *, plan, plan_sha256, clip_id, revalidat
     # Revalidate live again at access, rather than treating the plan as a lease.
     clip = load_research_clip(directory, manifest_sha256=expected["manifest_sha256"],
                               clip_id=clip_id, revalidate=revalidate, progress=report)
-    entry = json.loads(clip.entry_json)
-    _require((clip.sample_rate, clip.channels, clip.frames) ==
-             (row["sample_rate"], row["channels"], row["frames"])
-             and entry["review_sha256"] == row["review_sha256"]
-             and _sha(clip.pcm) == row["pcm_sha256"]
-             and entry["audio"]["wav_sha256"] == row["wav_sha256"])
-    report("Preparing bounded native-clock audio")
-    pcm, frames, resampler = _convert(clip, sample_rate, channels, report)
-    derived, annotation_state = _derived_annotations(clip.staged_annotations_json,
-                                                      clip.sample_rate, sample_rate, frames)
-    receipt = dict(schema=SCHEMA, plan_sha256=plan_sha256,
-                   manifest_sha256=clip.manifest_sha256, clip_id=clip_id,
-                   review_sha256=row["review_sha256"], split=row["split"],
-                   component_sha256=row["component_sha256"],
-                   native=dict(sample_rate=clip.sample_rate, channels=clip.channels,
-                               frames=clip.frames, pcm_sha256=row["pcm_sha256"],
-                               wav_sha256=row["wav_sha256"]),
-                   output=dict(sample_rate=sample_rate, channels=channels, frames=frames,
-                               sample_width=2, pcm_sha256=_sha(pcm)),
-                   preprocessing=dict(resampler=resampler, downmix="mean" if channels < clip.channels else "none",
-                                      quantization="nearest-even-saturate-pcm16-v1",
-                                      boundary_mapping="nearest-ties-up-v1"),
-                   annotation_state=annotation_state, source_annotation_state=row["annotation_state"],
-                   native_annotations_sha256=None if clip.staged_annotations_json is None else _sha(clip.staged_annotations_json),
-                   derived_annotations_sha256=None if derived is None else _sha(derived),
-                   live_revalidation_required=True, training_authorized=False,
-                   commercial_use=False, public_redistribution=False)
+    example = _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report)
     # Preparation may take time. Fail closed if rights or source changed meanwhile.
     report("Rechecking live corpus after preparation")
     root = _root(directory)
     _live_check(root, clip.manifest_sha256, len(expected["entries"]), revalidate)
     _require(_sha(_read(root / "manifest.json", MAX_MANIFEST)) == clip.manifest_sha256)
     report("Research example prepared; training not authorized")
-    return PreparedExample(sample_rate, channels, frames, pcm, _json(receipt),
-                           entry["review"]["transcript"], clip.staged_annotations_json, derived)
+    return example
