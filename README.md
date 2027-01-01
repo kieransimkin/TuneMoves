@@ -58,8 +58,9 @@ loads reviewed, native research clips after a trusted live registry check and
 can plan deterministic source/speaker-linked train/validation/test splits for a
 single export without duplicating audio. Bounded in-memory example preparation
 reuses the band-limited resampler and retains native and derived annotation
-clocks. Speech synthesis training and end-to-end corpus qualification remain
-outstanding.
+clocks. Single-split bounded batches share corpus revalidation and return
+canonical private manifests and per-example receipts. Speech synthesis training
+and end-to-end corpus qualification remain outstanding.
 
 ## Quick start
 
