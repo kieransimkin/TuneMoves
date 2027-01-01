@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — bounded speech preparation batches
+
+- Prepare explicit clips from one pinned split with two complete live checks,
+  per-clip integrity verification and shared resampling/annotation conversion.
+  Return canonical batch manifests and per-example receipts within bounded
+  payload and filtering budgets. No persistent cache or training authority.
+
 ## Unreleased — native-clock research example preparation
 
 - Prepare a bounded in-memory example from an exact pinned research split plan.
