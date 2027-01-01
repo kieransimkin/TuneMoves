@@ -229,3 +229,67 @@ three validation stages. Direct checkout failed to resolve github.com.
 Full scripts/check.py, actual registry integration, installed wheel
 qualification and real model preparation remain unexecuted. No actual
 participant recordings or synthesis training were used.
+
+
+## Bounded single-split batch preparation (1 January 2027)
+
+```python
+from tunemoves.integrations.gobshite_batch import prepare_research_batch
+
+batch = prepare_research_batch(
+    export_directory, plan=plan, plan_sha256=expected_plan_sha256,
+    split="train", clip_ids=selected_training_clip_ids,
+    revalidate=revalidate, sample_rate=24000, channels=1,
+    progress=report_phase,
+)
+```
+
+The batch API recomputes the exact pinned single-export split plan once and
+uses the same native WAV/PCM verification and preprocessing implementation
+as individual preparation. Only explicit unique clip identities in one
+assigned split are accepted. No partial examples are returned: the trusted
+original-registry callback must succeed during planning and again after all
+conversions, and the original manifest bytes must still match. Each selected
+WAV is independently checked against its pinned bytes and native PCM hash.
+A four-example batch reduces twelve full-manifest revalidations from the
+individual API to two, without skipping per-clip integrity checks. Neither
+callback receipt is a continuing rights lease.
+
+Batches contain at most 16 examples, 64 MiB of retained serialized PCM,
+transcript, annotation and receipt bytes (including the batch manifest),
+and 200 million estimated filter products. Per-example output-frame and
+filter-work limits still apply. These are payload/work budgets, not a
+bound on peak process RSS: manifest parsing and conversion intermediates
+require additional memory. PCM output size and filter cost are checked
+before conversion. Final retained metadata is checked before return.
+Progress reports safe phases, example counts and actual output frame counts.
+
+The returned immutable PreparedBatch contains a tuple of private prepared
+examples and canonical UTF-8 manifest bytes with their SHA-256. The
+`tunemoves.research-prepared-batch.v1` manifest binds source manifest,
+qualification, plan, split, output format, each clip/component identity,
+per-example receipt and PCM hashes, frame count and annotation state.
+Entries are ordered by clip identity regardless of request order. It
+contains no raw transcripts, speaker aliases, paths or audio. Per-example
+receipts and native/derived annotation semantics are unchanged. The
+manifest is suitable for later private persistence but this increment
+does not write it to disk, cache audio or implement reuse of derivatives.
+The batch is a point-in-time private research result, not permission to
+train; no persistent cache should bypass fresh revalidation.
+
+### Validation
+
+57 isolated pytest cases passed in 1.08 s (17 new batch cases and 40 prior
+regressions); compileall passed on Python 3.13.5. Exact tested branch Git
+blobs: batch module `c147032c86dbf5332470ebb0ab9bcbbb93ded0e0`, batch tests
+`d39c24a3957451307447817c7de4a0448bb442f0`, refactored corpus loader
+`bc68fd9a238a056bb7bd89bbb2ab259184fe98cc`, preparation module
+`6f93074e88c383794a1e75a559460dc7025aeba6`, and unchanged planner,
+annotation helper, resampler and previous test blobs documented above.
+Synthetic checks cover single-example parity, deterministic order, exactly
+two simulated live checks, split mixing, request and budget rejection,
+tampered WAV, insufficient components, manifest mutation and failed
+initial/final checks. GitHub checkout DNS still fails; full scripts/check.py,
+installed-wheel qualification, real registry integration, cross-platform
+qualification and persistent cache/materialization remain outstanding.
+No participant recordings or model training were used.
