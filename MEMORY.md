@@ -294,3 +294,14 @@ qualification are separate milestones.
 - Return no partial batch; maintain exact single-example conversion and
   receipts. Keep canonical reference manifest bytes separate from private
   PCM/transcripts; persistent cache/materialization is a later increment.
+
+## 2027-01-01 - Private preprocessing cache
+
+- Persistent derivative storage requires explicit private destination and
+  retention configuration. Cache PCM and reference manifests only; reconstruct
+  text and annotations from live-checked source. Never bypass native integrity
+  or initial/final full registry checks on cache hits.
+- Cap retention by grant expiry, never extend it on hits, and run explicit
+  expiry and revocation purge. Logical quota and SQLite secure_delete do not
+  imply physical storage bounds or secure erasure. Bump recipe identity when
+  conversion changes; do not claim training authority from cached results.
