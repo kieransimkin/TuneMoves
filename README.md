@@ -59,8 +59,10 @@ can plan deterministic source/speaker-linked train/validation/test splits for a
 single export without duplicating audio. Bounded in-memory example preparation
 reuses the band-limited resampler and retains native and derived annotation
 clocks. Single-split bounded batches share corpus revalidation and return
-canonical private manifests and per-example receipts. Speech synthesis training
-and end-to-end corpus qualification remain outstanding.
+canonical private manifests and per-example receipts. An explicitly configured
+private derivative cache reuses converted PCM subject to fresh live validation
+and bounded retention. Speech synthesis training and end-to-end corpus
+qualification remain outstanding.
 
 ## Quick start
 

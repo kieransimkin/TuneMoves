@@ -139,3 +139,11 @@ future acceptance gates are not evidence of completion.
   new isolated synthetic tests plus forty regressions passed. Payload/work
   limits are not peak RSS guarantees. Persistent cache, actual registry,
   installed artifact and training qualification remain outstanding.
+
+- Experimental persistent private preprocessing cache: optional destination and
+  retention configuration, per-clip recipe-addressed PCM, digest-addressed
+  batch manifests, fresh live checks on every preparation, bounded logical
+  storage and grant-capped expiry. Sixteen new isolated synthetic SQLite
+  tests plus 57 regressions passed. Explicit maintenance/purge is required;
+  installed artifact, Windows ACL and actual registry qualification remain
+  outstanding. No model training or continuing rights authorization.
