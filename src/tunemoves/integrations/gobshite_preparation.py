@@ -125,7 +125,7 @@ def _derived_annotations(native, source_rate, rate, frames):
                       acoustic_scores_calibrated=False, training_authorized=False)), "mapped-staged"
 
 
-def _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report):
+def _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report, *, cached_pcm=None):
     """Shared conversion of a verified clip; callers own live rights checks."""
     entry = json.loads(clip.entry_json)
     _require((clip.sample_rate, clip.channels, clip.frames) ==
@@ -134,7 +134,17 @@ def _prepare_clip(clip, row, plan_sha256, sample_rate, channels, report):
              and _sha(clip.pcm) == row["pcm_sha256"]
              and entry["audio"]["wav_sha256"] == row["wav_sha256"])
     report("Preparing bounded native-clock audio")
-    pcm, frames, resampler = _convert(clip, sample_rate, channels, report)
+    if cached_pcm is None:
+        pcm, frames, resampler = _convert(clip, sample_rate, channels, report)
+    else:
+        frames = frame_at(clip.frames, clip.sample_rate, sample_rate)
+        _require(1 <= frames <= MAX_OUTPUT_FRAMES and channels <= clip.channels
+                 and isinstance(cached_pcm, bytes) and len(cached_pcm) == frames*channels*2)
+        pcm = cached_pcm
+        resampler = "identity" if sample_rate == clip.sample_rate else BANDLIMITED_PROFILE
+        if sample_rate == clip.sample_rate and channels == clip.channels:
+            _require(pcm == clip.pcm)
+        report("Reusing verified private PCM derivative")
     derived, annotation_state = _derived_annotations(clip.staged_annotations_json,
                                                       clip.sample_rate, sample_rate, frames)
     receipt = dict(schema=SCHEMA, plan_sha256=plan_sha256,
