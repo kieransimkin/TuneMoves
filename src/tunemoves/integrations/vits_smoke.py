@@ -4,10 +4,12 @@ import hashlib
 import importlib
 import json
 import math
+import platform
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from .vits_frontend import HOP, N_FFT, SAMPLE_RATE, SEGMENT, VOCAB_SIZE, encode_text
@@ -212,6 +214,7 @@ def _run(torch, models, losses, commons, mel, device, scratch, report):
     torch.manual_seed(SEED)
     if device=="cuda:0":
         torch.cuda.manual_seed_all(SEED)
+    report("Constructing VITS generator, discriminator and optimizers")
     g,d,og,od = _models(torch,models,device)
     counts = dict(generator=sum(p.numel() for p in g.parameters()),
                   discriminator=sum(p.numel() for p in d.parameters()))
@@ -260,8 +263,11 @@ def run_smoke(upstream, *, device="cpu", scratch_root=None, progress=None):
     report=progress if progress is not None else lambda _:None
     report("Verifying pinned VITS source and native MAS extension")
     models,losses,commons,native_sha=_load_backend(upstream)
+    report("Loading local Torch and mel-filter runtime")
     import torch
     import librosa
+    import numpy
+    import scipy
     torch.set_num_threads(1)
     mel=torch.from_numpy(librosa.filters.mel(sr=SAMPLE_RATE,n_fft=N_FFT,n_mels=80,
                                             fmin=0.0,fmax=None)).to(torch.float32)
@@ -271,7 +277,10 @@ def run_smoke(upstream, *, device="cpu", scratch_root=None, progress=None):
         result=_run(torch,models,losses,commons,mel,device,scratch,report)
     return dict(schema="tunemoves.vits-synthetic-smoke.v1",upstream_revision=REVISION,
                 upstream_blobs=SOURCE_BLOBS,mas_sha256=native_sha,torch_version=str(torch.__version__),
-                librosa_version=str(librosa.__version__),device=device,seed=SEED,model=configuration(),
+                librosa_version=str(librosa.__version__),numpy_version=str(numpy.__version__),
+                scipy_version=str(scipy.__version__),python_version=platform.python_version(),
+                platform=platform.platform(),device=device,seed=SEED,model=configuration(),
+                cuda_version=torch.version.cuda,device_name=torch.cuda.get_device_name(0) if device=="cuda:0" else None,
                 synthetic_only=True,real_training_authorized=False,**result)
 
 
@@ -281,8 +290,20 @@ def main():
     parser.add_argument("--device",choices=("cpu","cuda:0"),default="cpu")
     parser.add_argument("--scratch-root",type=Path)
     args=parser.parse_args()
-    result=run_smoke(args.upstream,device=args.device,scratch_root=args.scratch_root,
-                     progress=lambda phase: print(phase,file=sys.stderr,flush=True))
+    stopped=threading.Event()
+    started=time.monotonic()
+    def heartbeat():
+        while not stopped.wait(10):
+            print(f"VITS smoke running; elapsed {time.monotonic()-started:.1f}s",
+                  file=sys.stderr,flush=True)
+    timer=threading.Thread(target=heartbeat,daemon=True)
+    timer.start()
+    try:
+        result=run_smoke(args.upstream,device=args.device,scratch_root=args.scratch_root,
+                         progress=lambda phase: print(phase,file=sys.stderr,flush=True))
+    finally:
+        stopped.set()
+        timer.join()
     print(json.dumps(result,sort_keys=True,allow_nan=False))
 
 
