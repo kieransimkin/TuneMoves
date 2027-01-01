@@ -6,7 +6,7 @@ import json
 from .gobshite_annotations import digest, integer, pin
 from .gobshite_corpus import MAX_MANIFEST, _json, _live_check, _manifest, _read, _read_clip, _require, _root, _sha
 from .gobshite_dataset import SPLITS, plan_research_dataset
-from .gobshite_cache import _open_cache, _pcm_key
+from .gobshite_cache import _open_cache, _pcm_key, _private_directory
 from .gobshite_preparation import MAX_FILTER_PRODUCTS, MAX_OUTPUT_FRAMES, _prepare_clip, frame_at
 from ..render.resample import kernel_bank
 
@@ -73,6 +73,9 @@ def prepare_research_batch(directory, *, plan, plan_sha256, split, clip_ids,
     raw, doc, entries = _manifest(root, expected["manifest_sha256"])
     source = {e["id"]: e for e in entries}
     if cache_directory is not None:
+        cache_directory = _private_directory(cache_directory)
+        _require(not cache_directory.is_relative_to(root.resolve())
+                 and not root.resolve().is_relative_to(cache_directory))
         report("Opening private preprocessing cache")
     context = nullcontext() if cache_directory is None else _open_cache(cache_directory, retention_seconds)
     with context as cache:
