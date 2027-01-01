@@ -274,3 +274,14 @@ qualification are separate milestones.
 - Keep the plan reference-only and private. Do not copy audio, infer phonetic
   verification, claim cross-export independence or authorize training from a
   cached plan. Revalidate the original registry whenever loading a clip.
+
+## 2027-01-01 - Native-clock speech example preparation
+
+- Reuse the existing offline Blackman-sinc resampler, preserve native PCM and
+  original annotation clock, and keep output-clock annotations separate.
+- Round exact rational boundaries to nearest frame (ties up); withhold a
+  collapsed derived interval view rather than inventing duration. Corrected
+  final text remains separate from staged phonetic annotations.
+- Recompute the exact pinned split plan and revalidate current rights during
+  access and after conversion. A prepared example is private in-memory data,
+  not a persistent dataset, rights lease or training authorization.

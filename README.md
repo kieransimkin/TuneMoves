@@ -56,8 +56,10 @@ when the package is imported, diagnostics run or the desktop opens.
 The experimental [Gobshite speech corpus ingestion API](docs/gobshite-corpus.md)
 loads reviewed, native research clips after a trusted live registry check and
 can plan deterministic source/speaker-linked train/validation/test splits for a
-single export without duplicating audio. Speech synthesis training and end-to-end
-corpus qualification remain outstanding.
+single export without duplicating audio. Bounded in-memory example preparation
+reuses the band-limited resampler and retains native and derived annotation
+clocks. Speech synthesis training and end-to-end corpus qualification remain
+outstanding.
 
 ## Quick start
 
