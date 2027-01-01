@@ -9,7 +9,9 @@ import sys
 from time import monotonic
 
 from .gobshite_annotations import digest, integer, pin
-from .gobshite_corpus import _json, _require, _sha, load_research_clip
+from .gobshite_corpus import (
+    MAX_MANIFEST, _json, _live_check, _read, _require, _root, _sha, load_research_clip,
+)
 from .gobshite_dataset import plan_research_dataset
 from ..render.resample import BANDLIMITED_PROFILE, filtered_sample, kernel_bank
 
@@ -170,6 +172,11 @@ def prepare_research_example(directory, *, plan, plan_sha256, clip_id, revalidat
                    derived_annotations_sha256=None if derived is None else _sha(derived),
                    live_revalidation_required=True, training_authorized=False,
                    commercial_use=False, public_redistribution=False)
+    # Preparation may take time. Fail closed if rights or source changed meanwhile.
+    report("Rechecking live corpus after preparation")
+    root = _root(directory)
+    _live_check(root, clip.manifest_sha256, len(expected["entries"]), revalidate)
+    _require(_sha(_read(root / "manifest.json", MAX_MANIFEST)) == clip.manifest_sha256)
     report("Research example prepared; training not authorized")
     return PreparedExample(sample_rate, channels, frames, pcm, _json(receipt),
                            entry["review"]["transcript"], clip.staged_annotations_json, derived)
