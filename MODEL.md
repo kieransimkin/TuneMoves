@@ -155,3 +155,11 @@ future acceptance gates are not evidence of completion.
   CPU PyTorch 2.10.0. No VITS generator/discriminator, checkpoint, model fit,
   GPU qualification or actual regional conditioning. Architecture selection
   and proposed gates are in docs/research/2027-01-01-regional-speech-vits.md.
+
+- Experimental pinned upstream VITS synthetic worker: source/extension identity,
+  fixed analytic input and two optimizer updates per network, finite-loss and
+  alignment checks, bounded deterministic-duration inference, temporary checkpoint
+  reload, CUDA allocator headroom and metrics receipt. Eight new isolated tests
+  with tiny Torch stand-ins plus 89 prior regressions passed. Actual upstream
+  VITS/MAS build and CPU/CUDA execution were blocked by checkout DNS and remain
+  unqualified. No actual model weights, real training or accent evaluation.
