@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — private research preprocessing cache
+
+- Reuse converted PCM across overlapping live-checked batches with explicit
+  private storage and grant-capped expiry. Persist digest-bound reference
+  manifests, verify cache integrity, enforce logical quotas and expose purge.
+  No cached transcript copies or training authorization.
+
 ## Unreleased — bounded speech preparation batches
 
 - Prepare explicit clips from one pinned split with two complete live checks,
