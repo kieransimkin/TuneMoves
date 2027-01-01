@@ -293,3 +293,101 @@ initial/final checks. GitHub checkout DNS still fails; full scripts/check.py,
 installed-wheel qualification, real registry integration, cross-platform
 qualification and persistent cache/materialization remain outstanding.
 No participant recordings or model training were used.
+
+
+## Private persistent preprocessing cache (1 January 2027)
+
+Batch preparation can reuse per-clip converted PCM across overlapping
+batches, while retaining the same pinned-source, split and receipt semantics.
+Explicitly provision a canonical absolute private directory outside the
+export tree. On POSIX the directory must belong to the current user and
+permit no group/other access; on Windows the operator must establish a
+suitable inherited private ACL. The existing temporary-storage helper
+preflights that destination; no permissions are broadened. Pass both
+configuration arguments to opt into persistent private-data retention:
+
+```python
+batch = prepare_research_batch(
+    export_directory, plan=plan, plan_sha256=expected_plan_sha256,
+    split="train", clip_ids=selected_training_clip_ids,
+    revalidate=revalidate, sample_rate=24000, channels=1,
+    cache_directory=private_cache_directory, retention_seconds=3600,
+    progress=report_phase,
+)
+
+from tunemoves.integrations.gobshite_cache import (
+    read_cached_batch_manifest, purge_research_cache,
+)
+
+# Reference metadata only; not a live-rights receipt or audio access API.
+saved = read_cached_batch_manifest(
+    private_cache_directory, manifest_sha256=batch.manifest_sha256,
+)
+# Schedule expired-entry cleanup in the operator's maintenance workflow.
+purge_research_cache(private_cache_directory, expired_only=True)
+# On known revocation, purge all derivatives of the affected source export.
+purge_research_cache(
+    private_cache_directory, source_manifest_sha256=plan["manifest_sha256"],
+)
+```
+
+The dedicated SQLite database has a cache application ID and schema version;
+ordinary files, private directory ownership/permissions on POSIX, and
+sidecar locations are checked. SQLite rollback journaling and a write
+transaction cover the operation; concurrent writers may encounter the
+five-second database timeout. Only converted PCM and canonical reference
+batch manifests are stored, never transcripts or annotation views. PCM
+keys bind the exact source manifest, clip, native PCM identity/format,
+output rate/channels, resampler/preprocessing profile and runtime
+fingerprint. Manifests are keyed by their content SHA-256. Both payload
+hashes and lengths are checked. This is integrity checking in a trusted
+private storage boundary, not authentication against a writer able to
+replace both cache content and digests. Bump the cache recipe profile
+when conversion arithmetic changes.
+
+Every cached batch still recomputes the pinned split plan and performs
+both full live registry checks, plus per-clip native WAV/PCM verification.
+Only resampling is skipped; native and derived annotation views, final
+transcript and per-example receipts are reconstructed from the current
+validated source. A corrupted cached entry fails closed. No batch or new
+derivative is returned/committed if final validation fails. There is no
+cached audio read API without the live-checked preparation path.
+
+Retention must be 1 second to 7 days and is capped at the bound grant's
+expiry (the earliest selected grant expiry for a batch manifest). Hits
+never extend retention; shorter configured retention shortens existing
+entries. Expired rows are inaccessible and are pruned on successful cache
+operations or explicit purge. Known revocations require explicit purge
+by original manifest; failed live validation blocks use but does not
+silently destroy previously stored rows. Maintenance must run even when
+no further preparation is requested. The store evicts earliest-expiring
+rows to enforce 512 MiB of logical payload and 2,048 rows, not a maximum
+physical SQLite file size, process RSS, or transient journal size.
+Metadata can outlive an evicted PCM row and does not guarantee that a
+derivative is resident. SQLite secure_delete is enabled; it is not
+filesystem secure erasure, and backups/snapshots require separate
+retention controls. The cache is plaintext private research material,
+not a publication or training authorization. Omit both cache arguments
+to preserve the existing no-persistence behavior.
+
+### Validation
+
+73 isolated pytest cases passed in 1.74 s (16 new and 57 previous
+regressions) on Python 3.13.5; compileall passed. The initial cache test
+fixture was incorrectly nested inside the synthetic export; the directory
+guard rejected it and the fixture was moved outside the export before
+the final run. Exact tested Git blobs: cache
+`89387d88a86c98b68da90f6f68f3af27db220f1b`, batch
+`d527244002081efacfc6f3f0dcff493dffa87d92`, preparation
+`42bf9cbc6fef7648d7453d1fb49fade39479240d`, shared temporary helper
+`5741e23c6bbd4762d9e4366fcd0602909425bc1c`, cache tests
+`ee804d10c2434adb511c9b7cfc001b2213e28e20`, updated dataset fixture
+`66424ba2baac2fe23dca7746314a5ce22a632a2a`. Remaining loader,
+planner, resampler and test files unchanged. Tests exercise real
+SQLite and destination preflight, overlapping batch reuse (two hits
+and one conversion, identical examples/receipts), pinned metadata
+readback, grant-capped expiry, shorter retention, quotas, tampering,
+revocation rollback and explicit purge. Full checkout again failed to
+resolve github.com; normal scripts/check.py, installed artifact,
+Windows ACL behavior and real Gobshite registry integration are
+unexecuted. No participant recordings or training were used.
