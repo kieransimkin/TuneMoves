@@ -132,3 +132,10 @@ future acceptance gates are not evidence of completion.
   is withheld, not fabricated. Thirteen new isolated synthetic tests and 27
   regressions passed; actual registry, installed wheel and model qualification
   remain open. No persistent dataset or training authorization.
+
+- Experimental bounded single-split preparation batches: one pinned plan
+  recomputation, initial/final full registry checks, per-clip WAV/PCM
+  verification, shared conversion and canonical manifest bytes. Seventeen
+  new isolated synthetic tests plus forty regressions passed. Payload/work
+  limits are not peak RSS guarantees. Persistent cache, actual registry,
+  installed artifact and training qualification remain outstanding.
